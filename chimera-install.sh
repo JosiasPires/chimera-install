@@ -66,6 +66,8 @@ DESKTOP_SOURCE="git"     # git|cports
 CPORTS=""                # path to a cports checkout (for DESKTOP_SOURCE=cports)
 EXTRA_PKGS=""
 TERMINAL_EMU="foot"
+WALLPAPER_URL="https://upload.wikimedia.org/wikipedia/commons/2/27/Rudolf_Bacher_-_Erl%C3%B6st_-_222_-_%C3%96sterreichische_Galerie_Belvedere.jpg"
+WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.jpg"
 
 YES=0
 ANSWERS=""
@@ -241,7 +243,7 @@ load_answers() {
             PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
-            USER_SHELL|ROOT_PASS|USER_PASS|DKEEP)
+            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -812,6 +814,9 @@ package_list() {
 
     # shell, admin tools, terminal
     _pkgs="$_pkgs mksh opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
+    # wbg is Michael Forney's wallpaper tool: layer-shell, tiny, same author as
+    # swc/wld, so it fits the bswc stack
+    [ "$DESKTOP" = yes ] && _pkgs="$_pkgs wbg"
     _pkgs="$_pkgs syslog-ng chrony"
 
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
@@ -1514,6 +1519,21 @@ install_wayland_stack_cports() {
     finish_wayland_stack
 }
 
+# wallpaper: fetched at install time so the target does not need a browser
+install_wallpaper() {
+    [ "$DESKTOP" = yes ] || return 0
+    [ -n "$WALLPAPER_URL" ] || return 0
+    msg "Installing the wallpaper"
+    mkdir -p "$TARGET/usr/share/backgrounds"
+    if have curl && curl -fsSL --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$WALLPAPER_URL"; then
+        chmod 644 "$TARGET$WALLPAPER_FILE"
+        info "wallpaper: $WALLPAPER_FILE ($(du -h "$TARGET$WALLPAPER_FILE" | cut -f1))"
+    else
+        rm -f "$TARGET$WALLPAPER_FILE"
+        warn "could not download the wallpaper from $WALLPAPER_URL"
+    fi
+}
+
 finish_wayland_stack() {
     tchroot "mkdir -p /etc/bswc"
     if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
@@ -1536,6 +1556,12 @@ chmod 700 "$XDG_RUNTIME_DIR"
 export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
+# wallpaper first (it needs a running compositor, so it is started after)
+(
+    sleep 1
+    [ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
+        wbg /usr/share/backgrounds/bacher-erloest.jpg
+) &
 exec bswc 2>&1 | logger -t bswc
 EOS
         chmod 755 "$TARGET$_home/start-bswc.sh"
@@ -1647,6 +1673,7 @@ main() {
     fi
 
     setup_microcode
+    install_wallpaper
     install_kernel_refresh
     install_bootloader
     install_wayland_stack
