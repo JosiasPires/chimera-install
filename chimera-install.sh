@@ -48,6 +48,7 @@ KERNEL="linux-stable"    # linux-stable|linux-lts
 INITRAMFS="booster"      # booster|initramfs-tools
 BOOTLOADER="grub"        # grub|systemd-boot|uki
 SECUREBOOT="no"          # no|yes (sign with sbctl; uki/systemd-boot only)
+SBCTL_MS="yes"           # yes = also enroll Microsoft certs when enrolling keys
 HOSTNAME_T="chimera"
 TIMEZONE="UTC"
 KEYMAP="us"
@@ -217,7 +218,7 @@ usage: $PROGNAME [options]
 
 Answer file keys:
   DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE PROFILE KERNEL
-  INITRAMFS BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
+  INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
   GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
   USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
 
@@ -238,7 +239,7 @@ load_answers() {
             DISK|FIRMWARE|SWAP_SIZE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
             PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
-            DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS| \
+            DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             USER_SHELL|ROOT_PASS|USER_PASS|DKEEP)
                 eval "$key=\$val"
                 ;;
@@ -382,6 +383,13 @@ wizard() {
     if [ "$BOOTLOADER" = uki ]; then
         SECUREBOOT=no
         yesno "Sign the boot files with sbctl (Secure Boot)?" no && SECUREBOOT=yes
+        if [ "$SECUREBOOT" = yes ]; then
+            menu "sbctl enrollment" \
+                "Enroll Microsoft's certificates as well when enrolling keys?" yes \
+                "yes|with Microsoft certs (recommended: option ROMs, GPU firmware, shim chains keep working)" \
+                "no|only your own keys (stricter, can break GPU/option ROM loading)"
+            [ "$MENU_RESULT" = yes ] && SBCTL_MS=yes || SBCTL_MS=no
+        fi
     fi
 
     menu "Package profile" "How much of the base system do you want?" standard \
@@ -898,7 +906,7 @@ EOF
         iwd) enable_service iwd; enable_service dhcpcd ;;
         networkmanager) enable_service networkmanager ;;
     esac
-    [ "$ZRAM" = yes ] && enable_service zram-device
+    [ "$ZRAM" = yes ] && enable_service zram0
 
     log "base configuration done"
 }
@@ -916,6 +924,21 @@ size = (/ ram $ZRAM_FRAC)
 algorithm = zstd
 EOF
     info "wrote /etc/dinit-zram.conf"
+    # dinit-chimera's zram-device unit is an instance template: its command
+    # line is "/usr/lib/dinit.d/early/scripts/zram.sh start $1", so enabling it
+    # without an instance name makes dinit abort the boot with
+    #   missing value in argument substitution
+    # A three-line scripted unit that calls the helper directly does the same
+    # job without the instance machinery.
+    cat >"$TARGET/etc/dinit.d/zram0" <<'EOS'
+# written by chimera-install: compressed swap on zram0
+type = scripted
+command = /usr/lib/dinit.d/early/helpers/zram zram0
+depends-on: early-prepare.target
+depends-on: early-devd
+before: early-fs-pre.target
+EOS
+    info "wrote /etc/dinit.d/zram0"
     # the helper only creates the device and runs mkswap, the generic swap
     # unit in fstab is what activates it
 }
@@ -1190,12 +1213,17 @@ sign_efi_files() {
         info "creating sbctl keys"
         tchroot "sbctl create-keys" || warn "sbctl create-keys failed"
     fi
+    if [ "$SBCTL_MS" = yes ]; then
+        _enroll="sbctl enroll-keys --microsoft"
+    else
+        _enroll="sbctl enroll-keys"
+    fi
     if tchroot_out "sbctl status" | grep -q 'Setup Mode: *enabled'; then
-        info "firmware is in setup mode, enrolling keys (keeping Microsoft's)"
-        tchroot "sbctl enroll-keys --microsoft" || warn "could not enroll keys"
+        info "firmware is in setup mode, running: $_enroll"
+        tchroot "$_enroll" || warn "could not enroll keys"
     else
         warn "firmware is not in setup mode; enroll the keys later with:"
-        warn "  sbctl enroll-keys --microsoft"
+        warn "  $_enroll"
     fi
     for _f in "$@"; do
         tchroot "sbctl sign -s '$_f'" || warn "could not sign $_f"

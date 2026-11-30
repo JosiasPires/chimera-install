@@ -83,7 +83,9 @@ sh ci.sh -c
 2. **Firmware** — `uefi` or `bios` (only asked when the live session was booted
    in BIOS mode and you may want UEFI anyway).
 3. **Bootloader** — `grub`, `systemd-boot` or `uki` (EFI stub + UKI).
-   Choosing `uki` also offers Secure Boot signing.
+   Choosing `uki` also offers Secure Boot signing, and then asks whether to
+   enroll **Microsoft's certificates** along with your own keys (default: yes —
+   without them, option ROMs, GPU firmware and shim-based chains stop loading).
 4. **Package profile** — `standard` / `minimal`.
 5. **Swap partition** — `0` for none.
 6. **zram** — on by default; size expressed as a fraction of RAM.
@@ -250,8 +252,10 @@ menuentry "Chimera Linux (linux-stable, booster)" {
 `sbctl` (available in the Chimera repositories, 0.18) is installed and:
 
 1. `sbctl create-keys` (once),
-2. `sbctl enroll-keys --microsoft` **if the firmware is in setup mode**,
-   otherwise the installer prints the command for you to run later,
+2. `sbctl enroll-keys --microsoft` **or** `sbctl enroll-keys` (your choice,
+   asked in the wizard: with or without Microsoft's certificates) **if the
+   firmware is in setup mode**, otherwise the installer prints the exact command
+   for you to run later,
 3. `sbctl sign -s` on the UKI and on `systemd-bootx64.efi` + `BOOTX64.EFI`,
 4. `sbctl list-files` so you can see what is enrolled.
 
@@ -504,8 +508,11 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | Package installation from both repositories (`main` + `user`) | verified |
 | Booster built from source and image generated (12 MiB, `dm_crypt`) | verified |
 | Separate `/boot` layout for GRUB + FDE | verified |
-| GRUB UEFI/BIOS install | verified up to the `efivars` caveat (§10) |
-| systemd-boot / UKI install | implemented, install run in progress at the time of writing |
+| GRUB UEFI/BIOS install | verified up to the `efivars` caveat (§13) |
+| systemd-boot / UKI install | verified: firmware -> systemd-boot (removable path) -> UKI -> booster -> dinit -> login prompt on ttyS0 |
+| LUKS unlock with the chosen keymap | verified (br-abnt2, passphrase accepted) |
+| zram | unit written, `zram0` service still exits 1 (module not loaded); fix pending |
+| root login over the serial console | rejected with "Login incorrect" on the test VM, under investigation |
 | bswc stack build | implemented, not yet exercised end to end |
 | sbctl signing | implemented, not exercised (needs a firmware in setup mode) |
 
