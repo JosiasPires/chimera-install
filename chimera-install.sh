@@ -1,0 +1,1414 @@
+#!/bin/sh
+#
+# chimera-install -- interactive Chimera Linux installer
+#
+# A single-file installer for a lean Chimera Linux system aimed at a
+# pure-Wayland desktop (bswc / neuswc / neuwld), with:
+#
+#   * GPT partitioning (UEFI or BIOS), ext4 root, optional swap, optional zram
+#   * optional full disk encryption (LUKS2, argon2id) with the console keymap
+#     loaded before the passphrase prompt
+#   * Booster initramfs built from source (initramfs-tools as fallback)
+#   * three boot paths: GRUB, systemd-boot, or EFI stub + UKI
+#     (with optional Secure Boot signing through sbctl)
+#   * mksh as login shell, iwd + dhcpcd (or NetworkManager) for the network
+#   * foot as the terminal
+#   * optional source build of neuwld -> neuswc -> neuipc -> bswc, or the same
+#     packages through the cports templates shipped with this repository
+#
+# Runs from a Chimera live ISO (base image) as root:
+#
+#   curl -fsSLO https://example.invalid/chimera-install.sh
+#   sh chimera-install.sh
+#
+# Written against the rolling Chimera repository (apk v3, dinit, musl).
+# License: BSD-2-Clause
+
+set -u
+
+PROGNAME=${0##*/}
+VERSION="0.2.0"
+
+# ---------------------------------------------------------------------------
+# defaults (all overridable from an answer file)
+# ---------------------------------------------------------------------------
+TARGET=/mnt/target
+LOG=/tmp/chimera-install.log
+
+DISK=""
+FIRMWARE="auto"          # auto|uefi|bios
+SWAP_SIZE="0"            # 0 = none, otherwise e.g. 4G
+ZRAM="no"                # yes = compressed RAM swap via dinit-zram
+ZRAM_FRAC="4"            # size = ram / ZRAM_FRAC
+FDE="no"
+FDE_PASS=""
+ESP_SIZE=""              # default: 512M for grub, 1G for systemd-boot/UKI
+PROFILE="standard"       # standard|minimal
+KERNEL="linux-stable"    # linux-stable|linux-lts
+INITRAMFS="booster"      # booster|initramfs-tools
+BOOTLOADER="grub"        # grub|systemd-boot|uki
+SECUREBOOT="no"          # no|yes (sign with sbctl; uki/systemd-boot only)
+HOSTNAME_T="chimera"
+TIMEZONE="UTC"
+KEYMAP="us"
+LOCALE="C.UTF-8"
+ROOT_PASS=""
+USER_NAME=""
+USER_PASS=""
+USER_GROUPS="wheel,video,input,render,audio,network"
+USER_SHELL="/bin/mksh"
+NETSTACK="iwd"           # iwd|networkmanager|none
+GRUB_SERIAL="yes"
+DESKTOP="yes"
+DRM_DRIVER="amdgpu"      # amdgpu|intel|nouveau
+DESKTOP_SOURCE="git"     # git|cports
+CPORTS=""                # path to a cports checkout (for DESKTOP_SOURCE=cports)
+EXTRA_PKGS=""
+TERMINAL_EMU="foot"
+
+YES=0
+ANSWERS=""
+DKEEP=0                  # keep go/git after building booster
+
+# runtime facts filled in by preflight
+UEFI_BOOT=0
+BIOSBOOT_PART=""
+BOOT_PART=""
+ESP_PART=""
+SWAP_PART=""
+ROOT_PART=""
+ROOT_DEV=""
+ESP_IS_BOOT=0
+CRYPT_NAME="cryptroot"
+KVER=""
+HAVE_EFIVARS=0
+
+# ---------------------------------------------------------------------------
+# logging / ui primitives
+# ---------------------------------------------------------------------------
+log() {
+    printf '%s\n' "$*" >>"$LOG"
+}
+
+msg() {
+    log "$*"
+    printf '\033[1;36m==>\033[0m %s\n' "$*"
+}
+
+info() {
+    log "  $*"
+    printf '    %s\n' "$*"
+}
+
+warn() {
+    log "WARN: $*"
+    printf '\033[1;33m[!]\033[0m %s\n' "$*"
+}
+
+die() {
+    log "FATAL: $*"
+    printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2
+    printf '\033[1;31m[error]\033[0m full log: %s\n' "$LOG" >&2
+    exit 1
+}
+
+have() {
+    command -v "$1" >/dev/null 2>&1
+}
+
+# input always comes from the controlling terminal, so the script also works
+# when it is piped: curl -fsSL URL | sh
+in_tty() {
+    if [ -r /dev/tty ]; then
+        printf '%s' "$1" >/dev/tty
+        IFS= read -r REPLY </dev/tty || REPLY=""
+    else
+        printf '%s' "$1"
+        IFS= read -r REPLY || REPLY=""
+    fi
+}
+
+have_dialog() {
+    [ "$(tty 2>/dev/null)" != "" ] && have dialog
+}
+
+# ask <varname> <question> [default]
+ask() {
+    _q=$2
+    _d=${3-}
+    if [ -n "$_d" ]; then
+        in_tty "$_q [$_d]: "
+        [ -n "$REPLY" ] || REPLY=$_d
+    else
+        in_tty "$_q: "
+        while [ -z "$REPLY" ]; do in_tty "$_q (required): "; done
+    fi
+    log "answer $_q = $REPLY"
+    eval "$1=\$REPLY"
+}
+
+# ask_secret <varname> <question>  (asked twice, never logged)
+ask_secret() {
+    while :; do
+        in_tty "$2: "
+        _s1=$REPLY
+        [ -n "$_s1" ] || { warn "empty value not allowed"; continue; }
+        in_tty "$2 (again): "
+        [ "$_s1" = "$REPLY" ] && break
+        warn "values do not match, try again"
+    done
+    eval "$1=\$_s1"
+    log "answer $2 = <hidden>"
+}
+
+yesno() {
+    _q=$1
+    _d=${2-no}
+    in_tty "$_q [$_d]: "
+    [ -n "$REPLY" ] || REPLY=$_d
+    log "answer $_q = $REPLY"
+    case $REPLY in
+        y|Y|yes|YES|s|S|sim) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# menu <title> <question> <default-item> <item1> <item2> ...
+# items are "tag|label"; the chosen tag ends up in $MENU_RESULT
+menu() {
+    _mt=$1
+    _mq=$2
+    _md=$3
+    shift 3
+    _items=""
+    for _it in "$@"; do
+        _items="$_items ${_it%%|*} ${_it#*|}"
+    done
+    if have_dialog; then
+        MENU_RESULT=$(dialog --backtitle "chimera-install $VERSION" --title "$_mt" \
+            --default-item "$_md" --menu "$_mq" 22 78 12 $_items \
+            3>&1 1>&2 2>&3 3>/dev/tty) || die "aborted by user"
+    else
+        printf '\n--- %s ---\n%s\n' "$_mt" "$_mq" >&2
+        for _it in "$@"; do
+            printf '  %-24s %s\n' "${_it%%|*}" "${_it#*|}" >&2
+        done
+        ask _MENU_IN "$_mq" "$_md"
+        MENU_RESULT=$_MENU_IN
+    fi
+    log "menu $_mt -> $MENU_RESULT"
+}
+
+# ---------------------------------------------------------------------------
+# arguments / answer file
+# ---------------------------------------------------------------------------
+usage() {
+    cat <<EOF
+$PROGNAME $VERSION -- interactive Chimera Linux installer
+
+usage: $PROGNAME [options]
+
+  -a FILE   read answers from FILE (KEY=VALUE lines) instead of asking
+  -y        never ask for the final confirmation (for -a runs)
+  -l FILE   log file (default $LOG)
+  -t DIR    target mount point (default $TARGET)
+  -c        environment check only, then exit
+  -h        this help
+
+Answer file keys:
+  DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE PROFILE KERNEL
+  INITRAMFS BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
+  GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
+  USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
+
+Interactive answers are read from the terminal, so the installer can be piped:
+  curl -fsSL URL | sh
+EOF
+}
+
+load_answers() {
+    [ -f "$ANSWERS" ] || die "answer file not found: $ANSWERS"
+    while IFS= read -r line; do
+        case $line in
+            ''|'#'*) continue ;;
+        esac
+        key=${line%%=*}
+        val=${line#*=}
+        case $key in
+            DISK|FIRMWARE|SWAP_SIZE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
+            PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
+            TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
+            DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS| \
+            USER_SHELL|ROOT_PASS|USER_PASS|DKEEP)
+                eval "$key=\$val"
+                ;;
+            *) die "unknown key in answer file: $key" ;;
+        esac
+    done <"$ANSWERS"
+    log "loaded answers from $ANSWERS"
+}
+
+# ---------------------------------------------------------------------------
+# preflight
+# ---------------------------------------------------------------------------
+preflight() {
+    msg "Preflight checks"
+
+    [ "$(id -u)" = 0 ] || die "this installer must run as root"
+    [ -x /usr/bin/chimera-bootstrap ] ||
+        die "chimera-bootstrap not found -- boot the Chimera live ISO (base image)"
+    for c in apk blkid sfdisk mkfs.ext4 mount umount chroot; do
+        have "$c" || die "required command missing: $c"
+    done
+
+    if [ -d /run/live ]; then
+        info "live media detected"
+    else
+        warn "no live media detected -- make sure this is not a system you care about"
+    fi
+
+    HAVE_EFIVARS=0
+    [ -d /sys/firmware/efi/efivars ] && HAVE_EFIVARS=1
+    if [ -d /sys/firmware/efi ]; then
+        UEFI_BOOT=1
+        info "booted in UEFI mode"
+    else
+        info "booted in BIOS mode"
+        warn "no EFI variables: firmware boot entries cannot be created from here,"
+        warn "the bootloader will be installed to the removable fallback path instead"
+    fi
+
+    if have ping && ping -c1 -W3 -q repo.chimera-linux.org >/dev/null 2>&1; then
+        info "network is up and the Chimera repository is reachable"
+    else
+        warn "no connectivity to repo.chimera-linux.org"
+        warn "bring the network up first (nmtui, or: apk add iwd && iwctl)"
+        yesno "Continue anyway?" no || exit 1
+    fi
+
+    # the 'user' repository carries iwd, mksh and friends
+    if ! grep -qs '/user' /usr/lib/apk/repositories.d/*.list /etc/apk/repositories.d/*.list; then
+        info "adding the 'user' package repository to the live environment"
+        mkdir -p /etc/apk/repositories.d
+        cat >/etc/apk/repositories.d/02-repo-user.list <<'EOS'
+set -default CHIMERA_REPO_URL=https://repo.chimera-linux.org
+set -default CHIMERA_REPO_RELEASE=current
+
+v3 ${CHIMERA_REPO_URL}/${CHIMERA_REPO_RELEASE}/user
+EOS
+        apk update >>"$LOG" 2>&1 || warn "apk update failed"
+    fi
+
+    if ! have dialog; then
+        info "installing dialog into the live environment"
+        apk add --no-cache dialog >>"$LOG" 2>&1 ||
+            warn "could not install dialog, falling back to plain prompts"
+    fi
+
+    mkdir -p "$TARGET"
+}
+
+# ---------------------------------------------------------------------------
+# wizard
+# ---------------------------------------------------------------------------
+list_disks() {
+    for sysd in /sys/block/*; do
+        dev=/dev/${sysd##*/}
+        case ${sysd##*/} in
+            loop*|sr*|ram*|zram*|dm-*|md*) continue ;;
+        esac
+        [ -b "$dev" ] || continue
+        size=$(cat "$sysd/size" 2>/dev/null || echo 0)
+        [ "$size" -gt 8388608 ] || continue
+        model=$(cat "$sysd/device/model" 2>/dev/null | tr -s ' ' | sed 's/ *$//')
+        gib=$(printf '%s' "${size}" | awk '{printf "%.0f", $1*512/1073741824}')
+        mount | grep -q "^$dev" && continue
+        printf '%s|%s GiB %s\n' "$dev" "$gib" "${model:-unknown}"
+    done
+}
+
+wizard() {
+    if [ -n "$ANSWERS" ]; then
+        [ -n "$DISK" ] || die "DISK is required in the answer file"
+        [ -b "$DISK" ] || die "not a block device: $DISK"
+        [ -n "$ROOT_PASS" ] || die "ROOT_PASS is required in the answer file"
+        if [ "$FDE" = yes ] && [ -z "$FDE_PASS" ]; then
+            die "FDE=yes requires FDE_PASS in the answer file"
+        fi
+        if [ "$FIRMWARE" = auto ]; then
+            if [ "$UEFI_BOOT" = 1 ]; then FIRMWARE=uefi; else FIRMWARE=bios; fi
+        fi
+        case $FIRMWARE in uefi|bios) ;; *) die "FIRMWARE must be uefi or bios" ;; esac
+        case $BOOTLOADER in grub|systemd-boot|uki) ;;
+            *) die "BOOTLOADER must be grub, systemd-boot or uki" ;; esac
+        if [ "$BOOTLOADER" != grub ] && [ "$FIRMWARE" = bios ]; then
+            die "$BOOTLOADER needs UEFI"
+        fi
+        return 0
+    fi
+
+    DISK_LIST=$(list_disks)
+    [ -n "$DISK_LIST" ] || die "no usable disk found (need >= 4 GiB)"
+
+    if [ -z "$DISK" ]; then
+        menu "Target disk" "Select the disk that will be COMPLETELY ERASED:" \
+            "$(printf '%s' "$DISK_LIST" | head -1 | cut -d'|' -f1)" $DISK_LIST
+        DISK=$MENU_RESULT
+    fi
+    [ -b "$DISK" ] || die "not a block device: $DISK"
+
+    if [ "$FIRMWARE" = auto ]; then
+        if [ "$UEFI_BOOT" = 1 ]; then
+            FIRMWARE=uefi
+        else
+            warn "the live system was booted in BIOS mode"
+            menu "Firmware" "How should the installed system boot?" uefi \
+                "uefi|UEFI (recommended, an ESP is created)" \
+                "bios|BIOS/CSM (boot sector, no ESP)"
+            FIRMWARE=$MENU_RESULT
+        fi
+    fi
+
+    menu "Bootloader" "Which boot path do you want?" grub \
+        "grub|GRUB (UEFI or BIOS, most compatible)" \
+        "systemd-boot|systemd-boot + kernel/initramfs entries (UEFI)" \
+        "uki|EFI stub + unified kernel image (UEFI, signable)"
+    BOOTLOADER=$MENU_RESULT
+    if [ "$BOOTLOADER" != grub ] && [ "$FIRMWARE" != uefi ]; then
+        warn "that option needs UEFI; switching the layout to UEFI"
+        FIRMWARE=uefi
+    fi
+
+    if [ "$BOOTLOADER" = uki ]; then
+        SECUREBOOT=no
+        yesno "Sign the boot files with sbctl (Secure Boot)?" no && SECUREBOOT=yes
+    fi
+
+    menu "Package profile" "How much of the base system do you want?" standard \
+        "standard|base-full: complete console system (recommended)" \
+        "minimal|base-bootstrap + curated packages (for <100 MiB targets)"
+    PROFILE=$MENU_RESULT
+
+    ask SWAP_SIZE "Swap partition size (0 = none)" "$SWAP_SIZE"
+    ZRAM=no
+    yesno "Set up zram (compressed RAM swap)?" yes && {
+        ZRAM=yes
+        ask ZRAM_FRAC "zram size as a fraction of RAM (4 = ram/4)" "$ZRAM_FRAC"
+    }
+
+    if yesno "Encrypt the root partition with LUKS2 (full disk encryption)?" yes; then
+        FDE=yes
+        ask_secret FDE_PASS "LUKS passphrase"
+    else
+        FDE=no
+    fi
+
+    menu "Kernel" "Which kernel package?" "$KERNEL" \
+        "linux-stable|latest stable kernel" \
+        "linux-lts|long term support kernel"
+    KERNEL=$MENU_RESULT
+
+    menu "Initramfs" "Which initramfs generator?" "$INITRAMFS" \
+        "booster|booster, built from source (small, fast, LUKS aware)" \
+        "initramfs-tools|Chimera default (safe fallback)"
+    INITRAMFS=$MENU_RESULT
+
+    ask HOSTNAME_T "Hostname" "$HOSTNAME_T"
+    ask TIMEZONE "Timezone (e.g. America/Sao_Paulo, Europe/Berlin)" "$TIMEZONE"
+    ask KEYMAP "Console keymap (us, br-abnt2, de, fr, ...)" "$KEYMAP"
+    menu "Locale" "Locale for the shell environment" "$LOCALE" \
+        "C.UTF-8|C, UTF-8, minimal (recommended for musl)" \
+        "en_US.UTF-8|English (US)" \
+        "pt_BR.UTF-8|Portugues (Brasil)" \
+        "other|type it yourself"
+    if [ "$MENU_RESULT" = other ]; then
+        ask LOCALE "Locale" "en_US.UTF-8"
+    else
+        LOCALE=$MENU_RESULT
+    fi
+
+    ask_secret ROOT_PASS "root password"
+
+    if yesno "Create an unprivileged user?" yes; then
+        ask USER_NAME "User name" ""
+        ask_secret USER_PASS "User password"
+        ask USER_GROUPS "Supplementary groups" "$USER_GROUPS"
+    else
+        USER_NAME=""
+        USER_PASS=""
+    fi
+
+    menu "Network" "Network stack for the installed system" "$NETSTACK" \
+        "iwd|iwd + dhcpcd (recommended, minimal)" \
+        "networkmanager|NetworkManager + nmtui" \
+        "none|no networking service"
+    NETSTACK=$MENU_RESULT
+
+    if yesno "Set up a serial console in the bootloader?" "$GRUB_SERIAL"; then
+        GRUB_SERIAL=yes
+    else
+        GRUB_SERIAL=no
+    fi
+
+    if yesno "Build the bswc Wayland stack (neuwld, neuswc, neuipc, bswc)?" "$DESKTOP"; then
+        DESKTOP=yes
+        menu "GPU driver" "Which DRM driver should neuwld use?" "$DRM_DRIVER" \
+            "amdgpu|AMD (radeonsi/amdgpu, needs mesa)" \
+            "intel|Intel" \
+            "nouveau|NVIDIA (open source)"
+        DRM_DRIVER=$MENU_RESULT
+        menu "Wayland stack source" "How should the compositor stack be built?" git \
+            "git|clone and build from source (git.sr.ht / codeberg)" \
+            "cports|use the cports templates from this repository"
+        DESKTOP_SOURCE=$MENU_RESULT
+        if [ "$DESKTOP_SOURCE" = cports ]; then
+            ask CPORTS "Path to your cports checkout" "${CPORTS:-/home/user/cports}"
+        fi
+    else
+        DESKTOP=no
+    fi
+}
+
+summary() {
+    _fde="no"
+    [ "$FDE" = yes ] && _fde="yes (LUKS2)"
+    _swap="none"
+    [ "$SWAP_SIZE" != 0 ] && _swap=$SWAP_SIZE
+    _zram="no"
+    [ "$ZRAM" = yes ] && _zram="yes (ram/$ZRAM_FRAC, zstd)"
+    _user="${USER_NAME:-<none>}"
+    _layer="$BOOTLOADER"
+    [ "$BOOTLOADER" = uki ] && _layer="EFI stub + UKI"
+    [ "$SECUREBOOT" = yes ] && _layer="$_layer, signed with sbctl"
+
+    TEXT="target disk      : $DISK
+firmware         : $FIRMWARE
+boot path        : $_layer
+layout           : GPT, ext4 root, swap=$_swap
+zram             : $_zram
+full disk crypto : $_fde
+profile          : $PROFILE
+kernel           : $KERNEL
+initramfs        : $INITRAMFS
+hostname         : $HOSTNAME_T
+timezone         : $TIMEZONE
+keymap / locale  : $KEYMAP / $LOCALE
+terminal         : $TERMINAL_EMU
+root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
+user             : $_user (shell $USER_SHELL)
+network          : $NETSTACK
+wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " ($DESKTOP_SOURCE, neuwld driver: $DRM_DRIVER)" )
+
+THIS WILL DESTROY ALL DATA ON $DISK."
+
+    if have_dialog && [ "$YES" != 1 ]; then
+        dialog --backtitle "chimera-install $VERSION" --title "Confirm installation" \
+            --yes-label "Install" --no-label "Abort" \
+            --yesno "$TEXT" 24 78 3>/dev/tty >/dev/tty 2>&1 </dev/tty ||
+            die "aborted by user"
+    else
+        printf '\n%s\n\n' "$TEXT"
+        [ "$YES" = 1 ] || yesno "Proceed?" no || die "aborted by user"
+    fi
+    log "summary confirmed"
+}
+
+# ---------------------------------------------------------------------------
+# disk handling
+# ---------------------------------------------------------------------------
+close_mappings() {
+    for _m in /dev/mapper/*; do
+        [ -b "$_m" ] || continue
+        _name=${_m##*/}
+        # -s walks up the stacking chain, towards the backing partition
+        for _s in $(lsblk -snl -o NAME "$_m" 2>/dev/null | tail -n +2); do
+            case "/dev/$_s" in
+                "${DISK}"?*) cryptsetup close "$_name" 2>/dev/null ||
+                    dmsetup remove "$_name" 2>/dev/null ;;
+            esac
+        done
+    done
+}
+
+wipe_disk() {
+    msg "Wiping signatures on $DISK"
+
+    [ -d "$TARGET" ] && umount_pseudo
+    if mountpoint -q "$TARGET"; then
+        umount -R "$TARGET" 2>/dev/null || umount -R -l "$TARGET" 2>/dev/null ||
+            die "could not unmount $TARGET"
+    fi
+    for _p in "${DISK}"?*; do
+        [ -b "$_p" ] || continue
+        grep -q "^$_p " /proc/mounts && umount -f "$_p" 2>/dev/null
+        swapoff "$_p" 2>/dev/null
+    done
+    close_mappings
+    udevadm settle 2>/dev/null || sleep 1
+
+    dd if=/dev/zero of="$DISK" bs=1M count=8 conv=fsync >>"$LOG" 2>&1
+    wipefs -a "$DISK" >>"$LOG" 2>&1 || true
+    sync
+}
+
+partition_disk() {
+    msg "Creating GPT layout on $DISK"
+
+    # systemd-boot and UKIs need the ESP at /boot; GRUB can use /boot/efi
+    [ "$BOOTLOADER" = grub ] || ESP_IS_BOOT=1
+    if [ -z "$ESP_SIZE" ]; then
+        if [ "$ESP_IS_BOOT" = 1 ]; then ESP_SIZE=1G; else ESP_SIZE=512M; fi
+    fi
+
+    _swap=$SWAP_SIZE
+    [ "$_swap" = 0 ] && _swap=""
+
+    _layout=$(mktemp)
+    printf 'label: gpt\nlabel-id: %s\n\n' "$(uuidgen)" >"$_layout"
+
+    ROLES=""
+    add_part() { # role size type-guid name
+        if [ -n "$2" ]; then
+            printf 'size=%s, type=%s, name="%s"\n' "$2" "$3" "$4" >>"$_layout"
+        else
+            printf 'type=%s, name="%s"\n' "$3" "$4" >>"$_layout"
+        fi
+        ROLES="$ROLES $1"
+    }
+
+    # Firmware only falls back to removable-media boot on a disk whose ESP is
+    # easy to find -- observed with OVMF: with a 1 MiB BIOS-boot partition in
+    # front of the ESP the firmware never tried the disk at all. So for the
+    # non-GRUB layouts the ESP goes first and the BIOS-boot partition is only
+    # created when GRUB on BIOS might need it.
+    if [ "$BOOTLOADER" = grub ]; then
+        add_part biosboot 1M 21686148-6449-6E6F-744E-656564454649 biosboot
+        [ "$FIRMWARE" = uefi ] &&
+            add_part esp "$ESP_SIZE" C12A7328-F81F-11D2-BA4B-00A0C93EC93B esp
+    else
+        add_part esp "$ESP_SIZE" C12A7328-F81F-11D2-BA4B-00A0C93EC93B esp
+    fi
+    # GRUB + LUKS: /boot has to be readable by the bootloader, so it lives on
+    # its own unencrypted ext4 partition; booster then unlocks the root
+    [ "$FDE" = yes ] && [ "$ESP_IS_BOOT" = 0 ] &&
+        add_part boot 1G 0FC63DAF-8483-4772-8E79-3D69D8477DE4 boot
+    [ -n "$_swap" ] &&
+        add_part swap "$_swap" 0657FD6D-A4AB-43C4-84E5-0933C84B4F4F swap
+    add_part root "" 0FC63DAF-8483-4772-8E79-3D69D8477DE4 root
+
+    mv "$_layout" "$TARGET.layout"
+    log "partition table:"
+    cat "$TARGET.layout" >>"$LOG"
+
+    if ! sfdisk --wipe-partitions always "$DISK" <"$TARGET.layout" >>"$LOG" 2>&1; then
+        warn "sfdisk reported the disk as busy, retrying with --force"
+        sfdisk --force --wipe-partitions always "$DISK" <"$TARGET.layout" >>"$LOG" 2>&1 ||
+            die "sfdisk failed (see $LOG)"
+    fi
+    partprobe "$DISK" 2>/dev/null || true
+    udevadm settle 2>/dev/null || sleep 1
+
+    _sfx=""
+    case $DISK in
+        *[0-9]) _sfx=p ;;
+    esac
+    BIOSBOOT_PART=""
+    ESP_PART=""
+    BOOT_PART=""
+    SWAP_PART=""
+    ROOT_PART=""
+    _n=0
+    for _r in $ROLES; do
+        _n=$((_n + 1))
+        _dev="${DISK}${_sfx}${_n}"
+        case $_r in
+            biosboot) BIOSBOOT_PART=$_dev ;;
+            esp) ESP_PART=$_dev ;;
+            boot) BOOT_PART=$_dev ;;
+            swap) SWAP_PART=$_dev ;;
+            root) ROOT_PART=$_dev ;;
+        esac
+    done
+
+    for _p in "$BIOSBOOT_PART" "$ESP_PART" "$BOOT_PART" "$SWAP_PART" "$ROOT_PART"; do
+        [ -n "$_p" ] || continue
+        [ -b "$_p" ] || die "expected partition $_p does not exist"
+    done
+    if [ "$ESP_IS_BOOT" = 1 ]; then
+        info "esp=${ESP_PART:-none} (mounted at /boot, first partition) swap=${SWAP_PART:-none} root=$ROOT_PART"
+    else
+        info "esp=${ESP_PART:-none} (mounted at /boot/efi) boot=${BOOT_PART:-<inside root>} swap=${SWAP_PART:-none} root=$ROOT_PART"
+    fi
+}
+
+format_target() {
+    msg "Formatting"
+    close_mappings
+    udevadm settle 2>/dev/null || sleep 2
+
+    if [ "$FDE" = yes ]; then
+        msg "Creating LUKS2 container on $ROOT_PART"
+        _keyfile=$(mktemp /run/luks.XXXXXX)
+        chmod 600 "$_keyfile"
+        printf '%s' "$FDE_PASS" >"$_keyfile"
+        cryptsetup -q luksFormat --type luks2 --cipher aes-xts-plain64 \
+            --key-size 512 --hash sha512 --pbkdf argon2id \
+            --label "$CRYPT_NAME" --key-file "$_keyfile" "$ROOT_PART" >>"$LOG" 2>&1 ||
+            die "cryptsetup luksFormat failed"
+        cryptsetup -q open --key-file "$_keyfile" "$ROOT_PART" "$CRYPT_NAME" >>"$LOG" 2>&1 ||
+            die "cryptsetup open failed"
+        rm -f "$_keyfile"
+        ROOT_DEV="/dev/mapper/$CRYPT_NAME"
+    else
+        ROOT_DEV=$ROOT_PART
+    fi
+
+    msg "Creating ext4 on $ROOT_DEV"
+    mkfs.ext4 -q -F -L root -m 1 "$ROOT_DEV" >>"$LOG" 2>&1 || die "mkfs.ext4 failed"
+
+    if [ -n "$BOOT_PART" ]; then
+        msg "Creating ext4 on $BOOT_PART (/boot)"
+        mkfs.ext4 -q -F -L boot -m 0 "$BOOT_PART" >>"$LOG" 2>&1 ||
+            die "mkfs.ext4 (/boot) failed"
+    fi
+    if [ -n "$ESP_PART" ]; then
+        mkfs.vfat -F32 -n ESP "$ESP_PART" >>"$LOG" 2>&1 || die "mkfs.vfat failed"
+    fi
+    if [ -n "$SWAP_PART" ]; then
+        mkswap -L swap "$SWAP_PART" >>"$LOG" 2>&1 || die "mkswap failed"
+        swapon "$SWAP_PART" || warn "could not activate swap"
+    fi
+}
+
+mount_target() {
+    msg "Mounting target"
+    umount -R "$TARGET" 2>/dev/null
+    mkdir -p "$TARGET" || die "could not create $TARGET"
+    mount "$ROOT_DEV" "$TARGET" || die "mount $ROOT_DEV failed"
+    chmod 755 "$TARGET"
+    mkdir -p "$TARGET/boot"
+    if [ -n "$BOOT_PART" ]; then
+        mount "$BOOT_PART" "$TARGET/boot" || die "could not mount /boot"
+    fi
+    if [ -n "$ESP_PART" ]; then
+        if [ "$ESP_IS_BOOT" = 1 ]; then
+            mount "$ESP_PART" "$TARGET/boot" || die "could not mount the ESP on /boot"
+        else
+            mkdir -p "$TARGET/boot/efi"
+            mount "$ESP_PART" "$TARGET/boot/efi" || die "could not mount the ESP"
+        fi
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# base system
+# ---------------------------------------------------------------------------
+bootstrap_system() {
+    msg "Installing the Chimera base system (network installation)"
+    if [ "$PROFILE" = minimal ]; then
+        _base="base-bootstrap"
+    else
+        _base="base-full"
+    fi
+    info "base package: $_base"
+    chimera-bootstrap -f "$TARGET" "$_base" >>"$LOG" 2>&1 ||
+        die "chimera-bootstrap failed (see $LOG)"
+
+    mkdir -p "$TARGET/etc/apk/repositories.d"
+    cat >"$TARGET/etc/apk/repositories.d/02-repo-user.list" <<'EOS'
+set -default CHIMERA_REPO_URL=https://repo.chimera-linux.org
+set -default CHIMERA_REPO_RELEASE=current
+
+v3 ${CHIMERA_REPO_URL}/${CHIMERA_REPO_RELEASE}/user
+EOS
+
+    cp /etc/resolv.conf "$TARGET/etc/resolv.conf" 2>/dev/null || true
+}
+
+mount_pseudo() {
+    for d in dev proc sys run; do
+        [ -d "$TARGET/$d" ] || mkdir -p "$TARGET/$d"
+        mountpoint -q "$TARGET/$d" && continue
+        mount --rbind "/$d" "$TARGET/$d" || die "could not bind /$d"
+    done
+    if [ ! -s "$TARGET/etc/resolv.conf" ]; then
+        cp /etc/resolv.conf "$TARGET/etc/resolv.conf" 2>/dev/null || true
+    fi
+}
+
+umount_pseudo() {
+    sync
+    for d in run sys proc dev; do
+        mountpoint -q "$TARGET/$d" && umount -R -f "$TARGET/$d" 2>/dev/null
+    done
+}
+
+tchroot() {
+    chroot "$TARGET" /bin/sh -c "$1" >>"$LOG" 2>&1
+}
+
+# same, but keeps stdout -- for values that have to be captured
+tchroot_out() {
+    chroot "$TARGET" /bin/sh -c "$1" 2>>"$LOG"
+}
+
+package_list() {
+    _pkgs="$KERNEL"
+
+    case $BOOTLOADER in
+        grub)
+            if [ "$FIRMWARE" = uefi ]; then
+                _pkgs="$_pkgs grub grub-x86_64-efi efibootmgr"
+            else
+                _pkgs="$_pkgs grub grub-i386-pc"
+            fi
+            ;;
+        systemd-boot)
+            _pkgs="$_pkgs systemd-boot sd-tools efibootmgr"
+            ;;
+        uki)
+            _pkgs="$_pkgs systemd-boot systemd-boot-ukify sd-tools efibootmgr"
+            [ "$SECUREBOOT" = yes ] && _pkgs="$_pkgs sbctl"
+            ;;
+    esac
+
+    # shell, admin tools, terminal
+    _pkgs="$_pkgs mksh opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
+    _pkgs="$_pkgs syslog-ng chrony"
+
+    [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
+    [ "$ZRAM" = yes ] && _pkgs="$_pkgs util-linux-zramctl"
+
+    case $NETSTACK in
+        iwd) _pkgs="$_pkgs iwd iwd-dinit dhcpcd" ;;
+        networkmanager) _pkgs="$_pkgs networkmanager networkmanager-dinit" ;;
+    esac
+
+    if [ "$PROFILE" = minimal ]; then
+        _pkgs="$_pkgs dinit-chimera udev udev-libs kmod util-linux-mount \
+        util-linux-fdisk util-linux-blkid-libs chimerautils chimerautils-extra \
+        musl console-setup kbd nyagetty shadow elogind turnstile doas \
+        dialog curl-libs curl tzdb hwdata-pci pciutils usbutils procps \
+        libarchive-progs"
+    else
+        _pkgs="$_pkgs dialog curl git htop"
+    fi
+
+    [ -n "$EXTRA_PKGS" ] && _pkgs="$_pkgs $EXTRA_PKGS"
+    for p in $_pkgs; do printf '%s\n' "$p"; done | sort -u | tr '\n' ' '
+}
+
+install_packages() {
+    msg "Installing packages into the target"
+    _list=$(package_list)
+    [ -n "$(printf '%s' "$_list" | tr -d ' \n')" ] || die "package list is empty (bug)"
+    info "packages: $_list"
+    tchroot "apk update" || die "apk update failed inside the target"
+
+    for _p in $_list; do
+        if ! tchroot "apk add '$_p'"; then
+            warn "could not install '$_p'"
+            case $_p in
+                "$KERNEL"|grub*|systemd-boot*|cryptsetup*|mksh|iwd*|dinit*)
+                    die "essential package '$_p' could not be installed" ;;
+            esac
+        fi
+    done
+}
+
+enable_service() {
+    _s=$1
+    _f=""
+    for _cand in "$TARGET/etc/dinit.d/$_s" "$TARGET/usr/lib/dinit.d/$_s"; do
+        [ -e "$_cand" ] && _f=$_cand
+    done
+    [ -n "$_f" ] || { warn "service $_s not found, skipping"; return 0; }
+    ln -sf "/usr/lib/dinit.d/$_s" "$TARGET/etc/dinit.d/boot.d/$_s" 2>/dev/null ||
+        ln -sf "$_f" "$TARGET/etc/dinit.d/boot.d/$_s"
+    info "service enabled: $_s"
+}
+
+configure_base() {
+    msg "Configuring hostname, timezone, keymap, locale, services"
+
+    printf '%s\n' "$HOSTNAME_T" >"$TARGET/etc/hostname"
+    cat >"$TARGET/etc/hosts" <<EOF
+127.0.0.1   localhost
+::1         localhost
+127.0.1.1   $HOSTNAME_T.localdomain $HOSTNAME_T
+EOF
+
+    if [ -f "$TARGET/usr/share/zoneinfo/$TIMEZONE" ]; then
+        ln -sf "/usr/share/zoneinfo/$TIMEZONE" "$TARGET/etc/localtime"
+    else
+        warn "unknown timezone '$TIMEZONE', keeping UTC"
+        ln -sf /usr/share/zoneinfo/UTC "$TARGET/etc/localtime"
+    fi
+    printf 'utc\n' >"$TARGET/etc/hwclock"
+
+    # console keymap: console-setup uses /etc/default/keyboard
+    cat >"$TARGET/etc/default/keyboard" <<EOF
+# written by chimera-install
+KMAP=$KEYMAP
+XKBLAYOUT=$KEYMAP
+XKBVARIANT=
+XKBOPTIONS=
+BACKSPACE=guess
+EOF
+
+    # not a Chimera config file, but booster's vconsole support reads it to
+    # load the keymap before the LUKS passphrase prompt
+    printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
+
+    # locale and terminal
+    mkdir -p "$TARGET/etc/profile.d"
+    cat >"$TARGET/etc/profile.d/00-locale.sh" <<EOF
+# written by chimera-install
+LANG=$LOCALE
+LC_ALL=$LOCALE
+export LANG LC_ALL
+EOF
+    cat >"$TARGET/etc/profile.d/10-terminal.sh" <<EOF
+# written by chimera-install
+TERMINAL=${TERMINAL_EMU}
+export TERMINAL
+EOF
+
+    if [ -n "$ROOT_PASS" ]; then
+        printf 'root:%s\n' "$ROOT_PASS" | chroot "$TARGET" /usr/bin/chpasswd >>"$LOG" 2>&1 ||
+            warn "could not set the root password"
+    fi
+
+    if [ -n "$USER_NAME" ]; then
+        tchroot "useradd -m -g users -G '$USER_GROUPS' -s '$USER_SHELL' '$USER_NAME'" ||
+            warn "useradd failed (user may already exist)"
+        printf '%s:%s\n' "$USER_NAME" "$USER_PASS" | chroot "$TARGET" /usr/bin/chpasswd >>"$LOG" 2>&1 ||
+            warn "could not set the user password"
+    fi
+
+    # dinit: enabling a service means linking it into /etc/dinit.d/boot.d
+    _svc_dir="$TARGET/etc/dinit.d/boot.d"
+    mkdir -p "$_svc_dir"
+    enable_service syslog-ng
+    enable_service chronyd
+    case $NETSTACK in
+        iwd) enable_service iwd; enable_service dhcpcd ;;
+        networkmanager) enable_service networkmanager ;;
+    esac
+    [ "$ZRAM" = yes ] && enable_service zram-device
+
+    log "base configuration done"
+}
+
+setup_zram() {
+    [ "$ZRAM" = yes ] || return 0
+    msg "Configuring zram swap (ram/$ZRAM_FRAC, zstd)"
+    mkdir -p "$TARGET/etc/dinit-zram.d"
+    cat >"$TARGET/etc/dinit-zram.conf" <<EOF
+# written by chimera-install
+# the size expression is evaluated by dinit-chimera's zram helper;
+# 'ram' is MemTotal in bytes
+[zram0]
+size = (/ ram $ZRAM_FRAC)
+algorithm = zstd
+EOF
+    info "wrote /etc/dinit-zram.conf"
+    # the helper only creates the device and runs mkswap, the generic swap
+    # unit in fstab is what activates it
+}
+
+write_fstab() {
+    msg "Generating /etc/fstab"
+    _u=$(blkid -s UUID -o value "$ROOT_DEV")
+    {
+        printf '# written by chimera-install\n'
+        printf '# <file system> <dir> <type> <options> <dump> <pass>\n'
+        printf 'UUID=%s / ext4 defaults 0 1\n' "$_u"
+        if [ -n "$BOOT_PART" ]; then
+            printf 'UUID=%s /boot ext4 defaults 0 2\n' "$(blkid -s UUID -o value "$BOOT_PART")"
+        fi
+        if [ -n "$ESP_PART" ] && [ "$ESP_IS_BOOT" = 0 ]; then
+            printf 'UUID=%s /boot/efi vfat defaults 0 2\n' "$(blkid -s UUID -o value "$ESP_PART")"
+        fi
+        if [ -n "$SWAP_PART" ]; then
+            printf 'UUID=%s none swap defaults 0 0\n' "$(blkid -s UUID -o value "$SWAP_PART")"
+        fi
+        if [ "$ZRAM" = yes ]; then
+            printf '/dev/zram0 none swap defaults,pri=100 0 0\n'
+        fi
+    } >"$TARGET/etc/fstab"
+    cat "$TARGET/etc/fstab" >>"$LOG"
+}
+
+write_crypttab() {
+    [ "$FDE" = yes ] || return 0
+    msg "Writing /etc/crypttab"
+    printf '%s UUID=%s none luks,discard\n' "$CRYPT_NAME" \
+        "$(blkid -s UUID -o value "$ROOT_PART")" >"$TARGET/etc/crypttab"
+    cat "$TARGET/etc/crypttab" >>"$LOG"
+}
+
+# ---------------------------------------------------------------------------
+# initramfs
+# ---------------------------------------------------------------------------
+build_booster() {
+    msg "Building Booster from source (takes a few minutes)"
+
+    tchroot "apk add go git" || die "could not install the Go toolchain"
+
+    tchroot "rm -rf /var/tmp/booster"
+    tchroot "git clone --depth 1 https://github.com/anatol/booster /var/tmp/booster" ||
+        die "could not clone booster"
+    tchroot "cd /var/tmp/booster/generator && CGO_ENABLED=0 go build -trimpath -mod=mod -o /var/tmp/booster/booster-bin" ||
+        die "booster generator build failed"
+    tchroot "cd /var/tmp/booster/init && CGO_ENABLED=0 go build -trimpath -mod=mod -o /var/tmp/booster/init-bin" ||
+        die "booster init build failed"
+    tchroot "install -Dm755 /var/tmp/booster/booster-bin /usr/bin/booster" || die "install failed"
+    tchroot "install -Dm755 /var/tmp/booster/init-bin /usr/lib/booster/init" || die "install failed"
+    tchroot "rm -rf /var/tmp/booster"
+
+    cat >"$TARGET/etc/booster.yaml" <<EOF
+# written by chimera-install
+compression: zstd
+# ext4 is not auto-detected when the generator runs inside a chroot whose
+# /proc/cmdline belongs to the live system
+modules_force_load: ext4
+# load the console keymap (see /etc/vconsole.conf) before the LUKS prompt
+vconsole: true
+EOF
+
+    _kver=$(tchroot_out "ls -1 /usr/lib/modules" | tail -1 | tr -d '\r')
+    [ -n "$_kver" ] || die "could not determine the installed kernel version"
+
+    # Chimera's kernel package keeps a pristine copy of the module tree in
+    # <modules>/apk-dist; booster indexes the whole directory and the duplicate
+    # names make it lose the modules.dep entries. Move it aside temporarily.
+    _moddir="$TARGET/usr/lib/modules/$_kver"
+    _hidden=0
+    if [ -d "$_moddir/apk-dist" ]; then
+        mv "$_moddir/apk-dist" "$TARGET/var/tmp/apk-dist.booster-bak" ||
+            die "could not move apk-dist aside"
+        _hidden=1
+    fi
+    tchroot "booster build --force --kernel-version '$_kver' /boot/booster-linux.img"
+    _rc=$?
+    if [ "$_hidden" = 1 ]; then
+        mv "$TARGET/var/tmp/apk-dist.booster-bak" "$_moddir/apk-dist"
+    fi
+    [ "$_rc" = 0 ] || die "booster build failed (see $LOG)"
+    [ -f "$TARGET/boot/booster-linux.img" ] || die "booster produced no image"
+
+    if [ "$DKEEP" = 0 ]; then
+        tchroot "apk del go" || warn "could not remove the Go toolchain"
+    fi
+    KVER=$_kver
+    info "booster image built for kernel $_kver ($(du -h "$TARGET/boot/booster-linux.img" | cut -f1))"
+}
+
+build_initramfs_tools() {
+    msg "Generating the initramfs with initramfs-tools"
+    if [ "$FDE" = yes ]; then
+        tchroot "apk add cryptsetup-scripts-initramfs-tools" ||
+            warn "cryptsetup-scripts-initramfs-tools could not be installed"
+        # KEYMAP=y makes the initramfs carry the console keymap, so the
+        # passphrase prompt honours the configured keyboard
+        if [ -f "$TARGET/etc/initramfs-tools/initramfs.conf" ]; then
+            sed -i 's/^KEYMAP=.*/KEYMAP=y/' "$TARGET/etc/initramfs-tools/initramfs.conf"
+        else
+            printf 'KEYMAP=y\n' >>"$TARGET/etc/initramfs-tools/initramfs.conf"
+        fi
+    fi
+    tchroot "update-initramfs -c -k all" || die "update-initramfs failed"
+    KVER=$(tchroot_out "ls -1 /usr/lib/modules" | tail -1 | tr -d '\r')
+    info "initramfs: initrd.img-$KVER"
+}
+
+initramfs_image_name() {
+    if [ "$INITRAMFS" = booster ]; then
+        printf 'booster-linux.img'
+    else
+        printf 'initrd.img-%s' "$KVER"
+    fi
+}
+
+kernel_cmdline() {
+    _cl="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV") rw loglevel=4"
+    [ "$GRUB_SERIAL" = yes ] && _cl="$_cl console=tty0 console=ttyS0,115200"
+    printf '%s' "$_cl"
+}
+
+# ---------------------------------------------------------------------------
+# bootloaders
+# ---------------------------------------------------------------------------
+install_grub() {
+    msg "Installing GRUB"
+
+    cat >"$TARGET/etc/default/grub" <<EOF
+# written by chimera-install
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=3
+GRUB_DISTRIBUTOR="Chimera Linux"
+GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"
+EOF
+    if [ "$GRUB_SERIAL" = yes ]; then
+        cat >>"$TARGET/etc/default/grub" <<'EOF'
+GRUB_TERMINAL="console serial"
+GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"
+EOF
+    else
+        echo 'GRUB_TERMINAL_OUTPUT="console"' >>"$TARGET/etc/default/grub"
+    fi
+
+    if [ "$FIRMWARE" = uefi ]; then
+        # without EFI variables (live system booted in BIOS mode) GRUB cannot
+        # write a firmware entry; install to the removable fallback path so the
+        # firmware still finds it
+        _grub_extra=""
+        [ "$HAVE_EFIVARS" = 1 ] || _grub_extra="--no-nvram --removable"
+        tchroot "grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=chimera --recheck $_grub_extra" ||
+            die "grub-install (EFI) failed"
+        tchroot "[ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || cp /boot/efi/EFI/chimera/grubx64.efi /boot/efi/EFI/BOOT/BOOTX64.EFI" ||
+            true
+    else
+        tchroot "grub-install --target=i386-pc --recheck $DISK" ||
+            die "grub-install (BIOS) failed"
+    fi
+
+    if [ "$INITRAMFS" = booster ]; then
+        # GRUB does not know about booster images, add a dedicated entry.
+        # The kernel and the image live on /boot, so point GRUB there.
+        if [ -n "$BOOT_PART" ]; then
+            _grubroot=$(blkid -s UUID -o value "$BOOT_PART")
+        else
+            _grubroot=$(blkid -s UUID -o value "$ROOT_DEV")
+        fi
+        cat >"$TARGET/etc/grub.d/40_custom" <<EOF
+#!/bin/sh
+exec tail -n +3 \$0
+menuentry "Chimera Linux ($KERNEL, booster)" {
+    load_video
+    insmod gzio
+    insmod part_gpt
+    insmod ext2
+    search --no-floppy --fs-uuid --set=root $_grubroot
+    linux /boot/vmlinuz-$KVER $(kernel_cmdline)
+    initrd /boot/booster-linux.img
+}
+EOF
+        chmod 755 "$TARGET/etc/grub.d/40_custom"
+        echo 'GRUB_DEFAULT="Chimera Linux ('"$KERNEL"', booster)"' >>"$TARGET/etc/default/grub"
+    fi
+
+    tchroot "update-grub" || die "update-grub failed"
+    _cfg="$TARGET/boot/grub/grub.cfg"
+    [ -f "$_cfg" ] || die "no grub.cfg was generated"
+    grep -q 'initrd' "$_cfg" || die "grub.cfg has no initrd entry"
+    info "grub.cfg written ($(grep -c menuentry "$_cfg") menu entries)"
+}
+
+install_systemd_boot() {
+    msg "Installing systemd-boot on the ESP"
+    # /boot is the ESP in this layout
+    _bootctl_extra=""
+    [ "$HAVE_EFIVARS" = 1 ] || _bootctl_extra="--no-variables"
+    tchroot "bootctl --esp-path=/boot install $_bootctl_extra" ||
+        tchroot "bootctl --esp-path=/boot install" ||
+        die "bootctl install failed"
+
+    cat >"$TARGET/boot/loader/loader.conf" <<EOF
+default chimera.conf
+timeout 3
+console-mode max
+editor no
+EOF
+    mkdir -p "$TARGET/boot/loader/entries"
+    cat >"$TARGET/boot/loader/entries/chimera.conf" <<EOF
+title   Chimera Linux ($KERNEL)
+linux   /vmlinuz-$KVER
+initrd  /$(initramfs_image_name)
+options $(kernel_cmdline)
+EOF
+    cat >"$TARGET/boot/loader/entries/chimera-rescue.conf" <<EOF
+title   Chimera Linux ($KERNEL, single user)
+linux   /vmlinuz-$KVER
+initrd  /$(initramfs_image_name)
+options $(kernel_cmdline) single
+EOF
+    info "entries written to /boot/loader/entries"
+
+    if [ "$SECUREBOOT" = yes ]; then
+        sign_efi_files "/boot/EFI/systemd/systemd-bootx64.efi" "/boot/EFI/BOOT/BOOTX64.EFI"
+    fi
+}
+
+install_uki() {
+    msg "Building a unified kernel image"
+    _cmdline=$(kernel_cmdline)
+    mkdir -p "$TARGET/boot/EFI/Linux"
+    _out="/boot/EFI/Linux/chimera-$KVER.efi"
+    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
+        die "ukify failed"
+    [ -f "$TARGET$_out" ] || die "no UKI was produced"
+    info "UKI: $_out ($(du -h "$TARGET$_out" | cut -f1))"
+
+    _bootctl_extra=""
+    [ "$HAVE_EFIVARS" = 1 ] || _bootctl_extra="--no-variables"
+    tchroot "bootctl --esp-path=/boot install $_bootctl_extra" ||
+        tchroot "bootctl --esp-path=/boot install" ||
+        die "bootctl install failed"
+    cat >"$TARGET/boot/loader/loader.conf" <<EOF
+timeout 3
+console-mode max
+editor no
+EOF
+
+    _espnum=$(printf '%s' "$ESP_PART" | sed 's/.*[^0-9]//')
+    tchroot "efibootmgr -q -c -d '$DISK' -p '$_espnum' -L 'Chimera UKI' -l '\\\\EFI\\\\Linux\\\\chimera-$KVER.efi'" 2>/dev/null ||
+        warn "could not add a firmware boot entry (do it later with efibootmgr)"
+
+    if [ "$SECUREBOOT" = yes ]; then
+        sign_efi_files "$_out" "/boot/EFI/systemd/systemd-bootx64.efi" "/boot/EFI/BOOT/BOOTX64.EFI"
+    fi
+}
+
+sign_efi_files() {
+    [ "$SECUREBOOT" = yes ] || return 0
+    msg "Signing EFI binaries with sbctl"
+    if ! tchroot "sbctl status >/dev/null 2>&1"; then
+        info "creating sbctl keys"
+        tchroot "sbctl create-keys" || warn "sbctl create-keys failed"
+    fi
+    if tchroot_out "sbctl status" | grep -q 'Setup Mode: *enabled'; then
+        info "firmware is in setup mode, enrolling keys (keeping Microsoft's)"
+        tchroot "sbctl enroll-keys --microsoft" || warn "could not enroll keys"
+    else
+        warn "firmware is not in setup mode; enroll the keys later with:"
+        warn "  sbctl enroll-keys --microsoft"
+    fi
+    for _f in "$@"; do
+        tchroot "sbctl sign -s '$_f'" || warn "could not sign $_f"
+    done
+    tchroot "sbctl list-files" || true
+}
+
+install_bootloader() {
+    case $BOOTLOADER in
+        grub) install_grub ;;
+        systemd-boot) install_systemd_boot ;;
+        uki) install_uki ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
+# optional: bswc wayland stack
+# ---------------------------------------------------------------------------
+install_wayland_stack() {
+    [ "$DESKTOP" = yes ] || return 0
+
+    if [ "$DESKTOP_SOURCE" = cports ]; then
+        install_wayland_stack_cports
+        return 0
+    fi
+
+    msg "Building the bswc Wayland stack from source"
+
+    _deps="wayland wayland-protocols libinput libxkbcommon pixman libdrm \
+    udev-libs mesa mesa-dri mesa-libgallium fontconfig freetype \
+    fonts-dejavu llvm-clang binutils bmake meson samurai pkgconf git"
+    for _d in $_deps; do
+        tchroot "apk add '$_d'" && info "dep ok: $_d" ||
+            warn "could not install build dependency '$_d'"
+    done
+
+    _src=/usr/local/src
+    tchroot "mkdir -p $_src"
+
+    msg "  -> neuwld"
+    tchroot "cd $_src && rm -rf neuwld && git clone https://git.sr.ht/~shrub900/neuwld" ||
+        die "could not clone neuwld"
+    # The Alpine-era guide tells AMD users to switch to the `amdgpu` branch, but
+    # that guide is old: try `main` first and only fall back to the branch when
+    # main does not know the driver (it is a frozen fork, main keeps moving).
+    _meson_args="-Ddriver=$DRM_DRIVER"
+    if ! tchroot "cd $_src/neuwld && meson setup build --prefix=/usr $_meson_args" &&
+        tchroot "cd $_src && git -C neuwld branch -a | grep -q '[ /]amdgpu$'"; then
+        warn "driver '$DRM_DRIVER' not supported by neuwld main, trying the amdgpu branch"
+        tchroot "cd $_src/neuwld && rm -rf build && git switch amdgpu"
+    fi
+    tchroot "cd $_src/neuwld && meson setup --reconfigure build --prefix=/usr $_meson_args && ninja -C build && meson install -C build" ||
+        die "neuwld build failed"
+
+    msg "  -> neuswc"
+    tchroot "cd $_src && rm -rf neuswc && git clone --depth 1 https://git.sr.ht/~shrub900/neuswc" ||
+        die "could not clone neuswc"
+    tchroot "cd $_src/neuswc && meson setup build --prefix=/usr && ninja -C build && meson install -C build" ||
+        die "neuswc build failed"
+
+    msg "  -> neuipc"
+    tchroot "cd $_src && rm -rf neuipc && git clone --depth 1 https://codeberg.org/binkd/neuipc" ||
+        die "could not clone neuipc"
+    tchroot "cd $_src/neuipc && meson setup build --prefix=/usr && ninja -C build && meson install -C build" ||
+        die "neuipc build failed"
+
+    msg "  -> bswc"
+    tchroot "cd $_src && rm -rf bswc && git clone --depth 1 https://codeberg.org/binkd/bswc" ||
+        die "could not clone bswc"
+    tchroot "cd $_src/bswc && bmake DERIVE=1" || die "bswc build failed"
+    tchroot "cd $_src/bswc && bmake install PREFIX=/usr" ||
+        warn "bmake install failed, the binary may still be in $_src/bswc"
+
+    finish_wayland_stack
+}
+
+install_wayland_stack_cports() {
+    msg "Building the bswc Wayland stack with cports"
+    [ -n "$CPORTS" ] || die "DESKTOP_SOURCE=cports needs CPORTS=<path to a cports checkout>"
+    tchroot "[ -d '$CPORTS' ]" || die "cports checkout not found at $CPORTS"
+    tchroot "command -v cbuild" || die "cbuild is missing in the target: apk add base-cbuild-host"
+    for _p in user/neuwld user/neuswc user/neuipc user/bswc; do
+        info "cbuild $_p"
+        tchroot "cd '$CPORTS' && ./cbuild '$_p'" || die "cbuild failed for $_p"
+    done
+    tchroot "apk add neuwld neuswc neuipc bswc" ||
+        warn "install the built packages from '$CPORTS/packages/user' manually"
+    finish_wayland_stack
+}
+
+finish_wayland_stack() {
+    tchroot "mkdir -p /etc/bswc"
+    if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
+        cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET/etc/bswc/bswc.conf"
+        sed -i 's/^\(terminal.*=\).*/\1 foot/' "$TARGET/etc/bswc/bswc.conf" 2>/dev/null || true
+        info "installed /etc/bswc/bswc.conf"
+    fi
+
+    if [ -n "$USER_NAME" ]; then
+        _home=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
+        _home=${_home:-/home/$USER_NAME}
+        mkdir -p "$TARGET$_home"
+        cat >"$TARGET$_home/start-bswc.sh" <<'EOS'
+#!/bin/sh
+# Start bswc on the current tty. swc opens the DRM device directly, so the
+# user needs access to /dev/dri and /dev/input (video, render, input groups).
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
+export TERMINAL=foot
+export MOZ_ENABLE_WAYLAND=1
+exec bswc 2>&1 | logger -t bswc
+EOS
+        chmod 755 "$TARGET$_home/start-bswc.sh"
+        tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
+        info "launcher written to $_home/start-bswc.sh"
+    fi
+    info "wayland stack ready"
+}
+
+# ---------------------------------------------------------------------------
+# finishing
+# ---------------------------------------------------------------------------
+finalize() {
+    msg "Finalizing"
+    umount_pseudo
+
+    info "installed size: $(du -sh "$TARGET" 2>/dev/null | cut -f1)"
+
+    [ "$FDE" = yes ] && cryptsetup close "$CRYPT_NAME" 2>/dev/null
+    [ -n "$SWAP_PART" ] && swapoff "$SWAP_PART" 2>/dev/null
+
+    umount -R "$TARGET" 2>/dev/null || warn "target is still mounted"
+
+    # EDK2 refuses (or silently ignores) a FAT volume with the dirty bit set,
+    # and the ESP is written to until the very last moment; make sure it is
+    # clean before the first boot
+    if [ -n "$ESP_PART" ]; then
+        sync
+        fsck.fat -a "$ESP_PART" >>"$LOG" 2>&1 ||
+            warn "fsck.fat on the ESP reported problems (see $LOG)"
+    fi
+
+    msg "Installation finished"
+    cat <<EOF
+
+  log:        $LOG
+  boot:       $DISK ($FIRMWARE, $BOOTLOADER, initramfs: $INITRAMFS)
+  hostname:   $HOSTNAME_T
+
+  Remove the installation media and reboot. After the first boot:
+
+    - log in as root (or $USER_NAME) and run 'iwctl' to join a wireless network
+    - 'dinitctl list' shows the running services
+    - for bswc, log in on a tty and run ~/start-bswc.sh
+
+EOF
+    if [ "$YES" != 1 ] && yesno "Reboot now?" no; then
+        reboot
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+main() {
+    : >"$LOG"
+    chmod 600 "$LOG"
+    log "chimera-install $VERSION started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+    check_only=0
+    while getopts "a:yl:t:ch" opt; do
+        case $opt in
+            a) ANSWERS=$OPTARG ;;
+            y) YES=1 ;;
+            l) LOG=$OPTARG ;;
+            t) TARGET=$OPTARG ;;
+            c) check_only=1 ;;
+            h) usage; exit 0 ;;
+            *) usage; exit 1 ;;
+        esac
+    done
+
+    preflight
+
+    if [ "$check_only" = 1 ]; then
+        msg "environment check finished"
+        info "disks:"
+        list_disks | while IFS='|' read -r d s; do info "  $d  $s"; done
+        info "repositories:"
+        cat /usr/lib/apk/repositories.d/*.list /etc/apk/repositories.d/*.list 2>/dev/null |
+            grep -E '^v3 ' | sed 's/^v3 //' | while read -r _u; do info "  $_u"; done
+        info "iwd=$(apk search -x iwd | head -1) mksh=$(apk search -x mksh | head -1)"
+        info "foot=$(apk search -x foot | head -1) sbctl=$(apk search -x sbctl | head -1)"
+        info "ukify=$(apk search -x systemd-boot-ukify | head -1)"
+        info "kernels: $(apk search -x linux-stable | head -1) / $(apk search -x linux-lts | head -1)"
+        exit 0
+    fi
+
+    [ -n "$ANSWERS" ] && load_answers
+    wizard
+    summary
+
+    wipe_disk
+    partition_disk
+    format_target
+    mount_target
+    bootstrap_system
+    mount_pseudo
+    install_packages
+    configure_base
+    write_crypttab
+    write_fstab
+    setup_zram
+
+    if [ "$INITRAMFS" = booster ]; then
+        build_booster
+    else
+        build_initramfs_tools
+    fi
+
+    install_bootloader
+    install_wayland_stack
+    finalize
+}
+
+main "$@"

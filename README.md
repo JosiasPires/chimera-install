@@ -1,0 +1,580 @@
+# chimera-install
+
+An interactive, single-file installer for a **lean Chimera Linux** system built
+around a **pure Wayland** desktop (bswc / neuswc / neuwld), with optional full
+disk encryption, a Booster initramfs, three different boot paths, zram swap,
+`mksh` as the login shell, `iwd` for wireless and `foot` as the terminal.
+
+It is meant to be fetched and run from the Chimera live ISO (base image), not
+from another distribution:
+
+```sh
+# inside the Chimera live environment, as root
+fetch -q -o ci.sh http://your.host:8000/chimera-install.sh   # or curl, wget
+sh ci.sh
+```
+
+The script never touches anything outside the disk you select, and it refuses
+to run unless it finds `chimera-bootstrap` (i.e. it thinks it is on a Chimera
+live medium).
+
+```
+==> Preflight checks
+    live media detected
+    booted in UEFI mode
+    network is up and the Chimera repository is reachable
+==> ...
+```
+
+---
+
+## 1. What you get
+
+| Area | Default | Alternatives |
+| --- | --- | --- |
+| Firmware | auto-detected | `uefi`, `bios` |
+| Bootloader | `grub` | `systemd-boot`, `uki` (EFI stub + unified kernel image) |
+| Secure Boot | off | `sbctl` signing of the UKI / bootloader (`uki`, `systemd-boot`) |
+| Root filesystem | `ext4` | — |
+| Encryption | LUKS2, argon2id, root only | off |
+| `/boot` | inside root | separate ext4 (GRUB + LUKS), or the ESP itself (systemd-boot / UKI) |
+| Initramfs | `booster`, built from source | `initramfs-tools` (Chimera default, always available) |
+| Kernel | `linux-stable` | `linux-lts` |
+| Package profile | `standard` (`base-full`) | `minimal` (`base-bootstrap` + curated list) |
+| Shell | `mksh` | any shell present in the target |
+| Network | `iwd` + `dhcpcd` | `networkmanager`, `none` |
+| Swap | none | a swap partition of any size, **and** zram (`ram/N`, zstd) |
+| Terminal | `foot` | — |
+| Desktop | bswc stack built on request | built from git or from cports templates |
+
+Everything is asked interactively with `dialog` menus, and every answer can be
+pre-seeded from a file (see [§4](#4-non-interactive-answer-files)).
+
+---
+
+## 2. Requirements
+
+* A Chimera **live ISO** booted on the target machine (`base` image is enough,
+  the desktop images work too).
+  * Grab one from <https://chimera-linux.org/downloads/>.
+* Network connectivity from the live system — this is a **network
+  installation**, `chimera-bootstrap` downloads the base system from
+  `repo.chimera-linux.org`.
+  * Wired: nothing to do, `dhcpcd`/NetworkManager in the live image picks it up.
+  * Wireless: the live image has NetworkManager. Use `nmtui`, or
+    `apk add iwd && iwctl`.
+* Root privileges (the live image logs in as `root` / `chimera`).
+* A disk of at least ~6 GiB (systemd-boot/UKI layouts need a 1 GiB ESP).
+
+The installer prints an environment check you can run without touching disks:
+
+```sh
+sh ci.sh -c
+```
+
+---
+
+## 3. Interactive walkthrough
+
+`sh ci.sh` asks, in this order:
+
+1. **Target disk** — every block device ≥ 4 GiB that is not the live medium.
+   *The disk is erased completely.*
+2. **Firmware** — `uefi` or `bios` (only asked when the live session was booted
+   in BIOS mode and you may want UEFI anyway).
+3. **Bootloader** — `grub`, `systemd-boot` or `uki` (EFI stub + UKI).
+   Choosing `uki` also offers Secure Boot signing.
+4. **Package profile** — `standard` / `minimal`.
+5. **Swap partition** — `0` for none.
+6. **zram** — on by default; size expressed as a fraction of RAM.
+7. **Full disk encryption** — LUKS2 passphrase (asked twice, never logged).
+8. **Kernel** — `linux-stable` or `linux-lts`.
+9. **Initramfs** — `booster` or `initramfs-tools`.
+10. **Hostname, timezone, keymap, locale**.
+11. **root password**, then an optional unprivileged user (name, password,
+    supplementary groups; `wheel,video,input,render,audio,network` by default).
+12. **Network stack** — `iwd`+`dhcpcd`, NetworkManager, or nothing.
+13. **Serial console in the bootloader** — useful for headless boxes and VMs.
+14. **bswc Wayland stack** — build it or not, DRM driver
+    (`amdgpu` / `intel` / `nouveau`), and whether to build it from git or from
+    the cports templates in [`cports/`](cports/).
+
+A summary is shown before anything is written; `Abort` exits without touching
+the disk.
+
+---
+
+## 4. Non-interactive answer files
+
+Every question can be answered from a file, which makes re-installs and testing
+reproducible:
+
+```sh
+sh ci.sh -y -a answers.txt
+```
+
+Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
+
+```
+DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE PROFILE KERNEL
+INITRAMFS BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
+GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
+USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
+```
+
+Example (`-y` skips only the final confirmation, nothing else):
+
+```sh
+DISK=/dev/nvme0n1
+FIRMWARE=uefi
+BOOTLOADER=uki
+SECUREBOOT=no
+ESP_SIZE=1G
+FDE=yes
+FDE_PASS=correct horse battery staple
+ZRAM=yes
+ZRAM_FRAC=4
+PROFILE=standard
+KERNEL=linux-stable
+INITRAMFS=booster
+HOSTNAME_T=chimera
+TIMEZONE=America/Sao_Paulo
+KEYMAP=br-abnt2
+LOCALE=pt_BR.UTF-8
+ROOT_PASS=changeme
+USER_NAME=user
+USER_PASS=changeme
+USER_SHELL=/bin/mksh
+NETSTACK=iwd
+DESKTOP=yes
+DRM_DRIVER=amdgpu
+DESKTOP_SOURCE=git
+```
+
+Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
+only), `-h`.
+
+The script reads its answers from `/dev/tty`, so `curl -fsSL URL | sh` works as
+well as `sh file.sh`.
+
+---
+
+## 5. Disk layout
+
+GPT in every case. One 1 MiB BIOS-boot partition is always created (harmless on
+UEFI, required by GRUB on BIOS/GPT).
+
+### GRUB (`BOOTLOADER=grub`)
+
+```
+p1  1 MiB    BIOS boot
+p2  512 MiB  ESP (FAT32)            -> /boot/efi
+p3  1 GiB    ext4 (only when FDE)   -> /boot
+p4  [swap]   Linux swap           (optional)
+pN  rest     ext4 root (or LUKS2 → ext4)
+```
+
+With FDE and GRUB, `/boot` **must** live outside the container. Otherwise
+`grub-install` aborts with:
+
+```
+attempt to install to encrypted disk without cryptodisk enabled.
+Set `GRUB_ENABLE_CRYPTODISK=y'
+```
+
+and, if you do enable it, GRUB asks for the passphrase *and then* the initramfs
+asks again. Keeping `/boot` on a plain ext4 partition gives exactly one prompt,
+handled by Booster.
+
+### systemd-boot / UKI (`BOOTLOADER=systemd-boot|uki`)
+
+```
+p1  1 MiB    BIOS boot
+p2  1 GiB    ESP (FAT32)            -> /boot
+p3  [swap]   Linux swap           (optional)
+pN  rest     ext4 root (or LUKS2 → ext4)
+```
+
+The ESP itself is `/boot`, as systemd-boot expects (kernel, initramfs/UKI and
+loader entries all live there, so nothing has to be decrypted by the
+bootloader).
+
+Whichever the layout, `ESP_SIZE` can be overridden (`512M`, `1G`, ...).
+
+---
+
+## 6. Boot paths in detail
+
+### 6.1 GRUB
+
+* UEFI: `grub-install --target=x86_64-efi --efi-directory=/boot/efi`.
+  Without EFI variables (see §10) it adds `--no-nvram --removable` and drops a
+  copy at `EFI/BOOT/BOOTX64.EFI` so the firmware still finds it.
+* BIOS: `grub-install --target=i386-pc`.
+* `/etc/default/grub` gets `console serial` + `serial --unit=0 --speed=115200`
+  when the serial console option is on.
+* With Booster, a dedicated `/etc/grub.d/40_custom` entry is generated, because
+  GRUB does not know the `booster-linux.img` naming convention:
+
+```
+menuentry "Chimera Linux (linux-stable, booster)" {
+    search --no-floppy --fs-uuid --set=root <uuid of /boot, or of / when /boot is inside root>
+    linux /boot/vmlinuz-<kver> root=UUID=<root fs uuid> rw loglevel=4
+    initrd /boot/booster-linux.img
+}
+```
+
+### 6.2 systemd-boot
+
+* `bootctl --esp-path=/boot install` (plus `--no-variables` when the live
+  session has no EFI variables).
+* `/boot/loader/loader.conf` with `default chimera.conf`, `timeout 3`.
+* Two entries are written by the installer instead of relying on
+  `gen-systemd-boot`, so the Booster image is picked up reliably:
+  `/boot/loader/entries/chimera.conf` and `chimera-rescue.conf` (adds
+  `single`).
+
+### 6.3 EFI stub + UKI
+
+* `ukify build --linux /boot/vmlinuz-<kver> --initrd /boot/booster-linux.img
+  --cmdline "…" --uname <kver> --output /boot/EFI/Linux/chimera-<kver>.efi`
+  (package `systemd-boot-ukify`).
+* `bootctl install` so the firmware boot chain has a menu that discovers
+  `EFI/Linux/*.efi` automatically, plus an `efibootmgr` entry (`Chimera UKI`)
+  for booting the image directly via the EFI stub.
+* The initramfs is embedded in the UKI, the kernel command line is baked in —
+  the `.efi` file is self-contained, which is also what makes it signable.
+
+### 6.4 Secure Boot (`SECUREBOOT=yes`)
+
+`sbctl` (available in the Chimera repositories, 0.18) is installed and:
+
+1. `sbctl create-keys` (once),
+2. `sbctl enroll-keys --microsoft` **if the firmware is in setup mode**,
+   otherwise the installer prints the command for you to run later,
+3. `sbctl sign -s` on the UKI and on `systemd-bootx64.efi` + `BOOTX64.EFI`,
+4. `sbctl list-files` so you can see what is enrolled.
+
+Caveats that matter:
+
+* Enrolling your own keys **bricks boot until you sign everything**, including
+  option ROMs on some GPUs, so keep Microsoft's keys (`--microsoft`) unless you
+  really know you do not need them.
+* In a VM (OVMF) you have to clear the variables / enable setup mode first;
+  with libvirt this means recreating the NVRAM file.
+* Signing is only as useful as the kernel you sign: with a UKI the kernel,
+  initramfs and cmdline are covered; `/boot` on the ESP is not.
+
+---
+
+## 7. Initramfs: Booster
+
+Booster is not packaged in Chimera, so the installer **builds it from source
+inside the target** with the repository's Go toolchain:
+
+```sh
+cd generator && CGO_ENABLED=0 go build -o booster-bin       # -> /usr/bin/booster
+cd init      && CGO_ENABLED=0 go build -o init-bin          # -> /usr/lib/booster/init
+```
+
+`/etc/booster.yaml` gets:
+
+```yaml
+compression: zstd
+modules_force_load: ext4     # /proc/cmdline inside the chroot is the live one
+vconsole: true               # keymap before the LUKS prompt
+```
+
+Three non-obvious things this installer handles, all found by testing:
+
+1. **`--kernel-cmdline` does not exist** in booster 0.13. The init reads the
+   real kernel command line at boot, supplied by the bootloader; the generator
+   only needs `--kernel-version`.
+2. **`vconsole: true` requires `/etc/vconsole.conf`** — the installer writes it
+   from the chosen keymap (`KEYMAP=br-abnt2`), which is what makes the LUKS
+   passphrase prompt use the right keyboard.
+3. **Chimera's kernel package ships the module tree twice**
+   (`/usr/lib/modules/<ver>/kernel/…` and `<ver>/apk-dist/kernel/…`). Booster
+   indexes every `*.ko*` it finds and the duplicate names break its
+   `modules.dep` resolution:
+
+   ```
+   modules.dep: unable to resolve module name for kernel/arch/x86/events/amd/power.ko.zst
+   ```
+
+   The installer moves `apk-dist` out of the tree while the image is built and
+   restores it immediately afterwards.
+
+The resulting image is ~12 MiB uncompressed-ish (zstd) and contains
+`dm_crypt.ko`, `ext4`, the keymap and the LUKS unlock code — no `cryptsetup`
+binary is needed for the unlock itself because Booster implements LUKS natively.
+
+`INITRAMFS=initramfs-tools` is the fallback: it uses Chimera's own
+`update-initramfs`, adds `cryptsetup-scripts-initramfs-tools`, and sets
+`KEYMAP=y` in `/etc/initramfs-tools/initramfs.conf` so the encrypted-root
+prompt also honours your keyboard.
+
+---
+
+## 8. Full disk encryption
+
+* `cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512
+  --hash sha512 --pbkdf argon2id` on the root partition only.
+* `/etc/crypttab`: `cryptroot UUID=<luks uuid> none luks,discard`
+  (`discard` for TRIM on SSDs).
+* The inner filesystem is plain ext4; `root=UUID=<fs uuid>` is used everywhere,
+  so the kernel mounts it after Booster unlocked the container.
+* With GRUB, `/boot` is a separate plain partition (§5) — one prompt per boot.
+* With systemd-boot/UKI, the ESP holds kernel + initramfs, still one prompt.
+* The keymap used for the prompt is the one you picked (`vconsole.conf` for
+  Booster, `KEYMAP=y` + console-setup for initramfs-tools).
+
+---
+
+## 9. zram, network, shell, terminal
+
+### zram
+
+`dinit-chimera` has first-class zram support (`zram-device` service plus the
+`/etc/dinit-zram.d` config snippets). The installer writes
+`/etc/dinit-zram.conf`:
+
+```
+[zram0]
+size = (/ ram 4)
+algorithm = zstd
+```
+
+`ram` is `MemTotal` in bytes and the value is an arithmetic expression, so
+`(/ ram 4)` means a quarter of RAM. It then enables `zram-device` in
+`/etc/dinit.d/boot.d` and adds the swap entry that actually activates it:
+
+```
+/dev/zram0 none swap defaults,pri=100 0 0
+```
+
+(The helper creates the device and runs `mkswap`; the generic swap unit in
+`/etc/fstab` is what calls `swapon`.)
+
+zram and a swap partition can coexist — zram gets the higher priority.
+
+### Network
+
+* `iwd` + `dhcpcd` (default): both enabled; join a network with `iwctl`
+  (`device list`, `station wlan0 scan`, `station wlan0 connect <SSID>`).
+  Do **not** enable `iwd` next to NetworkManager.
+* `networkmanager`: `networkmanager-dinit` default links, `nmtui`/`nmcli`.
+* Repositories: the installer adds the `user` repository
+  (`/etc/apk/repositories.d/02-repo-user.list`) because `iwd` and `mksh` live
+  there, not in `main`.
+
+### Shell and terminal
+
+* `mksh` from the `user` repository, set as the login shell of the created
+  user; `root` keeps `/bin/sh`.
+* `opendoas` with Chimera's default `/etc/doas.conf` (`permit persist :wheel`).
+* `foot` + `foot-terminfo`, exported as `TERMINAL` via
+  `/etc/profile.d/10-terminal.sh`, and used by the bswc config.
+
+---
+
+## 10. Wayland stack (bswc)
+
+bswc is a tiling compositor built on `swc`/`wld` (neuswc/neuwld forks), and it
+uses `neuipc` for its IPC. None of those are in the Chimera repositories, so
+there are two supported ways to get them:
+
+### 10.1 From git (`DESKTOP_SOURCE=git`, default)
+
+The installer builds, in order, inside the target:
+
+1. `neuwld` — `https://git.sr.ht/~shrub900/neuwld`
+   (`meson setup build -Ddriver=<amdgpu|intel|nouveau>`).
+   The Alpine-era wayland.fyi guide tells AMD users to switch to the `amdgpu`
+   branch, but that guide is old: `main` is tried first and the fork's
+   `amdgpu` branch is only used if `main` does not know the driver.
+2. `neuswc` — `https://git.sr.ht/~shrub900/neuswc`
+3. `neuipc` — `https://codeberg.org/binkd/neuipc`
+4. `bswc` — `https://codeberg.org/binkd/bswc` (`bmake DERIVE=1`, i.e. pure
+   Wayland, no X11 bridge, static)
+
+Everything is installed with `--prefix=/usr` so musl's default loader path
+finds the libraries without touching `/etc/ld-musl-*`.
+
+Dependencies installed for the build: `wayland wayland-protocols libinput
+libxkbcommon pixman libdrm udev-libs mesa mesa-dri mesa-libgallium fontconfig
+freetype fonts-dejavu llvm-clang binutils bmake meson samurai pkgconf git`.
+
+Afterwards the installer writes `/etc/bswc/bswc.conf` (from the example, with
+the terminal forced to `foot`) and `~/start-bswc.sh`:
+
+```sh
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+export TERMINAL=foot MOZ_ENABLE_WAYLAND=1
+exec bswc
+```
+
+`swc` opens the DRM device directly, so the user needs `video`, `render` and
+`input` — that is why they are in the default `USER_GROUPS`. No seat manager
+(seatd/elogind) is required for swc-based compositors.
+
+### 10.2 From cports (`DESKTOP_SOURCE=cports`)
+
+Packages that do not exist in Chimera belong in
+[cports](https://github.com/chimera-linux/cports), and this repository ships
+templates for the bswc stack in [`cports/`](cports/) — see
+[cports/README.md](cports/README.md) for the exact workflow:
+
+```sh
+# on a Chimera system, as a regular user
+git clone https://github.com/chimera-linux/cports ~/cports
+cp -r cports/neuipc cports/bswc ~/cports/user/
+cd ~/cports && ./cbuild user/neuipc && ./cbuild user/bswc
+```
+
+Then either install the built `.apk`s or re-run the installer with
+`DESKTOP_SOURCE=cports CPORTS=/home/user/cports`.
+
+---
+
+## 11. Chasing the < 100 MiB target
+
+The installer defaults to `PROFILE=standard` (`base-full`) because it is the
+configuration that boots without surprises. `PROFILE=minimal` installs
+`base-bootstrap` plus an explicit list:
+
+```
+dinit-chimera udev udev-libs kmod util-linux-mount util-linux-fdisk
+util-linux-blkid-libs chimerautils chimerautils-extra musl console-setup kbd
+nyagetty shadow elogind turnstile doas dialog curl-libs curl tzdb hwdata-pci
+pciutils usbutils procps libarchive-progs
+```
+
+plus kernel, bootloader, `mksh`, `foot`, network and the Wayland stack.
+
+What actually dominates the size, and what a < 100 MiB system implies:
+
+* **Firmware** (`base-full-firmware`, several hundred MiB of `firmware-linux-*`)
+  — a minimal install simply does not pull it; if you need Wi-Fi/GPU firmware,
+  install the few `firmware-linux-*` subpackages you actually need.
+* **The kernel modules** — `linux-stable` ships ~7000 modules. A custom kernel
+  (the stated long-term goal) with a trimmed `.config` is where most of the
+  savings are.
+* **The toolchain**: `llvm-clang` + `binutils` + `mesa` for the bswc build are
+  build-time only — removing them after the stack is built
+  (`apk del llvm-clang binutils mesa-dri`) takes a lot off the final image.
+* **`initramfs-tools` still writes `initrd.img-<kver>` (~64 MiB uncompressed)**
+  even when you choose Booster, because the kernel package post-install hook
+  runs it. Booster's image is ~12 MiB; delete the other one if you do not want
+  the fallback:
+  `rm /boot/initrd.img-*` (you lose the rescue entry).
+* Booster itself is 12 MiB of image but only /usr/bin/booster + /usr/lib/booster/init
+  (~26 MiB with the Go toolchain removed).
+
+The `minimal` profile is the right starting point for that work; expect to
+iterate on the package list.
+
+---
+
+## 12. Verification status
+
+Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
+
+| Path | Status |
+| --- | --- |
+| Live ISO boot, network, `apk update` from live | verified |
+| LUKS2 + ext4 + `chimera-bootstrap` (network install) | verified |
+| Package installation from both repositories (`main` + `user`) | verified |
+| Booster built from source and image generated (12 MiB, `dm_crypt`) | verified |
+| Separate `/boot` layout for GRUB + FDE | verified |
+| GRUB UEFI/BIOS install | verified up to the `efivars` caveat (§10) |
+| systemd-boot / UKI install | implemented, install run in progress at the time of writing |
+| bswc stack build | implemented, not yet exercised end to end |
+| sbctl signing | implemented, not exercised (needs a firmware in setup mode) |
+
+Known blockers and their workarounds are exactly the ones listed in
+[§13](#13-troubleshooting).
+
+---
+
+## 13. Troubleshooting
+
+**`grub-install: error: attempt to install to encrypted disk without cryptodisk enabled`**
+Your `/boot` is inside the LUKS container. The installer avoids that by
+creating a separate `/boot` when GRUB + FDE; if you are reproducing it by hand,
+either do the same or set `GRUB_ENABLE_CRYPTODISK=y` (two prompts per boot).
+
+**`EFI variables are not supported on this system`**
+The live environment was booted in BIOS mode but you asked for a UEFI
+bootloader. There is no NVRAM to write to, so the installer passes
+`--no-nvram --removable` (GRUB) or `--no-variables` (bootctl) and installs to
+the removable fallback path. Boot the installed system in UEFI mode and
+`efibootmgr` will show the entry after the first boot.
+
+**`modules.dep: unable to resolve module name for …`**
+Booster tripped over `<modules>/apk-dist`. Move it outside the modules tree
+while building, as the installer does.
+
+**`sfdisk: This disk is currently in use`**
+Something still holds the disk: unmount the target, `swapoff` its partitions
+and `cryptsetup close` any mapping on it. The installer does all of that
+automatically, and retries with `--force`.
+
+**`apk add` cannot find iwd / mksh**
+Those live in the `user` repository. Make sure
+`/etc/apk/repositories.d/02-repo-user.list` exists with
+`v3 ${CHIMERA_REPO_URL}/${CHIMERA_REPO_RELEASE}/user`.
+
+**The disk is too small for the layout**
+systemd-boot/UKI reserve a 1 GiB ESP by default; override with
+`ESP_SIZE=512M` at your own risk (a kernel + initramfs + a UKI copy needs a few
+hundred MiB).
+
+**I don't want the 64 MiB initrd fallback**
+`rm /boot/initrd.img-*` after installation, and drop the rescue entry if you
+used systemd-boot.
+
+---
+
+## 14. Repository layout
+
+```
+chimera-install.sh          the installer (single file, POSIX sh)
+README.md                   this document
+LICENSE                     BSD-2-Clause
+cports/                     cports templates for the packages Chimera lacks
+  README.md                 how to build/install them
+docs/                       design notes (packaging research, sizes)
+```
+
+---
+
+## 15. Package research
+
+Handy for extending the package lists:
+
+* Web index: `https://pkgs.chimera-linux.org/packages?name=*TERM*&arch=x86_64`
+  — the asterisks are required to match *inside* names
+  (`name=*base*` finds `base-full-minimal`, `qt6-qtbase-gui`, …).
+* From a live system: `apk search -x <name>` (exact) and `apk search <term>`.
+* Repositories: `main` (base system) and `user` (everything else, e.g. `iwd`,
+  `mksh`, `sway`, `foot`). Both are needed in practice.
+* Package pages show dependencies, provides and contents, which is how the
+  base-package split (`base-full-*`, `base-bootstrap`) was mapped out here.
+
+---
+
+## 16. Credits
+
+* [Chimera Linux](https://chimera-linux.org) — distribution, `chimera-bootstrap`,
+  `dinit-chimera`, `console-setup`, docs.
+* [booster](https://github.com/anatol/booster) — initramfs generator.
+* binkd's [bswc](https://codeberg.org/binkd/bswc) and
+  [neuipc](https://codeberg.org/binkd/neuipc) — compositor and IPC.
+* shrub900's neuwld / neuswc — the `swc`/`wld` forks bswc builds on.
+* The old [wayland.fyi guide](https://thadathino.nekoweb.org/guides/waylandfyi_guide)
+  for the build ordering and the musl quirks (`-Wno-implicit-function-declaration`,
+  the gl function renames) — treated as hints, not as gospel.
+
+License: BSD-2-Clause (see `LICENSE`).
