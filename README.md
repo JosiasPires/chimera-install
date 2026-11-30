@@ -557,7 +557,34 @@ Known blockers and their workarounds are exactly the ones listed in
 
 ---
 
-## 13. Troubleshooting
+
+### Requisito de DRM para o bswc
+
+`neuswc` **exige um render node** (`/dev/dri/renderD128`) antes de criar o
+contexto — não há fallback nessa camada:
+
+```
+[swc:../libswc/drm.c:299] ERROR: Could not determine render node path
+[swc:../libswc/swc.c:192] ERROR: Could not initialize video backend
+```
+
+O fallback *dumb* existe só dentro do `neuwld`/`wld`
+(`wld_drm_create_context: Falling back to dumb DRM driver`), e por isso um
+compositor baseado em **hmc/wld (luwm)** roda numa VM com virtio-gpu puro
+enquanto o **bswc/neuswc não roda**. Em QEMU, para ter render node:
+
+```xml
+<video>
+  <model type='virtio' heads='1' primary='yes'>
+    <acceleration accel3d='yes'/>
+  </model>
+</video>
+```
+
+com `virglrenderer` no host (o device não pode ser hotplugado: `Device
+'virtio-gpu-pci' does not support hotplugging`), ou passthrough de GPU.
+
+## Troubleshooting
 
 **`grub-install: error: attempt to install to encrypted disk without cryptodisk enabled`**
 Your `/boot` is inside the LUKS container. The installer avoids that by

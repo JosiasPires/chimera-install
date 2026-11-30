@@ -1478,7 +1478,9 @@ install_wayland_stack() {
 
     _deps="wayland wayland-protocols libinput libxkbcommon pixman libdrm \
     udev-libs mesa mesa-dri mesa-libgallium fontconfig freetype \
-    fonts-dejavu llvm-clang binutils bmake meson samurai pkgconf git"
+    fonts-dejavu llvm-clang binutils bmake meson ninja pkgconf git \
+    wayland-devel libinput-devel libxkbcommon-devel pixman-devel libdrm-devel \
+    zlib-ng-compat-devel"
     for _d in $_deps; do
         tchroot "apk add '$_d'" && info "dep ok: $_d" ||
             warn "could not install build dependency '$_d'"
