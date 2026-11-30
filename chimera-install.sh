@@ -72,6 +72,7 @@ WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.jpg"
 YES=0
 ANSWERS=""
 DKEEP=0                  # keep go/git after building booster
+DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -243,7 +244,7 @@ load_answers() {
             PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
-            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP)
+            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -423,6 +424,14 @@ wizard() {
         "booster|booster, built from source (small, fast, LUKS aware)" \
         "initramfs-tools|Chimera default (safe fallback)"
     INITRAMFS=$MENU_RESULT
+    DROP_INITRAMFS_TOOLS=no
+    if [ "$INITRAMFS" = booster ]; then
+        # base-full-kernel pulls initramfs-tools in, and its kernel.d hook writes
+        # a second (64 MiB) image that nothing would boot
+        if yesno "Remove initramfs-tools (booster replaces it, saves ~64 MiB)?" no; then
+            DROP_INITRAMFS_TOOLS=yes
+        fi
+    fi
 
     ask HOSTNAME_T "Hostname" "$HOSTNAME_T"
     ask TIMEZONE "Timezone (e.g. America/Sao_Paulo, Europe/Berlin)" "$TIMEZONE"
@@ -857,6 +866,15 @@ install_packages() {
             esac
         fi
     done
+
+    # With booster, initramfs-tools only produces a duplicate 64 MiB image that
+    # nothing boots (the installer names the booster image identically and hooks
+    # kernel.d itself). Dropping it also drops the -initramfs-tools subpackages.
+    if [ "$DROP_INITRAMFS_TOOLS" = yes ] && [ "$INITRAMFS" = booster ]; then
+        msg "Removing initramfs-tools (booster replaces it)"
+        tchroot "apk del initramfs-tools cryptsetup-scripts-initramfs-tools kmod-initramfs-tools udev-initramfs-tools" ||
+            warn "could not remove initramfs-tools"
+    fi
 }
 
 enable_service() {
@@ -1091,19 +1109,19 @@ EOF
             die "could not move apk-dist aside"
         _hidden=1
     fi
-    tchroot "booster build --force --kernel-version '$_kver' /boot/booster-$_kver.img"
+    tchroot "booster build --force --kernel-version '$_kver' /boot/initrd.img-$_kver"
     _rc=$?
     if [ "$_hidden" = 1 ]; then
         mv "$TARGET/var/tmp/apk-dist.booster-bak" "$_moddir/apk-dist"
     fi
     [ "$_rc" = 0 ] || die "booster build failed (see $LOG)"
-    [ -f "$TARGET/boot/booster-$_kver.img" ] || die "booster produced no image"
+    [ -f "$TARGET/boot/initrd.img-$_kver" ] || die "booster produced no image"
 
     if [ "$DKEEP" = 0 ]; then
         tchroot "apk del go" || warn "could not remove the Go toolchain"
     fi
     KVER=$_kver
-    info "booster image built for kernel $_kver ($(du -h "$TARGET/boot/booster-$_kver.img" | cut -f1))"
+    info "booster image built for kernel $_kver ($(du -h "$TARGET/boot/initrd.img-$_kver" | cut -f1))"
 }
 
 build_initramfs_tools() {
@@ -1126,9 +1144,11 @@ build_initramfs_tools() {
 
 initramfs_image_name() {
     if [ "$INITRAMFS" = booster ]; then
-        # one image per kernel: with two kernels installed a shared image would
-        # embed the modules of whichever kernel was built last
-        printf 'booster-%s.img' "$KVER"
+        # Use the same file name initramfs-tools uses. Chimera's own kernel hooks
+        # (99-gen-systemd-boot.sh via gen-systemd-boot, 99-grub.sh via
+        # update-grub/10_linux) look for /boot/initrd.img-<kver>, so naming the
+        # booster image that way makes them work untouched on kernel upgrades.
+        printf 'initrd.img-%s' "$KVER"
     else
         printf 'initrd.img-%s' "$KVER"
     fi
@@ -1201,7 +1221,7 @@ menuentry "Chimera Linux ($KERNEL, booster)" {
     insmod ext2
     search --no-floppy --fs-uuid --set=root $_grubroot
     linux /boot/vmlinuz-$KVER $(kernel_cmdline)
-    initrd ${UCODE_IMG:+/${UCODE_IMG##*/} }/boot/booster-$KVER.img
+    initrd ${UCODE_IMG:+/${UCODE_IMG##*/} }/boot/initrd.img-$KVER
 }
 EOF
         chmod 755 "$TARGET/etc/grub.d/40_custom"
@@ -1231,24 +1251,20 @@ timeout 3
 console-mode max
 editor no
 EOF
-    mkdir -p "$TARGET/boot/loader/entries"
-    _uc_line=""
-    [ -n "$UCODE_IMG" ] && _uc_line="initrd  /${UCODE_IMG##*/}"
-    cat >"$TARGET/boot/loader/entries/chimera.conf" <<EOF
-title   Chimera Linux ($KERNEL)
-linux   /vmlinuz-$KVER
-${_uc_line:+$_uc_line
-}initrd  /$(initramfs_image_name)
-options $(kernel_cmdline)
+    # Chimera ships gen-systemd-boot and a kernel.d hook (99-gen-systemd-boot.sh)
+    # that re-runs it on every kernel change. Because the booster image is named
+    # /boot/initrd.img-<kver> like initramfs-tools does, its generated entries
+    # point at it without any extra work -- so no hand written entries here.
+    mkdir -p "$TARGET/etc/default"
+    cat >"$TARGET/etc/default/systemd-boot" <<EOF
+# written by chimera-install
+SD_BOOT_OS_TITLE="Chimera Linux"
+SD_BOOT_CMDLINE="$(kernel_cmdline)"
 EOF
-    cat >"$TARGET/boot/loader/entries/chimera-rescue.conf" <<EOF
-title   Chimera Linux ($KERNEL, single user)
-linux   /vmlinuz-$KVER
-${_uc_line:+$_uc_line
-}initrd  /$(initramfs_image_name)
-options $(kernel_cmdline) single
-EOF
-    info "entries written to /boot/loader/entries"
+    tchroot "gen-systemd-boot" || die "gen-systemd-boot failed"
+    _n=$(ls "$TARGET/boot/loader/entries" 2>/dev/null | wc -l)
+    [ "$_n" -gt 0 ] || die "gen-systemd-boot produced no entries"
+    info "gen-systemd-boot wrote $_n loader entries"
 
     if [ "$SECUREBOOT" = yes ]; then
         sign_efi_files "/boot/EFI/systemd/systemd-bootx64.efi" "/boot/EFI/BOOT/BOOTX64.EFI"
@@ -1361,7 +1377,7 @@ build_one() {
             if [ -d "$mod/apk-dist" ]; then
                 mv "$mod/apk-dist" /var/tmp/apk-dist.refresh && hid=1
             fi
-            if ! booster build --force --kernel-version "$kv" "/boot/booster-$kv.img"; then
+            if ! booster build --force --kernel-version "$kv" "/boot/initrd.img-$kv"; then
                 [ $hid = 1 ] && mv /var/tmp/apk-dist.refresh "$mod/apk-dist"
                 return 1
             fi
@@ -1380,7 +1396,7 @@ build_boot() {
             uc=""
             [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
             mkdir -p /boot/EFI/Linux
-            if ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/booster-$kv.img" $uc \
+            if ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc \
                 --cmdline "$CMDLINE" --uname "$kv" \
                 --output "/boot/EFI/Linux/chimera-$kv.efi"; then
                 echo "chimera-kernel-refresh: UKI $kv"
@@ -1389,9 +1405,11 @@ build_boot() {
             fi
             ;;
         systemd-boot)
-            entry=/boot/loader/entries/chimera-$kv.conf
-            [ -f "$entry" ] || entry=/boot/loader/entries/chimera.conf
-            [ -f "$entry" ] || return 0
+            # Chimera's own 99-gen-systemd-boot.sh hook regenerates these on
+            # kernel changes; running it here keeps manual calls consistent
+            gen-systemd-boot >/dev/null 2>&1 &&
+                echo "chimera-kernel-refresh: systemd-boot entries regenerated"
+            return 0
             sed -i -e "s|^linux .*|linux   /vmlinuz-$kv|" \
                    -e "s|^initrd  /booster.*|initrd  /booster-$kv.img|" \
                    -e "s|^options .*|options $CMDLINE|" "$entry"
@@ -1410,7 +1428,7 @@ done
 if [ "$BOOTLOADER" = grub ] && [ -f /etc/grub.d/40_custom ]; then
     newest=$(ls -1 /usr/lib/modules 2>/dev/null | sort -V | tail -1)
     sed -i -e "s|linux /boot/vmlinuz-.*|linux /boot/vmlinuz-$newest $CMDLINE|" \
-           -e "s|initrd /boot/booster-.*|initrd /boot/booster-$newest.img|" \
+           -e "s|initrd /boot/initrd.img-.*|initrd /boot/initrd.img-$newest|" \
            /etc/grub.d/40_custom
     command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1
     echo "chimera-kernel-refresh: grub.cfg refreshed"
