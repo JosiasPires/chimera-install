@@ -473,6 +473,7 @@ wizard() {
     if yesno "Build the bswc Wayland stack (neuwld, neuswc, neuipc, bswc)?" "$DESKTOP"; then
         DESKTOP=yes
         menu "GPU driver" "Which DRM driver should neuwld use?" "$DRM_DRIVER" \
+            "auto|auto: any KMS device, accelerated or dumb (works in VMs)" \
             "amdgpu|AMD (radeonsi/amdgpu, needs mesa)" \
             "intel|Intel" \
             "nouveau|NVIDIA (open source)"
@@ -1492,7 +1493,14 @@ install_wayland_stack() {
     # The Alpine-era guide tells AMD users to switch to the `amdgpu` branch, but
     # that guide is old: try `main` first and only fall back to the branch when
     # main does not know the driver (it is a frozen fork, main keeps moving).
-    _meson_args="-Ddriver=$DRM_DRIVER"
+    # the option is "drivers" (an array), and neuwld always links dumb.c:
+    # wld_drm_create_context() falls back to the dumb DRM driver when no
+    # accelerated driver matches (and WLD_DRM_DUMB=1 forces it), so virtio-gpu,
+    # qxl and other generic KMS devices work too
+    case $DRM_DRIVER in
+        auto) _meson_args="-Ddrivers=auto" ;;
+        *) _meson_args="-Ddrivers=$DRM_DRIVER" ;;
+    esac
     if ! tchroot "cd $_src/neuwld && meson setup build --prefix=/usr $_meson_args" &&
         tchroot "cd $_src && git -C neuwld branch -a | grep -q '[ /]amdgpu$'"; then
         warn "driver '$DRM_DRIVER' not supported by neuwld main, trying the amdgpu branch"
