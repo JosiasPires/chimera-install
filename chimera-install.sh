@@ -82,6 +82,7 @@ ROOT_DEV=""
 ESP_IS_BOOT=0
 CRYPT_NAME="cryptroot"
 KVER=""
+UCODE_IMG=""
 HAVE_EFIVARS=0
 
 # ---------------------------------------------------------------------------
@@ -552,6 +553,10 @@ wipe_disk() {
         swapoff "$_p" 2>/dev/null
     done
     close_mappings
+    # a volume group that came up at boot keeps the disk busy
+    if have vgchange; then
+        vgchange -an >>"$LOG" 2>&1 || true
+    fi
     udevadm settle 2>/dev/null || sleep 1
 
     dd if=/dev/zero of="$DISK" bs=1M count=8 conv=fsync >>"$LOG" 2>&1
@@ -978,6 +983,40 @@ write_crypttab() {
 }
 
 # ---------------------------------------------------------------------------
+# CPU microcode
+# ---------------------------------------------------------------------------
+# Chimera ships `ucode-amd` / `ucode-intel`; the initramfs-tools hooks in
+# `ucode-*-initramfs-tools` put the early load into the initramfs. Booster has
+# no such hook, so the `-full` cpio image is chained in front of the booster
+# image by the bootloader instead (that is what the handbook suggests for
+# bootloaders that prefer full cpio images).
+setup_microcode() {
+    case $INITRAMFS in
+        initramfs-tools)
+            _uc=""
+            grep -q 'AuthenticAMD' /proc/cpuinfo && _uc=ucode-amd-initramfs-tools
+            grep -q 'GenuineIntel' /proc/cpuinfo && _uc=ucode-intel-initramfs-tools
+            [ -n "$_uc" ] || return 0
+            tchroot "apk add $_uc" && info "microcode: $_uc (initramfs-tools hook)" ||
+                warn "could not install $_uc"
+            ;;
+        booster)
+            _uc=""
+            grep -q 'AuthenticAMD' /proc/cpuinfo && _uc=ucode-amd-full
+            grep -q 'GenuineIntel' /proc/cpuinfo && _uc=ucode-intel-full
+            [ -n "$_uc" ] || return 0
+            tchroot "apk add $_uc" || { warn "could not install $_uc"; return 0; }
+            UCODE_IMG=$(tchroot_out "ls -1 /boot/*ucode*.img 2>/dev/null | head -1" | tr -d '\r')
+            if [ -n "$UCODE_IMG" ]; then
+                info "microcode: $UCODE_IMG (chained before the initramfs)"
+            else
+                warn "microcode package installed but no cpio image found in /boot"
+            fi
+            ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
 # initramfs
 # ---------------------------------------------------------------------------
 build_booster() {
@@ -1127,11 +1166,12 @@ menuentry "Chimera Linux ($KERNEL, booster)" {
     insmod ext2
     search --no-floppy --fs-uuid --set=root $_grubroot
     linux /boot/vmlinuz-$KVER $(kernel_cmdline)
-    initrd /boot/booster-linux.img
+    initrd ${UCODE_IMG:+/${UCODE_IMG##*/} }/boot/booster-linux.img
 }
 EOF
         chmod 755 "$TARGET/etc/grub.d/40_custom"
         echo 'GRUB_DEFAULT="Chimera Linux ('"$KERNEL"', booster)"' >>"$TARGET/etc/default/grub"
+        [ -n "$UCODE_IMG" ] && info "GRUB will chain ${UCODE_IMG} before the booster image"
     fi
 
     tchroot "update-grub" || die "update-grub failed"
@@ -1157,16 +1197,20 @@ console-mode max
 editor no
 EOF
     mkdir -p "$TARGET/boot/loader/entries"
+    _uc_line=""
+    [ -n "$UCODE_IMG" ] && _uc_line="initrd  /${UCODE_IMG##*/}"
     cat >"$TARGET/boot/loader/entries/chimera.conf" <<EOF
 title   Chimera Linux ($KERNEL)
 linux   /vmlinuz-$KVER
-initrd  /$(initramfs_image_name)
+${_uc_line:+$_uc_line
+}initrd  /$(initramfs_image_name)
 options $(kernel_cmdline)
 EOF
     cat >"$TARGET/boot/loader/entries/chimera-rescue.conf" <<EOF
 title   Chimera Linux ($KERNEL, single user)
 linux   /vmlinuz-$KVER
-initrd  /$(initramfs_image_name)
+${_uc_line:+$_uc_line
+}initrd  /$(initramfs_image_name)
 options $(kernel_cmdline) single
 EOF
     info "entries written to /boot/loader/entries"
@@ -1181,7 +1225,9 @@ install_uki() {
     _cmdline=$(kernel_cmdline)
     mkdir -p "$TARGET/boot/EFI/Linux"
     _out="/boot/EFI/Linux/chimera-$KVER.efi"
-    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
+    _initrds="/boot/$(initramfs_image_name)"
+    [ -n "$UCODE_IMG" ] && _initrds="$UCODE_IMG:$_initrds"
+    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd '$_initrds' --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
         die "ukify failed"
     [ -f "$TARGET$_out" ] || die "no UKI was produced"
     info "UKI: $_out ($(du -h "$TARGET$_out" | cut -f1))"
@@ -1446,6 +1492,7 @@ main() {
         build_initramfs_tools
     fi
 
+    setup_microcode
     install_bootloader
     install_wayland_stack
     finalize

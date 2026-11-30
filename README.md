@@ -45,6 +45,7 @@ live medium).
 | Network | `iwd` + `dhcpcd` | `networkmanager`, `none` |
 | Swap | none | a swap partition of any size, **and** zram (`ram/N`, zstd) |
 | Terminal | `foot` | — |
+| CPU microcode | detected (AMD/Intel) and loaded early | — |
 | Desktop | bswc stack built on request | built from git or from cports templates |
 
 Everything is asked interactively with `dialog` menus, and every answer can be
@@ -315,6 +316,15 @@ Three non-obvious things this installer handles, all found by testing:
    The installer moves `apk-dist` out of the tree while the image is built and
    restores it immediately afterwards.
 
+Because booster has no initramfs-tools hooks, **CPU microcode** cannot ride
+along inside its image. The installer installs Chimera's `ucode-amd-full` /
+`ucode-intel-full` (chosen from `/proc/cpuinfo`) and chains that cpio image in
+front of the initramfs in every boot path — `initrd /amd-ucode.img
+/boot/booster-linux.img` for GRUB, an extra `initrd` line for systemd-boot, and
+`--initrd /boot/amd-ucode.img:/boot/booster-linux.img` for `ukify`. With
+`INITRAMFS=initramfs-tools` the regular `ucode-*-initramfs-tools` hooks do it
+the Chimera way instead.
+
 The resulting image is ~12 MiB uncompressed-ish (zstd) and contains
 `dm_crypt.ko`, `ext4`, the keymap and the LUKS unlock code — no `cryptsetup`
 binary is needed for the unlock itself because Booster implements LUKS natively.
@@ -553,6 +563,14 @@ Those live in the `user` repository. Make sure
 systemd-boot/UKI reserve a 1 GiB ESP by default; override with
 `ESP_SIZE=512M` at your own risk (a kernel + initramfs + a UKI copy needs a few
 hundred MiB).
+
+**BIOS installs use GPT here, the handbook prefers MBR**
+The installer always writes GPT (one code path for both firmwares) and, for
+BIOS, adds the 1 MiB `BIOS boot` partition GRUB needs (`21686148-6449-6E6F-
+744E-656564454649`). Chimera's partitioning page documents that combination as
+"may or may not work" and recommends MBR (`dos`) for BIOS-only machines —
+UEFI is the better answer in any case, and NVMe disks cannot boot legacy BIOS
+at all.
 
 **I don't want the 64 MiB initrd fallback**
 `rm /boot/initrd.img-*` after installation, and drop the rescue entry if you
