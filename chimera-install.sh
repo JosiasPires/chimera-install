@@ -133,6 +133,21 @@ in_tty() {
     fi
 }
 
+# same, with echo off -- for passphrases and passwords
+in_tty_secret() {
+    if [ -r /dev/tty ]; then
+        printf '%s' "$1" >/dev/tty
+        _tty_state=$(stty -g </dev/tty 2>/dev/null)
+        [ -n "$_tty_state" ] && stty -echo </dev/tty 2>/dev/null
+        IFS= read -r REPLY </dev/tty || REPLY=""
+        [ -n "$_tty_state" ] && stty "$_tty_state" </dev/tty 2>/dev/null
+        printf '\n' >/dev/tty
+    else
+        printf '%s' "$1"
+        IFS= read -r REPLY || REPLY=""
+    fi
+}
+
 have_dialog() {
     [ "$(tty 2>/dev/null)" != "" ] && have dialog
 }
@@ -155,10 +170,10 @@ ask() {
 # ask_secret <varname> <question>  (asked twice, never logged)
 ask_secret() {
     while :; do
-        in_tty "$2: "
+        in_tty_secret "$2: "
         _s1=$REPLY
         [ -n "$_s1" ] || { warn "empty value not allowed"; continue; }
-        in_tty "$2 (again): "
+        in_tty_secret "$2 (again): "
         [ "$_s1" = "$REPLY" ] && break
         warn "values do not match, try again"
     done
@@ -1622,6 +1637,7 @@ finalize() {
             warn "fsck.fat on the ESP reported problems (see $LOG)"
     fi
 
+    _clean_exit=1
     msg "Installation finished"
     cat <<EOF
 
@@ -1644,10 +1660,26 @@ EOF
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
+
+# Leaving /dev/mapper open and $TARGET mounted after an interruption means the
+# next run finds the disk busy, so always tear down unless we finished cleanly.
+_clean_exit=0
+cleanup() {
+    _rc=$?
+    [ "$_clean_exit" = 1 ] && return 0
+    echo "" >&2
+    echo "chimera-install: interrupted, cleaning up" >&2
+    umount_pseudo 2>/dev/null
+    umount -R "$TARGET" 2>/dev/null
+    [ "${FDE:-no}" = yes ] && cryptsetup close "${CRYPT_NAME:-cryptroot}" 2>/dev/null
+    [ -n "${SWAP_PART:-}" ] && swapoff "$SWAP_PART" 2>/dev/null
+    exit "$_rc"
+}
 main() {
     : >"$LOG"
     chmod 600 "$LOG"
     log "chimera-install $VERSION started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    trap cleanup EXIT INT TERM HUP
 
     check_only=0
     while getopts "a:yl:t:ch" opt; do
