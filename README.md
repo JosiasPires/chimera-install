@@ -316,6 +316,32 @@ Three non-obvious things this installer handles, all found by testing:
    The installer moves `apk-dist` out of the tree while the image is built and
    restores it immediately afterwards.
 
+### Kernel upgrades
+
+Booster's documentation recommends driving UKIs through `kernel-install(8)` with
+`layout=uki`, `initrd_generator=booster` and `uki_generator=ukify` — but Chimera
+ships **no `kernel-install`** (there is no `/usr/lib/kernel/install.d`), and apk
+v3 has no commit hooks, so nothing would regenerate the image or the UKI after a
+kernel upgrade. The kernel package's own hook only refreshes the
+initramfs-tools image.
+
+That is why the installer writes `/usr/local/sbin/chimera-kernel-refresh` and a
+dinit oneshot (`kernel-refresh`) that runs it at boot:
+
+* it exits immediately when `/boot` already has an image/UKI for the installed
+  kernel version;
+* otherwise it rebuilds `/boot/booster-linux.img` (moving `apk-dist` aside) and
+  then either rebuilds the UKI with `ukify` (same cmdline, `--microcode` when a
+  microcode image is present) or rewrites the systemd-boot entry / GRUB custom
+  entry to point at the new kernel.
+
+You can also run it by hand after `apk upgrade`:
+
+```sh
+chimera-kernel-refresh          # only if needed
+chimera-kernel-refresh --force  # always
+```
+
 Because booster has no initramfs-tools hooks, **CPU microcode** cannot ride
 along inside its image. The installer installs Chimera's `ucode-amd-full` /
 `ucode-intel-full` (chosen from `/proc/cpuinfo`) and chains that cpio image in
