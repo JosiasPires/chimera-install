@@ -760,6 +760,31 @@ tchroot() {
     chroot "$TARGET" /bin/sh -c "$1" >>"$LOG" 2>&1
 }
 
+# set_password <user> <password>
+# chpasswd inside the chroot writes the SHA-512 hash nowhere (both /etc/passwd
+# and /etc/shadow end up with the "x" placeholder, which makes login impossible),
+# so generate the hash here and put it into the shadow field directly.
+set_password() {
+    _u=$1
+    _pw=$2
+    [ -n "$_pw" ] || return 0
+    _salt=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    _hash=$(openssl passwd -6 -salt "$_salt" "$_pw" 2>>"$LOG")
+    if [ -z "$_hash" ]; then
+        warn "could not hash the password for $_u (openssl passwd failed)"
+        return 1
+    fi
+    if awk -F: -v u="$_u" -v h="$_hash" 'BEGIN{OFS=":"} $1==u{$2=h; done=1} {print} END{exit !done}' \
+        "$TARGET/etc/shadow" >"$TARGET/etc/shadow.new" 2>>"$LOG"; then
+        cat "$TARGET/etc/shadow.new" >"$TARGET/etc/shadow"
+        rm -f "$TARGET/etc/shadow.new"
+        info "password set for $_u"
+    else
+        rm -f "$TARGET/etc/shadow.new"
+        warn "user $_u not found in /etc/shadow"
+    fi
+}
+
 # same, but keeps stdout -- for values that have to be captured
 tchroot_out() {
     chroot "$TARGET" /bin/sh -c "$1" 2>>"$LOG"
@@ -831,8 +856,11 @@ install_packages() {
 
 enable_service() {
     _s=$1
+    # dinit instance services are named base-name@argument; the description
+    # file is the base name, so look that up
+    _base=${_s%%@*}
     _f=""
-    for _cand in "$TARGET/etc/dinit.d/$_s" "$TARGET/usr/lib/dinit.d/$_s"; do
+    for _cand in "$TARGET/etc/dinit.d/$_base" "$TARGET/usr/lib/dinit.d/$_base"; do
         [ -e "$_cand" ] && _f=$_cand
     done
     [ -n "$_f" ] || { warn "service $_s not found, skipping"; return 0; }
@@ -891,15 +919,13 @@ export TERMINAL
 EOF
 
     if [ -n "$ROOT_PASS" ]; then
-        printf 'root:%s\n' "$ROOT_PASS" | chroot "$TARGET" /usr/bin/chpasswd >>"$LOG" 2>&1 ||
-            warn "could not set the root password"
+        set_password root "$ROOT_PASS"
     fi
 
     if [ -n "$USER_NAME" ]; then
         tchroot "useradd -m -g users -G '$USER_GROUPS' -s '$USER_SHELL' '$USER_NAME'" ||
             warn "useradd failed (user may already exist)"
-        printf '%s:%s\n' "$USER_NAME" "$USER_PASS" | chroot "$TARGET" /usr/bin/chpasswd >>"$LOG" 2>&1 ||
-            warn "could not set the user password"
+        set_password "$USER_NAME" "$USER_PASS"
     fi
 
     # dinit: enabling a service means linking it into /etc/dinit.d/boot.d
@@ -918,32 +944,34 @@ EOF
 
 setup_zram() {
     [ "$ZRAM" = yes ] || return 0
-    msg "Configuring zram swap (ram/$ZRAM_FRAC, zstd)"
+    # dinit-chimera 0.99.25 (what the repositories ship) passes the size
+    # straight to /sys/block/zram0/disksize: memory suffixes work ("2G"), but
+    # the S-expression arithmetic documented in master ("(/ ram 4)") does not
+    # -- it fails with "could not write '(/ ram 4)' to 'disksize': Invalid
+    # argument". So the fraction is resolved here, against the RAM of the
+    # machine we are installing on.
+    _memkb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+    _zmb=$(( ${_memkb:-0} / ${ZRAM_FRAC:-4} / 1024 ))
+    [ "$_zmb" -ge 256 ] || _zmb=256
+    msg "Configuring zram swap (${_zmb}M, zstd)"
     mkdir -p "$TARGET/etc/dinit-zram.d"
     cat >"$TARGET/etc/dinit-zram.conf" <<EOF
 # written by chimera-install
-# the size expression is evaluated by dinit-chimera's zram helper;
-# 'ram' is MemTotal in bytes
+# resolved at install time from the machine RAM (MemTotal/ZRAM_FRAC).
+# dinit-chimera 0.99.25 wants a plain value here; newer releases also accept
+# an expression such as size = (/ ram 4).
 [zram0]
-size = (/ ram $ZRAM_FRAC)
+size = ${_zmb}M
 algorithm = zstd
 EOF
     info "wrote /etc/dinit-zram.conf"
-    # dinit-chimera's zram-device unit is an instance template: its command
-    # line is "/usr/lib/dinit.d/early/scripts/zram.sh start $1", so enabling it
-    # without an instance name makes dinit abort the boot with
-    #   missing value in argument substitution
-    # A three-line scripted unit that calls the helper directly does the same
-    # job without the instance machinery.
-    cat >"$TARGET/etc/dinit.d/zram0" <<'EOS'
-# written by chimera-install: compressed swap on zram0
-type = scripted
-command = /usr/lib/dinit.d/early/helpers/zram zram0
-depends-on: early-prepare.target
-depends-on: early-devd
-before: early-fs-pre.target
-EOS
-    info "wrote /etc/dinit.d/zram0"
+    # dinit-chimera's zram-device is an instance template: its command line is
+    # "/usr/lib/dinit.d/early/scripts/zram.sh start $1", and per dinit-service(5)
+    # the argument after '@' is substituted for $1. Enabling it *without* an
+    # instance makes dinit abort the boot with "missing value in argument
+    # substitution", so the instance name is part of the service name.
+    # The script also loads the zram module before calling the helper.
+    enable_service "zram-device@zram0"
     # the helper only creates the device and runs mkswap, the generic swap
     # unit in fstab is what activates it
 }
