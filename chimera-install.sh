@@ -868,6 +868,9 @@ LANG=$LOCALE
 LC_ALL=$LOCALE
 export LANG LC_ALL
 EOF
+    # booster's vconsole support reads /etc/locale.conf (together with
+    # /etc/vconsole.conf) when it builds the early console setup
+    printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf"
     cat >"$TARGET/etc/profile.d/10-terminal.sh" <<EOF
 # written by chimera-install
 TERMINAL=${TERMINAL_EMU}
@@ -943,7 +946,10 @@ write_fstab() {
 write_crypttab() {
     [ "$FDE" = yes ] || return 0
     msg "Writing /etc/crypttab"
-    printf '%s UUID=%s none luks,discard\n' "$CRYPT_NAME" \
+    # x-initrd.attach is the systemd convention that tells booster (and
+    # cryptsetup-scripts) that this volume has to be unlocked in the initramfs;
+    # without it the entry is not bundled into the generated image
+    printf '%s UUID=%s none luks,discard,x-initrd.attach\n' "$CRYPT_NAME" \
         "$(blkid -s UUID -o value "$ROOT_PART")" >"$TARGET/etc/crypttab"
     cat "$TARGET/etc/crypttab" >>"$LOG"
 }
@@ -1032,7 +1038,13 @@ initramfs_image_name() {
 }
 
 kernel_cmdline() {
-    _cl="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV") rw loglevel=4"
+    if [ "$FDE" = yes ]; then
+        # booster's documented pairing for a crypttab/x-initrd.attach volume:
+        # root= points at the mapper, the unlock spec comes from /etc/crypttab
+        _cl="root=/dev/mapper/$CRYPT_NAME rw loglevel=4"
+    else
+        _cl="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV") rw loglevel=4"
+    fi
     [ "$GRUB_SERIAL" = yes ] && _cl="$_cl console=tty0 console=ttyS0,115200"
     printf '%s' "$_cl"
 }

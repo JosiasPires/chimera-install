@@ -285,6 +285,12 @@ modules_force_load: ext4     # /proc/cmdline inside the chroot is the live one
 vconsole: true               # keymap before the LUKS prompt
 ```
 
+`vconsole: true` makes booster read `/etc/vconsole.conf` (`KEYMAP=`) **and**
+`/etc/locale.conf` (`LANG=`) and bundle the keymap/font data, which is what
+gives you the right keyboard at the LUKS prompt. The installer therefore writes
+both files from the answers (Chimera itself only uses
+`/etc/default/keyboard` + console-setup).
+
 Three non-obvious things this installer handles, all found by testing:
 
 1. **`--kernel-cmdline` does not exist** in booster 0.13. The init reads the
@@ -320,10 +326,20 @@ prompt also honours your keyboard.
 
 * `cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512
   --hash sha512 --pbkdf argon2id` on the root partition only.
-* `/etc/crypttab`: `cryptroot UUID=<luks uuid> none luks,discard`
-  (`discard` for TRIM on SSDs).
-* The inner filesystem is plain ext4; `root=UUID=<fs uuid>` is used everywhere,
-  so the kernel mounts it after Booster unlocked the container.
+* `/etc/crypttab`:
+  `cryptroot UUID=<luks uuid> none luks,discard,x-initrd.attach`.
+  The `x-initrd.attach` option is **required** for booster: only entries marked
+  with it are bundled into the generated initramfs (booster's manpage states
+  this explicitly). `discard` enables TRIM on SSDs.
+* The kernel command line is `root=/dev/mapper/cryptroot` — booster's documented
+  pairing for a crypttab-based unlock ("Entry for root with `x-initrd.attach` in
+  the options and `root=/dev/mapper/<name>` in cmdline"). Booster creates the
+  mapper, then mounts the ext4 filesystem inside it.
+  * Alternatives booster also supports, if you ever rewrite this by hand:
+    `rd.luks.name=<luks-uuid>=cryptroot root=/dev/mapper/cryptroot` with no
+    crypttab at all, or `root=<the LUKS container device>` for the auto-named
+    `/dev/mapper/root` case, or a GPT root partition GUID for zero-parameter
+    autodiscovery.
 * With GRUB, `/boot` is a separate plain partition (§5) — one prompt per boot.
 * With systemd-boot/UKI, the ESP holds kernel + initramfs, still one prompt.
 * The keymap used for the prompt is the one you picked (`vconsole.conf` for
