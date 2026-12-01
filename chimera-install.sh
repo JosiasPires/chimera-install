@@ -1656,17 +1656,13 @@ install_uki() {
     [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
     # sign the image as it is built: sbctl only records paths, and an unsigned
     # UKI is refused by the firmware after the next kernel upgrade
-    # ukify signs while it builds, but only if the keys exist: pointing it at a
-    # missing key file is exactly how the secure-boot + two-phase test failed
-    # ("ukify failed" with nothing else). sign_efi_files() signs afterwards.
+    # ukify cannot sign here: it shells out to sbsign, and Chimera packages
+    # neither sbsigntools nor sbsign (404 in main and in user). Passing
+    # --secureboot-* only moves the failure one step later:
+    #   "Tool sbsign not installed! ValueError: sbsign, required for signing"
+    # The image is therefore built unsigned and signed by sign_efi_files(),
+    # which calls sbctl sign -- sbctl does the PE signing itself.
     _sb_arg=""
-    if [ "$SECUREBOOT" = yes ]; then
-        if [ -f "$TARGET/var/lib/sbctl/keys/db/db.key" ]; then
-            _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
-        else
-            warn "sbctl keys are missing: the image is built unsigned and signed afterwards"
-        fi
-    fi
     tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
         die "ukify failed"
     [ -f "$TARGET$_out" ] || die "no UKI was produced"
@@ -1720,17 +1716,13 @@ install_efistub() {
     _cmdline=$(kernel_cmdline)
     _uc_arg=""
     [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
-    # ukify signs while it builds, but only if the keys exist: pointing it at a
-    # missing key file is exactly how the secure-boot + two-phase test failed
-    # ("ukify failed" with nothing else). sign_efi_files() signs afterwards.
+    # ukify cannot sign here: it shells out to sbsign, and Chimera packages
+    # neither sbsigntools nor sbsign (404 in main and in user). Passing
+    # --secureboot-* only moves the failure one step later:
+    #   "Tool sbsign not installed! ValueError: sbsign, required for signing"
+    # The image is therefore built unsigned and signed by sign_efi_files(),
+    # which calls sbctl sign -- sbctl does the PE signing itself.
     _sb_arg=""
-    if [ "$SECUREBOOT" = yes ]; then
-        if [ -f "$TARGET/var/lib/sbctl/keys/db/db.key" ]; then
-            _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
-        else
-            warn "sbctl keys are missing: the image is built unsigned and signed afterwards"
-        fi
-    fi
 
     # Two-phase: phase 1 has only the initramfs-tools image (booster is built by
     # finish-chimera-setup.sh after the first boot), so the temporary UKI must
@@ -1791,6 +1783,8 @@ install_efistub() {
 }
 
 sbctl_ensure_keys() {
+    # note for whoever wonders why ukify gets no signing arguments: see the
+    # comment in install_uki()
     # Called before the UKIs are built, so ukify can embed the signature. Without
     # this the keys only appeared inside sign_efi_files(), which runs after the
     # build, and ukify died on a missing private key.
@@ -1945,8 +1939,18 @@ CMDLINE="@CMDLINE@"
 UCODE="@UCODE@"
 FALLBACK="@FALLBACK@"
 SECUREBOOT="@SECUREBOOT@"
+# ukify cannot sign on Chimera: it needs sbsign, and neither sbsigntools nor
+# sbsign is packaged (main and user both 404). Images are built unsigned and
+# signed with sbctl, which does the PE signing itself.
 SB_ARG=""
-[ "$SECUREBOOT" = yes ] && SB_ARG="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+sign_uki() {
+    [ "$SECUREBOOT" = yes ] || return 0
+    command -v sbctl >/dev/null 2>&1 || return 0
+    for _f in "$@"; do
+        [ -e "$_f" ] || continue
+        sbctl sign "$_f" >/dev/null 2>&1 || echo "chimera-kernel-refresh: could not sign $_f" >&2
+    done
+}
 
 sed_inplace() {
     _sf=$1
@@ -2042,12 +2046,14 @@ build_boot() {
             ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
                 --cmdline "$CMDLINE" --uname "$kv" --output "$out" ||
                 return 1
+            sign_uki "$out"
             echo "chimera-kernel-refresh: UKI $out"
             if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
                 ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
                     --cmdline "$CMDLINE" --uname "$kv" \
                     --output "/boot/EFI/Linux/chimera-fallback-$kv.efi" ||
                     echo "chimera-kernel-refresh: warning: fallback UKI failed" >&2
+                sign_uki "/boot/EFI/Linux/chimera-fallback-$kv.efi"
             fi
             ;;
         efistub)
@@ -2060,12 +2066,14 @@ build_boot() {
                 --cmdline "$CMDLINE" --uname "$kv" --output /boot/EFI/Linux/chimera.efi ||
                 return 1
             cp /boot/EFI/Linux/chimera.efi /boot/EFI/BOOT/BOOTX64.EFI
+            sign_uki /boot/EFI/Linux/chimera.efi /boot/EFI/BOOT/BOOTX64.EFI
             echo "chimera-kernel-refresh: UKI /boot/EFI/Linux/chimera.efi"
             if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
                 ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
                     --cmdline "$CMDLINE" --uname "$kv" \
                     --output /boot/EFI/Linux/chimera-rescue.efi ||
                     echo "chimera-kernel-refresh: warning: rescue UKI failed" >&2
+                sign_uki /boot/EFI/Linux/chimera-rescue.efi
                 echo "chimera-kernel-refresh: rescue UKI"
             fi
             ;;

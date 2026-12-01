@@ -123,11 +123,11 @@ def write_xml(args, workdir, payload_iso):
 
 
 def vnc_port(name, fallback):
-    # `virsh domdisplay` reports :0 with autoport, which silently made vncdotool
-    # type into a closed port -- hence the fixed port in the XML
-    out = run(LV + ["domdisplay", name], check=False).stdout.strip()
-    port = out.rsplit(":", 1)[-1] if ":" in out else ""
-    return port if port and port != "0" else str(fallback)
+    # `virsh domdisplay` prints the VNC *display* number (5912 -> ":12"), not the
+    # TCP port, and with autoport it prints ":0". Using it directly made
+    # vncdotool type into port 12 -- connection refused, silently, because the
+    # command's exit status was ignored. The XML pins the port, so use that.
+    return str(fallback)
 
 
 def vtype(port, text=None, key=None):
@@ -161,6 +161,12 @@ def phase1(args, port):
     co = " -c" if args.check_only else ""
     for attempt in range(1, args.attempts + 1):
         print(f"attempt {attempt}: login + payload + installer")
+        # reset whatever prompt we might be sitting on (a half-typed login
+        # turns every later keystroke into a wrong password and nothing runs)
+        vtype(port, None, "ctrl-c")
+        time.sleep(1)
+        vtype(port, "", "enter")
+        time.sleep(2)
         vtype(port, "root", "enter")
         time.sleep(5)
         vtype(port, "chimera", "enter")
