@@ -2534,6 +2534,12 @@ T
 # requires kmscon-launch-gui, which releases DRM before exec.
 install_kmscon() {
     [ "$KMSCON" = yes ] || return 0
+    if [ "$DESKTOP" = yes ]; then
+        warn "kmscon cannot share the GPU with bswc (it insists on DRM master,"
+        warn "and the compositor holds it): skipping the kmscon service"
+        warn "it is available in a console-only install (DESKTOP=no)"
+        return 0
+    fi
     msg "Configuring kmscon on tty2"
     tchroot "apk add kmscon" || { warn "could not install kmscon"; return 0; }
     mkdir -p "$TARGET/etc/dinit.d"
@@ -2542,24 +2548,30 @@ install_kmscon() {
     cat >"$TARGET/etc/dinit.d/kmscon" <<'KMS'
 # written by chimera-install
 #
-# kmscon is the console Fedora 45 ships instead of fbcon: freetype fonts,
-# real keymaps, scrollback and mouse. It holds the GPU exclusively, so it
-# cannot own the same VT as the compositor.
+# kmscon is the console Fedora 45 ships instead of fbcon: freetype fonts, real
+# keymaps, scrollback and mouse.
 #
-# Two ways to use it:
-#   * console on a spare VT (this service, tty2): the GPU stays free for bswc
-#     on tty1;
-#   * on tty1, but then the session must be started through kmscon-launch-gui,
-#     which releases DRM before exec. Note that kmscon gives you /dev/pts/N
-#     instead of /dev/ttyN, and swc-launch looks for a real VT -- that
-#     combination is untested here.
+# Measured on kmscon v10.1.2 (Chimera's version):
 #
-# Flags: check "kmscon --help" on the installed system; --vt is stable.
-# kmscon stays in the foreground, so `process` is right. Note that dinitctl
-# needs root to talk to the control socket: run as user it answers
-# "service not loaded", which looks like the service is not supervised at all.
+#   * --seats does not exist any more: the flag is --libseat, and libseat is on
+#     by default. Passing "--seats seat0" only produces
+#     "Ignoring unknown argument: --seats" plus an unparsed "seat0".
+#   * it needs DRM master even when its VT is not the active one, so it cannot
+#     live alongside the compositor:
+#         Error: drm_shared: Cannot set drm master for /dev/dri/card0
+#     With bswc stopped it starts fine:
+#         terminal: Resized terminal to 116x40
+#         terminal: Display ... backend [drm2d] text renderer [bbulk]
+#   * tty0 is not a usable target: tty0 is an alias for the current VT, not a
+#     VT of its own -- "cannot enter VT 0 (6): No such device or address".
+#
+# So this service is only enabled when the desktop is off (console-only
+# machine). With DESKTOP=yes the wizard warns and the service is not created.
+#
+# Log in as root to see the state: dinitctl status kmscon answers "service not
+# loaded" for a normal user, because the control socket is root-only.
 type = process
-command = /usr/bin/kmscon --vt tty2 --seats seat0
+command = /usr/bin/kmscon --vt tty2
 depends-on = login.target
 restart = false
 KMS
