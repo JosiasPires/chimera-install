@@ -2232,8 +2232,9 @@ T
 
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
 # shell starts the compositor
-# kmscon is a userspace console: it takes DRM master on its VT, so it must not
-# share the VT with the compositor. It lives on tty2; tty1 stays with bswc.
+# kmscon (userspace console, default in Fedora 45) holds the GPU exclusively:
+# it goes on tty2 so tty1 stays free for the compositor. Running it on tty1
+# requires kmscon-launch-gui, which releases DRM before exec.
 install_kmscon() {
     [ "$KMSCON" = yes ] || return 0
     msg "Configuring kmscon on tty2"
@@ -2241,10 +2242,22 @@ install_kmscon() {
     mkdir -p "$TARGET/etc/dinit.d"
     cat >"$TARGET/etc/dinit.d/kmscon" <<EOF
 # written by chimera-install
-# Userspace console on tty2. Do not point this at tty1: swc-launch takes DRM
-# master there for bswc, and two KMS clients on one VT fight each other.
+#
+# kmscon is the console Fedora 45 ships instead of fbcon: freetype fonts,
+# real keymaps, scrollback and mouse. It holds the GPU exclusively, so it
+# cannot own the same VT as the compositor.
+#
+# Two ways to use it:
+#   * console on a spare VT (this service, tty2): the GPU stays free for bswc
+#     on tty1;
+#   * on tty1, but then the session has to be started through
+#     `kmscon-launch-gui <script>`, which releases DRM before exec. Note that
+#     kmscon gives you /dev/pts/N instead of /dev/ttyN, and swc-launch looks for
+#     a real VT -- that combination is untested here.
+#
+# Flags: check "kmscon --help" on the installed system; --vt is stable.
 type = process
-command = /usr/bin/kmscon --vt tty2 --seats seat0 --login
+command = /usr/bin/kmscon --vt tty2 --seats seat0
 depends-on = login.target
 restart = false
 EOF
