@@ -120,9 +120,13 @@ Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 
 ```
 DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE PROFILE KERNEL
-INITRAMFS BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
-GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
-USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
+INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS BOOT_FALLBACK TWO_PHASE HOSTNAME_T
+TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
+DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
+USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
+FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
+ROFI DUNST MOJITO CHUM SWIV NEUMENU HST WAWA SPACEMONO ROFI_EMOJI BROWSER
+PPD WLR_RANDR KMSCON SCREENLOCK SEAT LEAN LIGHT SSHD
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -496,6 +500,50 @@ cd ~/cports && ./cbuild user/neuipc && ./cbuild user/bswc
 
 Then either install the built `.apk`s or re-run the installer with
 `DESKTOP_SOURCE=cports CPORTS=/home/user/cports`.
+
+---
+
+## 10.1 Memory and disk profiles
+
+Two independent knobs, easy to confuse: `LEAN` is about **RAM**, `LIGHT` is
+about **disk**.
+
+`LEAN=yes` — measured on an installed system with bswc running and nothing
+open, `free -m` reported 431 MB used and `MemAvailable` 5487 MB. Stopping the
+audio stack, gvfs, syslog-ng and chrony freed 13 MB of `MemAvailable`, not the
+~70 MB their RSS suggests: RSS counts every shared page once per process, and
+the real figure is `PSS`. What `LEAN` does:
+
+* audio on demand — `~/bin/audio on|off|status` starts pipewire, wireplumber and
+  pipewire-pulse when asked; their per-user dinit autostart links are removed;
+* no `syslog-ng` and no `chrony` (the bswc launcher then logs to
+  `/tmp/bswc.log`, since `/dev/log` does not exist);
+* no `gvfs` (thunar keeps working; trash and mount points do not);
+* `devmon` masked.
+
+`SEAT=none` is the other half: it masks `elogind`, `polkitd`, `dbus-daemon`,
+`dinit-dbus` and `turnstiled`. `swc-launch` is setuid and opens the DRM and
+input devices itself, so the compositor does not need a seat manager — but
+anything expecting `/run/user/<uid>`, polkit or a session bus will complain.
+
+`LIGHT=yes` — disk only, it is what gets closer to the < 100 MiB target:
+`/var/cache/apk`, `modules/*/apk-dist`, `python3` when no UKI is built, man
+pages, most locales (pt_BR, en*, C survive) and Noto when SpaceMono is
+installed.
+
+Where the RAM actually goes on an idle system (measured, 6 GiB VM):
+
+```
+AnonPages    32 MB   the processes themselves (bswc 17 MB RSS alone)
+Slab         63 MB   kernel objects, 48 MB unreclaimable
+Cached      157 MB   page cache, reclaimable
+VmallocUsed  32 MB   per-subsystem allocations
+modules      16 MB   in 128 loaded modules
+```
+
+That is why a custom kernel helps and a service diet helps less than expected:
+the modules, the slab and the vmalloc area are all kernel-side. The userspace
+floor of this stack is roughly 30 MB.
 
 ---
 

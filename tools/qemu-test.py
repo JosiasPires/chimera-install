@@ -1,37 +1,37 @@
 #!/usr/bin/env python3
 """End-to-end test harness: install Chimera Linux in a libvirt VM and check it.
 
-Why this exists: every serious bug in this project so far was found by actually
-booting the thing, and doing that by hand over `virsh console` does not scale
-(nor does it survive being forgotten). This drives the console over a pty,
-because the live ISO has no other input channel in a headless VM.
+Why this exists: every serious bug in this project so far was found by booting
+the thing for real, and doing that by hand over `virsh console` does not scale.
 
-    tools/qemu-test.py --answers local-test/answers-2f.txt --name t-2f \
-        --disk 24 --phase2 --sb
+Two input channels are used, because the live ISO only offers one of them:
 
-What it does:
-  1. builds a payload ISO holding install.sh + the answer file (the live ISO
-     has fetch but the console mangles '//' and '_' when typed);
-  2. writes a libvirt XML (OVMF, optionally with secure-boot in setup mode)
-     and boots the live ISO with the payload attached as a USB disk;
-  3. logs in as root on the serial console, mounts the payload and runs the
-     installer with the answer file;
-  4. waits for "Installation finished" (or an error) and saves the log;
-  5. with --phase2: reboots into the disk, unlocks LUKS, runs
-     ~/finish-chimera-setup.sh as the user and checks for the booster image.
+  * phase 1 (live ISO) -- VNC. The live kernel keeps its console on tty0 and has
+    no getty on ttyS0, so `virsh console` shows nothing at all -- that is what
+    blocked the first attempt at this test. vncdotool types into the emulated
+    keyboard instead; the commands below avoid '_', '//' and quotes, which that
+    path does not deliver reliably.
+  * phase 2 (installed system) -- serial. The installer writes an agetty on
+    ttyS0 whenever the cmdline mentions it, so from the first reboot on the
+    console is real text.
 
-It is deliberately dumb about timeouts: an install that takes 35 minutes is
-normal, so the default is 60 minutes per phase.
+    tools/qemu-test.py --answers local-test/answers-2f-sb.txt \
+        --name e2e --sb --phase2
+
+The payload (installer + answer file) travels as a small ISO on a virtio disk
+(/dev/vdb) instead of being typed as a URL: the VNC keyboard mangles '//'.
+Completion of phase 1 is inferred from the disk image, since there is no text
+channel to grep for.
 """
 import argparse
 import os
-import pexpect
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+
+import pexpect
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -40,10 +40,12 @@ LV = ["virsh", "-c", "qemu:///system"]
 DEFAULT_ISO = "/home/alucard/Downloads/chimera-linux-x86_64-LIVE-20261103-base.iso"
 OVMF_CODE = "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd"
 OVMF_VARS = "/usr/share/edk2/x64/OVMF_VARS.4m.fd"
+VNC_PASS = "chimera"
+VNC = os.environ.get("VNCDOTOOL") or shutil.which("vncdotool") or "/tmp/vfw/bin/vncdotool"
 
 
-def run(cmd, check=True, **kw):
-    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+def run(cmd, check=True):
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if check and r.returncode != 0:
         sys.exit(f"command failed: {' '.join(cmd)}\n{r.stdout}\n{r.stderr}")
     return r
@@ -54,18 +56,18 @@ def build_payload(answers, workdir):
     os.makedirs(p, exist_ok=True)
     shutil.copy(os.path.join(ROOT, "chimera-install.sh"), os.path.join(p, "install.sh"))
     shutil.copy(answers, os.path.join(p, "answers.txt"))
-    run(["xorriso", "-as", "mkisofs", "-quiet", "-o",
-         os.path.join(workdir, "payload.iso"), p])
-    return os.path.join(workdir, "payload.iso")
+    iso = os.path.join(workdir, "payload.iso")
+    run(["xorriso", "-as", "mkisofs", "-quiet", "-o", iso, p])
+    return iso
 
 
 def write_xml(args, workdir, payload_iso):
     nvram = os.path.join(workdir, "nvram.fd")
     shutil.copy(OVMF_VARS, nvram)
-    os.chmod(nvram, 0o600)
     sb = ""
     if args.sb:
-        # setup mode: enrolled-keys=no with secure-boot=yes; sbctl enrolls after
+        # setup mode: secure boot on, no keys enrolled -- sbctl can enroll its
+        # own afterwards and the installer signs the UKIs it builds
         sb = ("    <feature enabled='no' name='enrolled-keys'/>\n"
               "    <feature enabled='yes' name='secure-boot'/>\n")
     xml = f"""<domain type='kvm'>
@@ -76,8 +78,7 @@ def write_xml(args, workdir, payload_iso):
     <type arch='x86_64' machine='q35'>hvm</type>
     <loader readonly='yes' type='pflash'>{OVMF_CODE}</loader>
     <nvram>{nvram}</nvram>
-{sb}    <boot dev='cdrom'/>
-  </os>
+{sb}  </os>
   <features><acpi/><apic/></features>
   <cpu mode='host-passthrough'/>
   <devices>
@@ -86,140 +87,179 @@ def write_xml(args, workdir, payload_iso):
       <source file='{args.iso}'/>
       <target dev='sda' bus='sata'/>
       <readonly/>
-      <boot order='1'/>
+      <boot order='2'/>
     </disk>
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2'/>
       <source file='{workdir}/disk.qcow2'/>
       <target dev='vda' bus='virtio'/>
-      <boot order='2'/>
+      <boot order='1'/>
     </disk>
+    <!-- payload on virtio, so it is always /dev/vdb in the guest -->
     <disk type='file' device='disk'>
       <driver name='qemu' type='raw'/>
       <source file='{payload_iso}'/>
-      <target dev='sdb' bus='usb'/>
+      <target dev='vdb' bus='virtio'/>
     </disk>
-    <controller type='usb' model='qemu-xhci'/>
     <serial type='pty'><target port='0'/></serial>
     <console type='pty'><target type='serial' port='0'/></console>
-    <video><model type='virtio'/></video>
+    <video><model type='vga'/></video>
     <interface type='network'>
       <source network='default'/>
       <model type='virtio'/>
     </interface>
-    <graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'/>
+    <graphics type='vnc' port='{args.vnc_port}' autoport='no' listen='127.0.0.1' passwd='{VNC_PASS}'/>
   </devices>
 </domain>"""
     path = os.path.join(workdir, f"{args.name}.xml")
     open(path, "w").write(xml)
-    if os.path.exists(f"{workdir}/disk.qcow2"):
-        os.unlink(f"{workdir}/disk.qcow2")
-    run(["qemu-img", "create", "-f", "qcow2", f"{workdir}/disk.qcow2", f"{args.disk}G"])
+    disk = os.path.join(workdir, "disk.qcow2")
+    if os.path.exists(disk):
+        os.unlink(disk)
+    run(["qemu-img", "create", "-f", "qcow2", disk, f"{args.disk}G"])
+    for f in (disk, nvram, payload_iso):
+        os.chmod(f, 0o666)
     return path
 
 
-class Console:
-    def __init__(self, name, log):
-        self.log = open(log, "w")
-        self.child = pexpect.spawn("virsh", ["-c", "qemu:///system", "console", name],
-                                   encoding="utf-8", timeout=30, codec_errors="replace")
-        self.child.logfile_read = self.log
+def vnc_port(name, fallback):
+    # `virsh domdisplay` reports :0 with autoport, which silently made vncdotool
+    # type into a closed port -- hence the fixed port in the XML
+    out = run(LV + ["domdisplay", name], check=False).stdout.strip()
+    port = out.rsplit(":", 1)[-1] if ":" in out else ""
+    return port if port and port != "0" else str(fallback)
 
-    def expect(self, pattern, timeout):
-        return self.child.expect(pattern, timeout=timeout)
 
-    def send(self, text):
-        self.child.send(text + "\r")
+def vtype(port, text=None, key=None):
+    cmd = [VNC, "-s", f"127.0.0.1::{port}", "-p", VNC_PASS, "--delay=120"]
+    if text is not None:
+        cmd += ["type", text]
+    if key:
+        cmd += ["key", key]
+    run(cmd, check=False)
 
-    def close(self):
+
+def disk_size(workdir):
+    try:
+        return os.path.getsize(os.path.join(workdir, "disk.qcow2"))
+    except OSError:
+        return 0
+
+
+def phase1(args, port):
+    """Install from the live ISO, typed over VNC.
+
+    There is no serial console on the live (its console stays on tty0 and no
+    getty runs on ttyS0), so nothing here can be verified by reading text. The
+    only dependable signal is the install disk: it starts growing within a
+    minute of the installer partitioning it. Everything is therefore retried
+    until the disk grows -- a login typed before agetty is up simply lands in
+    the boot log, and typing it again does no harm.
+    """
+    print("waiting for the live to finish booting")
+    time.sleep(args.boot_wait)
+    co = " -c" if args.check_only else ""
+    for attempt in range(1, args.attempts + 1):
+        print(f"attempt {attempt}: login + payload + installer")
+        vtype(port, "root", "enter")
+        time.sleep(5)
+        vtype(port, "chimera", "enter")
+        time.sleep(7)
+        vtype(port, "mkdir /iso", "enter")
+        time.sleep(2)
+        vtype(port, "mount /dev/vdb /iso", "enter")
+        time.sleep(3)
+        vtype(port, f"sh /iso/install.sh{co} -y -a /iso/answers.txt", "enter")
+        # give it time to reach the partitioning step
+        for _ in range(args.grow_wait // 10):
+            time.sleep(10)
+            if args.check_only:
+                continue
+            if disk_size(args.workdir) > args.grow_threshold:
+                print(f"installer is writing ({disk_size(args.workdir) // 1048576} MB)")
+                break
+        else:
+            if not args.check_only:
+                print("  nothing written yet, retrying")
+                continue
+        break
+
+    if args.check_only:
+        print("check-only run: sent, sleeping 150 s")
+        time.sleep(150)
+        return 0
+
+    print("waiting for the install to finish")
+    last = -1
+    stable = 0
+    start = time.time()
+    while time.time() - start < args.install_timeout:
+        time.sleep(30)
+        cur = disk_size(args.workdir)
+        el = int(time.time() - start)
+        if cur == last and cur > 1048576:
+            stable += 1
+            if stable >= 4:
+                print(f"disk quiet at {cur // 1048576} MB after {el // 60} min")
+                return 0
+        else:
+            stable = 0
+        last = cur
+        if el % 300 < 30:
+            print(f"  ... {el // 60} min, disk {cur // 1048576} MB")
+    print("timed out waiting for the installer")
+    return 1
+
+
+def disk_grew(workdir, minimum=104857600):
+    return disk_size(workdir) > minimum
+
+
+def phase2(args):
+    """Reboot onto the installed system and run the finish script over serial."""
+    print("power-cycling onto the installed disk")
+    run(LV + ["destroy", args.name], check=False)
+    time.sleep(3)
+    run(LV + ["start", args.name])
+    log = open(os.path.join(args.workdir, "phase2.log"), "w")
+    ch = pexpect.spawn("virsh", ["-c", "qemu:///system", "console", args.name],
+                       encoding="utf-8", timeout=60, codec_errors="replace")
+    ch.logfile_read = log
+    try:
+        if ch.expect([r"Please unlock disk cryptroot:", r"login:"], timeout=900) == 0:
+            ch.send(args.fde_pass + "\r")
+        ch.expect(r"login:", timeout=900)
+        ch.send(args.user + "\r")
+        ch.expect(r"[Pp]assword:", timeout=120)
+        ch.send(args.user_pass + "\r")
+        ch.expect(r"[#$] $", timeout=180)
+        print("logged in on the installed system")
+        ch.expect(r"[#$] $", timeout=60)
+        ch.send("./finish-chimera-setup.sh\r")
+        for _ in range(8):
+            idx = ch.expect([r"password for", r"\[Y/n\]", r"[Rr]eboot:",
+                             r"Traceback|FAIL|\[x\]"], timeout=1800)
+            if idx == 0:
+                ch.send(args.user_pass + "\r")
+            elif idx == 1:
+                ch.send("y\r")
+            elif idx == 2:
+                print("phase 2 finished")
+                return 0
+            else:
+                print("phase 2 reported an error")
+                return 1
+        print("phase 2 did not reach its end marker")
+        return 1
+    except pexpect.TIMEOUT:
+        print("timeout in phase 2")
+        return 1
+    finally:
         try:
-            self.child.sendcontrol("]")
+            ch.sendcontrol("]")
         except Exception:
             pass
-        self.log.close()
-
-
-def wait_login(con, timeout=600):
-    con.expect([r"login:", r"Please unlock disk cryptroot:", pexpect.TIMEOUT], timeout)
-    return con.child.after
-
-
-def install(con, args, log_path):
-    print("waiting for the live login prompt")
-    # the live asks for a login; the payload is mounted from the USB ISO
-    for _ in range(3):
-        try:
-            con.expect(r"login:", timeout=900)
-            break
-        except pexpect.TIMEOUT:
-            continue
-    con.send("root")
-    con.expect(r"[Pp]assword:", timeout=60)
-    con.send(args.live_pass)
-    con.expect(r"[#$] ", timeout=120)
-    print("logged in on the live")
-    # no '//' and no '_' typed: the console mangles them, so the payload is a
-    # local ISO instead of a URL
-    con.send("mkdir /iso")
-    time.sleep(1)
-    con.send("mount /dev/sdb /iso")
-    time.sleep(2)
-    _co = " -c" if args.check_only else ""
-    con.send(f"sh /iso/install.sh{_co} -y -a /iso/answers.txt")
-    print("installer started; waiting for the end (this takes ~35 min)")
-    _done = r"environment check finished" if args.check_only else r"Installation finished"
-    idx = con.expect([_done, r"\[Error\]|FAIL|die:|\[x\]",
-                      r"\[y/n\]|\[Y/n\]", pexpect.TIMEOUT], timeout=args.install_timeout)
-    if idx == 3:
-        con.send("y")   # apk confirmation
-        idx = con.expect([_done, r"\[Error\]|FAIL|die:|\[x\]",
-                          r"\[y/n\]|\[Y/n\]", pexpect.TIMEOUT], timeout=args.install_timeout)
-    if idx != 0:
-        print("FAILED: the installer did not finish cleanly")
-        return 1
-    print("phase 1 finished")
-    return 0
-
-
-def phase2(con, args):
-    print("rebooting into the installed system")
-    con.send("reboot")
-    time.sleep(40)
-    con.close()
-    run(LV + ["destroy", args.name], check=False)
-    xml = os.path.join(args.workdir, f"{args.name}.xml")
-    content = open(xml).read()
-    content = re.sub(r"<boot dev='cdrom'/>", "<boot dev='hd'/>", content)
-    open(xml, "w").write(content)
-    run(LV + ["define", xml])
-    run(LV + ["start", args.name])
-    time.sleep(20)
-    con = Console(args.name, os.path.join(args.workdir, "phase2.log"))
-    try:
-        if con.expect([r"Please unlock disk cryptroot:", r"login:"], timeout=600) == 0:
-            con.send(args.fde_pass)
-        con.expect(r"login:", timeout=600)
-        con.send(args.user)
-        con.expect(r"[Pp]assword:", timeout=60)
-        con.send(args.user_pass)
-        con.expect(r"[#$] ", timeout=120)
-        con.send("./finish-chimera-setup.sh")
-        # doas asks for a password, apk asks [Y/n]
-        for _ in range(4):
-            idx = con.expect([r"password:", r"\[Y/n\]", r"booster image",
-                              r"Secure Boot not requested|signing", pexpect.TIMEOUT], timeout=900)
-            if idx == 0:
-                con.send(args.user_pass)
-            elif idx == 1:
-                con.send("y")
-            elif idx in (2, 3):
-                break
-            else:
-                break
-        print("phase 2 ran")
-        return 0
-    finally:
-        con.close()
+        log.close()
 
 
 def main():
@@ -228,38 +268,42 @@ def main():
     ap.add_argument("--name", default="chimera-test")
     ap.add_argument("--iso", default=DEFAULT_ISO)
     ap.add_argument("--disk", default=24, type=int)
-    ap.add_argument("--live-pass", default="chimera")
-    ap.add_argument("--fde-pass", default="chimera")
     ap.add_argument("--user", default="alucard")
     ap.add_argument("--user-pass", default="chimera")
+    ap.add_argument("--fde-pass", default="chimera")
     ap.add_argument("--sb", action="store_true", help="secure boot in setup mode")
     ap.add_argument("--phase2", action="store_true")
     ap.add_argument("--check-only", action="store_true",
-                    help="run the installer with -c (fast smoke test of the harness)")
-    ap.add_argument("--install-timeout", default=3600, type=int)
+                    help="run the installer with -c (fast smoke test)")
+    ap.add_argument("--boot-wait", default=50, type=int)
+    ap.add_argument("--vnc-port", default=5912, type=int)
+    ap.add_argument("--attempts", default=6, type=int,
+                    help="how many times to retry login+install before giving up")
+    ap.add_argument("--grow-wait", default=120, type=int,
+                    help="seconds to wait for the disk to start growing")
+    ap.add_argument("--grow-threshold", default=52428800, type=int)
+    ap.add_argument("--install-timeout", default=4800, type=int)
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args()
 
-    args.workdir = tempfile.mkdtemp(prefix="chimera-test-")
+    # not under a 0700 directory: libvirt-qemu has to read the images
+    base = os.environ.get("CHIMERA_TEST_DIR", "/home/alucard/VMs/chimera-test")
+    os.makedirs(base, mode=0o755, exist_ok=True)
+    args.workdir = tempfile.mkdtemp(prefix="chimera-test-", dir=base)
+    os.chmod(args.workdir, 0o755)
     print(f"workspace: {args.workdir}")
+
     payload = build_payload(args.answers, args.workdir)
     xml = write_xml(args, args.workdir, payload)
     run(LV + ["destroy", args.name], check=False)
     run(LV + ["undefine", args.name, "--nvram"], check=False)
     run(LV + ["define", xml])
     run(LV + ["start", args.name])
-    time.sleep(15)
-    con = Console(args.name, os.path.join(args.workdir, "phase1.log"))
-    rc = 1
-    try:
-        rc = install(con, args, os.path.join(args.workdir, "phase1.log"))
-        if rc == 0 and args.phase2:
-            rc = phase2(con, args)
-    finally:
-        try:
-            con.close()
-        except Exception:
-            pass
+    time.sleep(8)
+
+    rc = phase1(args, vnc_port(args.name, args.vnc_port))
+    if rc == 0 and args.phase2 and not args.check_only:
+        rc = phase2(args)
     print(f"logs in {args.workdir}")
     if not args.keep:
         run(LV + ["destroy", args.name], check=False)

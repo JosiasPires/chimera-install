@@ -858,3 +858,48 @@ aquele answer file (`local-test/answers-2f.txt`) tem `MOJITO=no` e `WAWA=no`, e
 o download do wallpaper em `upload.wikimedia.org` falhou. O `start-bswc.sh` só
 chama o `wawa` quando o arquivo existe (`[ -f ... ] &&`), então o fundo fica
 preto mesmo. O instalador agora tenta uma segunda origem para o wallpaper.
+
+
+---
+
+## Apêndice: o que foi implementado em 01/12/2026 (segunda rodada)
+
+Pedido: "faça tudo isso exceto freeway". O que entrou no script, por item:
+
+| Item | Estado |
+| --- | --- |
+| `LEAN=yes` (RAM) | áudio sob demanda (`~/bin/audio`), sem syslog-ng/chrony, sem gvfs, devmon mascarado |
+| `SEAT=none` (5.4) | elogind/polkitd/dbus-daemon/dinit-dbus/turnstiled mascarados (antes só eram "não habilitados" e subiam como dependência) |
+| `LIGHT=yes` (5.5) | apk cache, `modules/*/apk-dist`, python3 sem UKI, man, locales (poupa pt_BR/en/C), noto quando há SpaceMono |
+| screenlock | build do swaylock 1.7.3 com `--layer-shell` + `/etc/pam.d/swaylock` + `super+l` |
+| cports (5.8) | copia `cports/` para `/usr/local/src/chimera-cports` e escreve `/usr/local/bin/cports-build` (cbuild recusa rodar como root) |
+| zram (5.6) | `/etc/dinit-zram.d/zram0.conf` + `/etc/sysctl.d/60-zram.conf` (swappiness 100) |
+| opções 5.7 | `SSHD`, `NM_WIFI` (backend do NetworkManager), `EDITOR` |
+| robustez | senha via `-stdin` (não aparece em `ps`), `apk-dist` restaurado em qualquer saída, `/run` como tmpfs própria (não rbind do live), `guard_previous_run`, `-c` valida tamanho do disco e existência do pacote |
+| CI/harness | `tools/check.sh` (`sh -n`, `mksh -n`, shellcheck, guardas contra `sed -i` GNU e senha em argv), `tools/qemu-test.py`, `Makefile` com `smoke`/`e2e`/`e2e-sb` |
+
+O `neumenu`/`chum`/`swiv`/`hst` já existiam como opção desde antes; o que faltava
+era o resto da lista.
+
+### Sobre a memória (medido, não estimado)
+
+Sistema instalado, bswc no ar, nada aberto:
+
+```
+MemTotal 5919 MB   MemAvailable 5487 MB
+AnonPages 32 MB    Slab 63 MB (48 MB irrecuperável)   Cached 157 MB
+VmallocUsed 32 MB  módulos 16 MB em 128 módulos carregados
+RSS: bswc 17,1 MB · wireplumber 22,8 · syslog-ng 11,1 · polkitd 9,5 · pipewire 8,9
+     gvfsd 7,5 · pipewire-pulse 7,4 · gvfsd-fuse 7,2 · chronyd 7,0 · udevd 5,2
+```
+
+Parar áudio + gvfs + syslog-ng + chrony baixou `MemAvailable` de 5487 para 5500
+MB: **13 MB**, não os ~70 MB que a soma de RSS sugere — RSS conta cada página
+compartilhada uma vez por processo, e a métrica honesta é PSS (23 MB para os
+processos do usuário).
+
+Conclusão: o usuário não é o gargalo. O que pesa é kernel (slab, vmalloc,
+módulos). O `linux-tiny` do chimera-suckless ataca exatamente isso: 1115
+`CONFIG_*=y`, zero módulos, sem áudio/debug embutido — e o "~110 MB idle" deles
+é medido **no tty**, sem compositor; com o desktop o número deles fica perto do
+nosso.
