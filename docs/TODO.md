@@ -264,14 +264,14 @@ aconteceu com o `chpasswd`); sem verificação de que o boot funciona.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | sim | booster | uki | — | standard | não | ✔ testado |
 | 2 | sim | booster | systemd-boot | sim | standard | não | ✔ testado |
-| 3 | sim | booster | uki | sim | standard | não | ✗ |
+| 3 | sim | booster | uki | sim | standard | não | ✔ testado (efistub + resgate) |
 | 4 | sim | booster | grub | sim | standard | não | ✗ |
 | 5 | não | booster | systemd-boot | sim | standard | não | ✗ |
 | 6 | sim | initramfs-tools | systemd-boot | — | standard | não | ✗ |
 | 7 | sim | booster | uki | — | minimal | não | ✗ |
-| 8 | sim | booster | uki | — | standard | **sim** | ✗ (P0) |
+| 8 | sim | booster | uki | — | standard | **sim** | ✔ testado (prebuilt) |
 | 9 | não | booster | efistub | — | minimal | sim | ✗ (5.1) |
-| 10 | sim | booster | uki | — | standard | sim | ✗ (Secure Boot real) |
+| 10 | sim | booster | uki | — | standard | sim | parcial: desktop ok, Secure Boot real ✗ |
 
 ---
 
