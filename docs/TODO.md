@@ -584,3 +584,45 @@ foram para o Secure Boot. Achado de leitura: o script da fase 2 não chama
 `sbctl`, então `TWO_PHASE=yes` + `SECUREBOOT=yes` deixaria a fase 1 com uma UKI
 não assinada, que o firmware recusaria assim que as chaves estivessem inscritas.
 Isso precisa ser resolvido antes de oferecer as duas opções juntas.
+
+### Secure Boot: segunda tentativa (com OVMF secboot) — travou no splash
+
+Receita do que foi feito, para não repetir o caminho errado:
+
+1. O XML original tinha `<feature enabled='no' name='secure-boot'/>` e o loader
+   fixo em `OVMF_CODE.4m.fd` (não-secboot). Por isso `sbctl status` respondia
+   `system is not booted with UEFI` — a mensagem é enganosa: quer dizer que o
+   boot não é *Secure Boot capable*.
+2. Usar `<os firmware='efi'>` com as features em `yes` **não basta**: o libvirt
+   reescreve as features para `no` e continua escolhendo `OVMF_CODE.4m.fd`.
+3. O que funciona no XML é declarar o loader explicitamente:
+
+```xml
+<os>
+  <type arch='x86_64' machine='q35'>hvm</type>
+  <loader readonly='yes' type='pflash' format='raw' secure='yes'>/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd</loader>
+  <nvram template='/usr/share/edk2/x64/OVMF_VARS.4m.fd' templateFormat='raw' format='raw'>/var/lib/libvirt/qemu/nvram/chimera-sb_VARS.fd</nvram>
+</os>
+<features><smm state='on'/><acpi/><apic/></features>
+```
+
+`virsh dumpxml` confirma o loader secboot. Mas nessa configuração a VM **para
+no splash do TianoCore**: CPU de ~14 s e parada, sem boot manager, sem mensagem,
+sem IP. Secboot + SMM não chega a procurar dispositivo de boot neste QEMU.
+
+### Como depurar firmware em VM sem GUI
+
+Duas ferramentas que resolveram o "não vejo nada":
+
+* `virsh screenshot` **não funciona com `egl-headless`** (`no surface`). Trocar
+  para `<graphics type='vnc'/>` + `<model type='vga'/>` dá superfície e permite
+  ver o firmware — foi assim que o splash apareceu;
+* `virt-fw-vars -p -i <nvram>` (pacote `virt-firmware`, instalado via `uv`)
+  imprime o conteúdo do VARS: entradas de boot, `BootOrder`, PK/KEK/db e
+  `ConOut`. Mostrou `ConOut = GOP` (só gráfico) e nenhuma chave inscrita, ou
+  seja, Setup Mode como esperado — o problema é o firmware não avançar, não as
+  chaves.
+
+A VM foi devolvida à configuração que funciona (OVMF sem secboot, egl-headless).
+O caminho do instalador (`sbctl` detecta Setup Mode, cria chaves, faz enroll e
+assina as UKIs) segue **não exercitado**.
