@@ -518,3 +518,20 @@ nenhum dos dois salva `.ppm` em vez de um `.png` falso.
   comando. Colocar em `modes:`/`modi:` do `config.rasi` faz o rofi abortar com
   "Mode emoji is not found". Por isso o `super+a` passa
   `-modi "emoji:<home>/.local/bin/rofi-emoji"` e o config fica sem o modo.
+
+### Bar (dez/2026): layout do waybar do dotfiles
+
+`extras/mojito/bar.sh` passou a imitar o `config.jsonc` do dotfiles:
+
+| waybar | bar.sh |
+| --- | --- |
+| `modules-left: clock` (`{:%H:%M, %d/%m/%Y}`) | mesma formatação à esquerda |
+| `modules-center: river/tags` com foco destacado | 1..N do `bswcctl get_workspace` (responde `ok 1 5`), ativa com bloco `3C3836` + `D8A657` |
+| `modules-right: network, temperature, battery` | mesmo, lidos de `/sys` |
+| `height 30`, `margin 4`, borda inferior 3px `color8` | `-g Wx30+4+4`, `-u 3 -U 3C3836` |
+| fonte SpaceMono Nerd Font 13 | idem |
+
+**Limitação encontrada:** mojito desenha com **uma única fonte, sem fallback**.
+As runas ᚠ ᚢ ᚦ do dotfiles saem em branco (o `Noto Sans Runic` está instalado,
+mas só valeria com fallback do Pango, que é o que o waybar usa e o mojito não).
+Por isso o padrão são números; `MOJITO_TAGS='ᚠ ᚢ ᚦ ᚨ ᚱ'` permite tentar as runas.
