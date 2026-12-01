@@ -2013,12 +2013,10 @@ install_wayland_stack() {
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
     mkdir -p "$TARGET/etc/apk/keys" "$TARGET/etc/apk/repositories.d"
-    if have curl; then
-        curl -fsSL --max-time 60 -o "$TARGET/etc/apk/keys/ci.rsa.pub" "$PREBUILT_KEY" ||
-            die "could not fetch the package signing key from $PREBUILT_KEY"
-    else
-        die "curl is needed to fetch the prebuilt repository key"
-    fi
+    # the *live* environment has no curl (it ships fetch); the target does, so
+    # download from inside the chroot
+    tchroot "curl -fsSL --max-time 60 -o /etc/apk/keys/ci.rsa.pub '$PREBUILT_KEY'" ||
+        die "could not fetch the package signing key from $PREBUILT_KEY"
     printf '%s\n' "$PREBUILT_REPO" >"$TARGET/etc/apk/repositories.d/10-prebuilt.list"
     chmod 644 "$TARGET/etc/apk/keys/ci.rsa.pub" "$TARGET/etc/apk/repositories.d/10-prebuilt.list"
     tchroot "apk update" || warn "apk update reported problems"
