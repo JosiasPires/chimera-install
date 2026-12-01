@@ -2025,6 +2025,7 @@ install_wayland_stack_prebuilt() {
     # tchroot logs its output instead of returning it, so fetch the listing with
     # the live environment's fetch (the ISO has fetch, not curl)
     _idx=""
+    mkdir -p "$TARGET/tmp"
     if have fetch; then
         fetch -q -o "$TARGET/tmp/prebuilt.json" "$_api" 2>/dev/null || true
         [ -f "$TARGET/tmp/prebuilt.json" ] && _idx=$(cat "$TARGET/tmp/prebuilt.json")
