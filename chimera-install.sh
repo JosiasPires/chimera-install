@@ -1757,8 +1757,7 @@ install_wayland_stack() {
     tchroot "cd $_src/bswc && bmake CC=clang PKGS_X11=" || die "bswc build failed"
     tchroot "cd $_src/bswc && install -Dm755 bswc /usr/bin/bswc && install -Dm755 bswcctl /usr/bin/bswcctl" ||
         die "could not install bswc"
-    tchroot "mkdir -p /etc/bswc && install -Dm644 $_src/bswc/src/bswc.conf.example /etc/bswc/bswc.conf" ||
-        warn "could not install the bswc example config"
+    # the config itself is written to ~/.config by finish_wayland_stack
 
     finish_wayland_stack
 }
@@ -1798,47 +1797,77 @@ install_wallpaper() {
 }
 
 finish_wayland_stack() {
-    tchroot "mkdir -p /etc/bswc"
-    if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
-        cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET/etc/bswc/bswc.conf"
-        # bswc refuses to start without a config file ("failed to load bswc
-        # config file"), and the example shipped upstream cannot be used as is:
-        # the parser rejects inline comments ("invalid value for '5 # max of 10'")
-        if [ -f "$TARGET/etc/bswc/bswc.conf" ]; then
-            sed_inplace "$TARGET/etc/bswc/bswc.conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
-            sed_inplace "$TARGET/etc/bswc/bswc.conf" 's/^\(terminal.*=\).*/\1 foot/' 2>/dev/null || true
-        fi
-        info "installed /etc/bswc/bswc.conf"
-    fi
-
+    # The config goes to the user's ~/.config: bswc looks in
+    #   $XDG_CONFIG_HOME/bswc/bswc.conf, then ~/.config/bswc/bswc.conf,
+    #   then /etc/bswc/bswc.conf
+    # first match wins and there is no merge, so the per-user file is the right
+    # default: editable without root, and it shadows anything system-wide.
+    _home=""
     if [ -n "$USER_NAME" ]; then
         _home=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
-        _home=${_home:-/home/$USER_NAME}
-        mkdir -p "$TARGET$_home"
-        cat >"$TARGET$_home/start-bswc.sh" <<'EOS'
+    fi
+    [ -n "$_home" ] || _home=/root
+    _user=${USER_NAME:-root}
+
+    _conf="$_home/.config/bswc/bswc.conf"
+    if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
+        mkdir -p "$TARGET$(dirname "$_conf")"
+        cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET$_conf"
+        # bswc refuses to start without a config file, and the example shipped
+        # upstream does not parse: the parser rejects inline comments
+        # ("invalid value for '5 # max of 10' for 'workspaces'")
+        sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
+        # footclient needs a running `foot --server`; plain foot does not
+        sed_inplace "$TARGET$_conf" -e 's/spawn footclient/spawn foot/'
+        # neumenu is not part of this install, keep the binding but inert
+        sed_inplace "$TARGET$_conf" \
+            -e 's|^\(bind key p .*\)$|# \1   # needs neumenu|' 2>/dev/null || true
+        chmod 644 "$TARGET$_conf"
+        info "bswc config: $_conf (user $_user)"
+    else
+        warn "src/bswc.conf.example not found, bswc will not start without a config"
+    fi
+
+    mkdir -p "$TARGET$_home"
+    cat >"$TARGET$_home/start-bswc.sh" <<'EOS'
 #!/bin/sh
-# Start bswc on the current tty. swc opens the DRM device directly, so the
-# user needs access to /dev/dri and /dev/input (video, render, input groups).
-export XDG_RUNTIME_DIR=/run/user/$(id -u)
-mkdir -p "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
+# Start bswc on the current tty.
+#
+# swc talks to swc-launch (setuid root), which opens the DRM device and the
+# input devices and does the VT switching, so the user does not need the
+# video/render/input groups.
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+[ -d "$XDG_RUNTIME_DIR" ] || {
+    # only elogind creates /run/user/<uid>; without it, fall back to a private
+    # directory (swc-launch would do this itself, but then the socket path is
+    # unpredictable for the clients started below)
+    XDG_RUNTIME_DIR=/tmp/xdg-$(id -u)
+    export XDG_RUNTIME_DIR
+    mkdir -p "$XDG_RUNTIME_DIR"
+    chmod 700 "$XDG_RUNTIME_DIR"
+}
 export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
-# wallpaper first (it needs a running compositor, so it is started after)
-(
-    sleep 1
-    [ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
-        wbg /usr/share/backgrounds/bacher-erloest.jpg
-) &
-# bswc has to go through the setuid swc-launch wrapper: it owns the DRM
-# master and the VT, and the compositor connects to it over a socket
-exec swc-launch bswc 2>&1 | logger -t bswc
+
+swc-launch bswc 2>&1 | logger -t bswc &
+
+# wait for the compositor socket instead of guessing with sleep
+_i=0
+while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
+    sleep 0.1
+    _i=$((_i + 1))
+done
+
+[ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
+    wbg /usr/share/backgrounds/bacher-erloest.jpg &
+
+wait
 EOS
-        chmod 755 "$TARGET$_home/start-bswc.sh"
-        tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
-        info "launcher written to $_home/start-bswc.sh"
-    fi
+    chmod 755 "$TARGET$_home/start-bswc.sh"
+    tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
+    info "launcher written to $_home/start-bswc.sh"
     info "wayland stack ready"
 }
 

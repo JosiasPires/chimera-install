@@ -461,8 +461,13 @@ Dependencies installed for the build: `wayland wayland-protocols libinput
 libxkbcommon pixman libdrm udev-libs mesa mesa-dri mesa-libgallium fontconfig
 freetype fonts-dejavu llvm-clang binutils bmake meson samurai pkgconf git`.
 
-Afterwards the installer writes `/etc/bswc/bswc.conf` (from the example, with
-the terminal forced to `foot`) and `~/start-bswc.sh`:
+Afterwards the installer writes `~/.config/bswc/bswc.conf` (from the example,
+with the inline comments stripped: the bswc parser rejects them) and an
+executable `~/start-bswc.sh`. bswc searches `$XDG_CONFIG_HOME`, then
+`~/.config`, then `/etc`, and **uses the first file it finds** — there is no
+merge, so the whole config has to live in one file. The per-user file is the
+default because it is editable without root; the root account gets its own copy
+under `/root/.config/bswc/`.
 
 ```sh
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
