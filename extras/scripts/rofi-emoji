@@ -1,0 +1,12 @@
+#!/bin/sh
+# rofi script mode: no argument lists the emoji, an argument is the choice.
+# The emoji goes to the clipboard with wl-copy (it keeps running to serve it).
+set -u
+LIST="${XDG_DATA_HOME:-$HOME/.local/share}/rofi-emoji/list.txt"
+if [ $# -eq 0 ]; then
+    cat "$LIST"
+    exit 0
+fi
+_emoji=$(printf '%s\n' "$1" | awk '{print $1}')
+[ -n "$_emoji" ] || exit 0
+printf '%s' "$_emoji" | wl-copy

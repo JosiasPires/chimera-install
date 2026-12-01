@@ -91,7 +91,8 @@ SWIV="no"                 # image viewer (git)
 NEUMENU="no"              # launcher (git)
 HST="no"                  # terminal (git)
 WAWA="no"                 # wallpaper setter (git)
-SPACEMONO="no"            # SpaceMono Nerd Font
+SPACEMONO="no"            # SpaceMono Nerd Font (release asset, not packaged)
+ROFI_EMOJI="no"           # rofi emoji picker (rofi script mode + wl-copy)
 PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
@@ -298,7 +299,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON)
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -603,7 +604,8 @@ wizard() {
         yesno "neumenu (launcher)?" "$NEUMENU" && NEUMENU=yes || NEUMENU=no
         yesno "hst (terminal, as an alternative to foot)?" "$HST" && HST=yes || HST=no
         yesno "wawa (wallpaper: fill/fit/spread/stretch/tile)?" "$WAWA" && WAWA=yes || WAWA=no
-        yesno "SpaceMono Nerd Font?" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
+        yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
+        [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
         yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
@@ -2461,7 +2463,12 @@ install_extras() {
     # --- packaged ---
     if [ "$ROFI" = yes ]; then
         msg "rofi"
-        tchroot "apk add rofi" || warn "could not install rofi"
+        _rofi_pk="rofi"
+        if [ "$ROFI_EMOJI" = yes ]; then
+            # wl-copy puts the emoji in the clipboard; noto-emoji draws the glyphs
+            _rofi_pk="rofi wl-clipboard unzip fonts-noto-emoji-ttf"
+        fi
+        tchroot "apk add $_rofi_pk" || warn "could not install rofi"
         mkdir -p "$TARGET$_h/.config/rofi/images"
         # The look comes from the dotfiles: config.rasi (modes + keys) ends with
         # `@theme "theme"`, theme.rasi is the adi1090x layout, colors.rasi holds
@@ -2860,6 +2867,198 @@ RASICOL
             warn "rofi photo not downloaded, the entry bar will be plain"
         fi
 
+        if [ "$ROFI_EMOJI" = yes ]; then
+            # rofi has no built-in emoji mode (Chimera does not package
+            # rofi-emoji): script mode + wl-copy is the whole feature, ~150 lines
+            mkdir -p "$TARGET$_h/.local/bin" "$TARGET$_h/.local/share/rofi-emoji"
+            cat >"$TARGET$_h/.local/share/rofi-emoji/list.txt" <<'EMOJILIST'
+😀 grinning face
+😂 face with tears of joy
+🙂 slight smile
+😄 smiling face
+😊 smiling face with smiling eyes
+🤔 thinking face
+🙃 upside-down face
+😎 smiling face with sunglasses
+🥺 pleading face
+😢 crying face
+😭 loudly crying face
+😡 pouting face
+😤 face with steam from nose
+🤬 face with symbols on mouth
+😴 sleeping face
+🥱 yawn face
+😵 dizzy face
+🫠 melting face
+🥰 smiling face with hearts
+😘 face blowing a kiss
+👍 thumbs up
+👎 thumbs down
+👏 clapping hands
+🙌 raising hands
+🤝 handshake
+𝱏 folded hands
+💪 flexed biceps
+👀 eyes
+👀 looking
+🧠 brain
+💡 light bulb
+🔥 fire
+💥 collision
+🎉 party popper
+🏆 trophy
+🚀 rocket
+🛰 satellite
+💻 laptop
+🖥 desktop computer
+💾 floppy disk
+📁 folder
+📄 page facing up
+📝 memo
+🔑 key
+🔒 lock
+🔓 open lock
+🔧 wrench
+🔨 hammer
+🛠 hammer and wrench
+🐍 snake
+🐛 bug
+🐞 lady beetle
+🦀 crab
+🐙 octopus
+🐬 dolphin
+🦅 eagle
+🦅 bird
+🐱 cat face
+🐶 dog face
+🦁 lion
+🐮 cow face
+🐷 pig face
+🐔 chicken
+🐧 penguin
+🐦 parrot
+🪶 feather
+🌵 cactus
+🌳 deciduous tree
+🌲 evergreen tree
+🌿 herb
+🍀 four leaf clover
+🍄 mushroom
+🍇 grapes
+🍉 watermelon
+🍋 lemon
+🍎 red apple
+🍌 banana
+🍒 cherries
+🍓 strawberry
+🥕 carrot
+🌽 ear of corn
+🍞 bread
+🍕 pizza
+🍔 hamburger
+🍜 steaming bowl
+🍣 sushi
+🍩 doughnut
+🍪 cookie
+🍰 shortcake
+🍺 beer mug
+🍵 teacup without handle
+🥤 cup with straw
+☕ hot beverage
+🧊 ice
+🌙 crescent moon
+🌞 sun with face
+🌈 rainbow
+⛅ sun behind cloud
+🌧 cloud with rain
+⛈ thunder cloud and rain
+❄ snowflake
+💧 droplet
+🌊 water wave
+🌋 volcano
+🗻 mount fuji
+🏔 snow-capped mountain
+🏖 beach with umbrella
+🏝 desert island
+🗺 world map
+🏠 house
+🏢 office building
+🗼 tokyo tower
+🌉 bridge at night
+🚂 locomotive
+🚆 train
+🚌 bus
+🚗 automobile
+🚕 taxi
+🚚 delivery truck
+🚲 bicycle
+🛵 motor scooter
+✈ airplane
+🚀 rocket launch
+🚢 ship
+⚓ anchor
+🎯 direct hit
+🎮 video game
+🎵 musical note
+🎸 guitar
+🎹 musical keyboard
+🎧 headphone
+🎬 clapper board
+📷 camera
+📸 camera with flash
+🔋 battery
+🔌 electric plug
+💣 bomb
+🛡 shield
+⚔ crossed swords
+🔬 microscope
+🔭 telescope
+🧪 test tube
+🧬 dna
+📐 triangular ruler
+📐 ruler
+🧮 abacus
+📊 bar chart
+📈 chart increasing
+📉 chart decreasing
+🗓 spiral calendar
+⏰ alarm clock
+⏳ hourglass
+💤 zzz
+✨ sparkles
+🌟 glowing star
+⭐ star
+💫 dizzy symbol
+🏁 chequered flag
+🚩 triangular flag
+🏳 white flag
+EMOJILIST
+            cat >"$TARGET$_h/.local/bin/rofi-emoji" <<'EMOJISCRIPT'
+#!/bin/sh
+# rofi script mode: no argument lists the emoji, an argument is the choice.
+# The emoji goes to the clipboard with wl-copy (it keeps running to serve it).
+set -u
+LIST="${XDG_DATA_HOME:-$HOME/.local/share}/rofi-emoji/list.txt"
+if [ $# -eq 0 ]; then
+    cat "$LIST"
+    exit 0
+fi
+_emoji=$(printf '%s\n' "$1" | awk '{print $1}')
+[ -n "$_emoji" ] || exit 0
+printf '%s' "$_emoji" | wl-copy
+EMOJISCRIPT
+            chmod 755 "$TARGET$_h/.local/bin/rofi-emoji"
+            # put the mode back: it was stripped because rofi refuses to start
+            # when a configured mode is missing
+            # BSD sed: no \s, and the lines carry a trailing comment
+            sed_inplace "$TARGET$_h/.config/rofi/config.rasi" \
+                -e 's/^[[:space:]]*modes: *"window,drun,run,ssh";.*$/    modes: "window,drun,run,ssh,emoji";/'
+            sed_inplace "$TARGET$_h/.config/rofi/theme.rasi" \
+                -e 's/^[[:space:]]*modi: *"drun,run,filebrowser,window";.*$/    modi:                       "drun,run,filebrowser,window,emoji";/'
+            tchroot "chown -R $USER_NAME: '$TARGET$_h/.local/share/rofi-emoji' '$TARGET$_h/.local/bin/rofi-emoji'" || true
+            info "rofi emoji mode: super+a opens rofi, the emoji tab copies to the clipboard"
+        fi
+
     fi
 
     if [ "$DUNST" = yes ]; then
@@ -2947,19 +3146,24 @@ DUNST
 
     if [ "$SPACEMONO" = yes ]; then
         msg "SpaceMono Nerd Font"
-        # shipped as a release asset, not packaged; no checksum available
-        _zd="$TARGET$_h/.local/share/fonts"
-        mkdir -p "$_zd"
-        if have curl && curl -fsSL --max-time 60 -o "$TARGET/var/tmp/sm.zip" \
-            "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/SpaceMono.zip"; then
-            if have unzip; then
-                unzip -o -q "$TARGET/var/tmp/sm.zip" -d "$_zd" 2>/dev/null ||
-                    tchroot "unzip -o -q /var/tmp/sm.zip -d $_h/.local/share/fonts"
-                rm -f "$TARGET/var/tmp/sm.zip"
-                tchroot "fc-cache -f >/dev/null 2>&1" || true
-            else
-                warn "unzip not available: install unzip and extract /var/tmp/sm.zip manually"
-            fi
+        # release asset from nerd-fonts (not packaged in Chimera), pinned to a
+        # version so the install is reproducible. Only the four plain faces are
+        # extracted: the -Mono and -Propo variants would triple the size.
+        _zp="$TARGET/var/tmp/spacemono.zip"
+        _ok=no
+        if have fetch; then
+            fetch -q -o "$_zp" "$SPACEMONO_URL" && _ok=yes
+        fi
+        if [ "$_ok" = no ]; then
+            tchroot "curl -fsSL --max-time 180 -o /var/tmp/spacemono.zip '$SPACEMONO_URL'" && _ok=yes
+        fi
+        if [ "$_ok" = yes ] && [ -s "$_zp" ]; then
+            tchroot "apk add unzip" >/dev/null 2>&1 || true
+            tchroot "mkdir -p /usr/share/fonts/SpaceMonoNerd && unzip -o -j /var/tmp/spacemono.zip 'SpaceMonoNerdFont-*.ttf' -d /usr/share/fonts/SpaceMonoNerd" ||
+                warn "could not extract the SpaceMono archive"
+            tchroot "fc-cache -f >/dev/null 2>&1" || true
+            rm -f "$_zp"
+            info "font: /usr/share/fonts/SpaceMonoNerd (SpaceMono Nerd Font)"
         else
             warn "could not download SpaceMono Nerd Font"
         fi
