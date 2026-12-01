@@ -92,6 +92,9 @@ NEUMENU="no"              # launcher (git)
 HST="no"                  # terminal (git)
 WAWA="no"                 # wallpaper setter (git)
 SPACEMONO="no"            # SpaceMono Nerd Font
+PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
+WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
+KMSCON="no"               # kmscon: userspace console on a spare VT
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
 
 # runtime facts filled in by preflight
@@ -291,7 +294,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
-            SPACEMONO|EXTRAS_URL)
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -596,6 +599,9 @@ wizard() {
         yesno "hst (terminal, as an alternative to foot)?" "$HST" && HST=yes || HST=no
         yesno "wawa (wallpaper: fill/fit/spread/stretch/tile)?" "$WAWA" && WAWA=yes || WAWA=no
         yesno "SpaceMono Nerd Font?" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
+        yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
+        yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
+        yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
     fi
 }
 
@@ -948,6 +954,9 @@ package_list() {
     _pkgs="$_pkgs bash opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
     [ "$STARSHIP" = yes ] && _pkgs="$_pkgs starship"
     [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar gvfs"
+    [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
+    [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
+    [ "$KMSCON" = yes ] && _pkgs="$_pkgs kmscon"
     # wallust is not packaged: it is a Rust program built from source.
     # Chimera splits rust and cargo into two packages -- installing only `rust`
     # leaves you without the cargo binary ("cargo: not found")
@@ -2223,6 +2232,26 @@ T
 
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
 # shell starts the compositor
+# kmscon is a userspace console: it takes DRM master on its VT, so it must not
+# share the VT with the compositor. It lives on tty2; tty1 stays with bswc.
+install_kmscon() {
+    [ "$KMSCON" = yes ] || return 0
+    msg "Configuring kmscon on tty2"
+    tchroot "apk add kmscon" || { warn "could not install kmscon"; return 0; }
+    mkdir -p "$TARGET/etc/dinit.d"
+    cat >"$TARGET/etc/dinit.d/kmscon" <<EOF
+# written by chimera-install
+# Userspace console on tty2. Do not point this at tty1: swc-launch takes DRM
+# master there for bswc, and two KMS clients on one VT fight each other.
+type = process
+command = /usr/bin/kmscon --vt tty2 --seats seat0 --login
+depends-on = login.target
+restart = false
+EOF
+    enable_service kmscon
+    info "kmscon on tty2 (switch with Ctrl+Alt+F2)"
+}
+
 setup_autologin() {
     [ "$AUTOLOGIN" = yes ] && [ -n "$USER_NAME" ] || return 0
     msg "Configuring autologin on tty1"
@@ -2749,6 +2778,7 @@ main() {
     install_shell_extras
     install_wallust
     setup_autologin
+    install_kmscon
     install_wallpaper
     install_fastfetch
     install_extras
