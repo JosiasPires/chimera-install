@@ -1039,7 +1039,7 @@ package_list() {
         _pkgs="$_pkgs wpa_supplicant"
     fi
     # physlock is built from source (not packaged): a C program that needs PAM
-    [ "$SCREENLOCK" = yes ] && _pkgs="$_pkgs clang git pam-devel"
+    [ "$SCREENLOCK" = yes ] && _pkgs="$_pkgs clang git bmake pam-devel"
 
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
     [ "$ZRAM" = yes ] && _pkgs="$_pkgs util-linux-zramctl"
@@ -3767,8 +3767,11 @@ install_screenlock() {
     _src=/usr/local/src/physlock
     tchroot "rm -rf $_src && mkdir -p /usr/local/src && git clone --depth 1 https://github.com/muennich/physlock $_src" ||
         { warn "could not clone physlock"; return 0; }
-    tchroot "cd $_src && make CC=clang && make install PREFIX=/usr/local" ||
-        { warn "physlock build failed (needs pam-devel and clang)"; return 0; }
+    # physlock ships a plain Makefile; Chimera's make is bmake, with GNU make
+    # available only if installed, so try both
+    tchroot "cd $_src && (bmake CC=clang && bmake install PREFIX=/usr/local ||
+             make CC=clang && make install PREFIX=/usr/local)" ||
+        { warn "physlock build failed (needs bmake/make, clang and pam-devel)"; return 0; }
     tchroot "chmod u+s /usr/local/bin/physlock" || warn "could not set the setuid bit on physlock"
     mkdir -p "$TARGET/etc/pam.d"
     cat >"$TARGET/etc/pam.d/physlock" <<'PAM'
