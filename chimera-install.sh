@@ -2317,19 +2317,56 @@ install_extras() {
         msg "rofi"
         tchroot "apk add rofi" || warn "could not install rofi"
         mkdir -p "$TARGET$_h/.config/rofi"
-        for _f in config.rasi theme.rasi colors.rasi; do
-            _u="$EXTRAS_URL/rofi/$_f"
-            have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/.config/rofi/$_f" "$_u" 2>/dev/null ||
-                warn "could not fetch $_f (rofi keeps its default look)"
-        done
+        # embedded: a network fetch here used to fail silently and leave rofi
+        # without any config
+        cat >"$TARGET$_h/.config/rofi/config.rasi" <<'RASI'
+@import "colors.rasi"
+configuration {
+    font: "SpaceMono Nerd Font 12";
+    show-icons: false;
+    drun-display-format: "{name}";
+}
+* { background-color: transparent; text-color: @foreground; }
+window { width: 30%; padding: 8px; border: 2px; border-color: @accent;
+         border-radius: 6px; background-color: @background; location: center; }
+listview { lines: 8; columns: 1; spacing: 2px; scrollbar: false; }
+element { padding: 6px; border-radius: 4px; }
+element selected { background-color: @accent; text-color: @background; }
+inputbar { padding: 6px; }
+RASI
+        # placeholder colours so rofi works before wallust ever runs
+        if [ ! -f "$TARGET$_h/.config/rofi/colors.rasi" ]; then
+            cat >"$TARGET$_h/.config/rofi/colors.rasi" <<'RASI'
+* { background: #242424; foreground: #D4BE98; accent: #7DAEA3; }
+RASI
+        fi
     fi
 
     if [ "$DUNST" = yes ]; then
         msg "dunst"
         tchroot "apk add dunst" || warn "could not install dunst"
         mkdir -p "$TARGET$_h/.config/dunst"
-        have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/.config/dunst/dunstrc" "$EXTRAS_URL/dunst/dunstrc" 2>/dev/null ||
-            warn "could not fetch dunstrc"
+        cat >"$TARGET$_h/.config/dunst/dunstrc" <<'DUNST'
+[global]
+    font = SpaceMono Nerd Font 10
+    frame_width = 1
+    frame_color = "#7DAEA3"
+    corner_radius = 5
+    offset = 15x25
+    gap_size = 5
+    width = 320
+    origin = top-right
+    background = "#242424ee"
+    foreground = "#D4BE98"
+    format = "<b>%a</b>\n%s"
+
+[urgency_normal]
+    frame_color = "#89B482"
+
+[urgency_critical]
+    frame_color = "#EA6962"
+    timeout = 0
+DUNST
     fi
 
     # --- built from git ---
@@ -2411,9 +2448,18 @@ install_extras() {
     # screenshot scripts (swcsnap ships with neuswc, chum is only needed for
     # the area selection)
     mkdir -p "$TARGET$_h/bin"
-    have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/bin/fullscreenshot.sh" \
-        "$EXTRAS_URL/scripts/fullscreenshot.sh" 2>/dev/null &&
-        chmod 755 "$TARGET$_h/bin/fullscreenshot.sh"
+    cat >"$TARGET$_h/bin/fullscreenshot.sh" <<'SH'
+#!/bin/sh
+set -u
+OUT=${1:-"$HOME/Pictures/screenshots/$(date +%Y-%m-%dT%H-%M-%S).png"}
+TMP="${TMPDIR:-/tmp}/swcsnap-$$.ppm"
+mkdir -p "$(dirname "$OUT")"
+command -v swcsnap >/dev/null 2>&1 || { echo "swcsnap missing" >&2; exit 1; }
+swcsnap image "$TMP" || exit 1
+magick "$TMP" "$OUT" || cp "$TMP" "$OUT"
+rm -f "$TMP"
+SH
+    chmod 755 "$TARGET$_h/bin/fullscreenshot.sh"
     # power menu (rofi + loginctl, works with elogind under dinit)
     if [ "$ROFI" = yes ]; then
         mkdir -p "$TARGET$_h/.local/bin"
