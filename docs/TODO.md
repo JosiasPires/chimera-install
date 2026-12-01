@@ -547,3 +547,40 @@ Por isso o padrão são números; `MOJITO_TAGS='ᚠ ᚢ ᚦ ᚨ ᚱ'` permite te
 | **`/boot`** | montado com `umask=0077`: só root lê. `ls /boot` como usuário dá *Permission denied*, o que já me fez achar que faltavam arquivos. UKIs estão lá: `chimera.efi` 26 MB e `chimera-rescue.efi` 79 MB |
 
 `BROWSER=none|librewolf` virou opção do wizard (pacote + bind `super+f`).
+
+## Secure Boot: onde travou (dez/2026)
+
+A tentativa de validar Secure Boot de verdade encontrou o bloqueio **na VM, não
+no instalador**:
+
+1. `sbctl status` respondia `system is not booted with UEFI`, apesar de
+   `/sys/firmware/efi` existir e `efibootmgr` listar entradas.
+2. A causa está no XML do domínio:
+
+```xml
+<feature enabled='no' name='enrolled-keys'/>
+<feature enabled='no' name='secure-boot'/>
+```
+
+Ou seja: o firmware nunca foi configurado para Secure Boot. O `libvirt` só usa
+`OVMF_CODE.secboot.4m.fd` (que existe em `/usr/share/edk2/x64/`) quando essas
+features estão em `yes`.
+3. Com as duas em `yes` e o NVRAM apagado (modo Setup), o OVMF **para no boot
+   manager** em vez de cair no `\EFI\BOOT\BOOTX64.EFI`, e o menu não responde
+   pelo console serial nem por `virsh send-key`.
+
+Receita para o teste completo, na próxima:
+
+```sh
+# 1. features em yes no XML + OVMF secboot (libvirt faz sozinho)
+# 2. criar uma entrada de boot antes de reiniciar, ou bootar o ISO com GRUB no
+#    serial (console=ttyS0) para conseguir rodar o instalador
+# 3. instalar com SECUREBOOT=yes: o instalador já detecta Setup Mode,
+#    cria as chaves, faz enroll e assina as UKIs (código verificado, não rodado)
+```
+
+**Duas fases (`TWO_PHASE=yes`)** continua sem teste — os ciclos de VM deste lote
+foram para o Secure Boot. Achado de leitura: o script da fase 2 não chama
+`sbctl`, então `TWO_PHASE=yes` + `SECUREBOOT=yes` deixaria a fase 1 com uma UKI
+não assinada, que o firmware recusaria assim que as chaves estivessem inscritas.
+Isso precisa ser resolvido antes de oferecer as duas opções juntas.
