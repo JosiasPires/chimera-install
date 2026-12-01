@@ -101,6 +101,14 @@ BROWSER="none"            # none|librewolf (super+f)
 PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
+LEAN="no"                    # yes = RAM diet: no audio at boot, no syslog-ng/chrony
+SEAT="elogind"               # elogind|none (none = no elogind/polkit/turnstile/dbus)
+LIGHT="no"                   # yes = disk diet: drop apk cache, apk-dist, noto, locales, man
+SSHD="no"                    # yes = enable sshd
+NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
+EDITOR_BIN="nano"            # default editor (nano|vi|hx)
+SCREENLOCK="no"              # yes = build swaylock 1.7 (--layer-shell) + super+l
+CPORTS_TEMPLATES="no"        # yes = write cports templates + build script into the target
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
 # prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
 # the chimera-suckless overlay; override to use your own repository.
@@ -304,7 +312,8 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER)
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
+            LEAN|SEAT|LIGHT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -617,7 +626,28 @@ wizard() {
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
         yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
+        yesno "screenlock (super+l; builds swaylock 1.7 with --layer-shell)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
     fi
+
+    msg "Memory and disk profile"
+    menu "Seat" "How should the session get its seat?" "$SEAT" \
+        "elogind|elogind + polkit + turnstile (dbus, /run/user, ~16 MB RSS)" \
+        "none|no seat manager (swc-launch is setuid; saves ~16 MB)"
+    SEAT=$MENU_RESULT
+    yesno "lean RAM profile? (audio on demand, no syslog-ng/chrony, no gvfs)" "$LEAN" && LEAN=yes || LEAN=no
+    yesno "light disk profile? (drop apk cache, apk-dist, noto, locales, man)" "$LIGHT" && LIGHT=yes || LIGHT=no
+
+    msg "Services"
+    yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
+    if [ "$NETSTACK" = networkmanager ]; then
+        menu "NetworkManager wifi" "Which wifi backend for NetworkManager?" "$NM_WIFI" \
+            "iwd|iwd" \
+            "wpa_supplicant|wpa_supplicant"
+        NM_WIFI=$MENU_RESULT
+    fi
+    ask "Default editor" "$EDITOR_BIN"
+    EDITOR_BIN=$ASK_RESULT
+    yesno "write cports templates into the target?" "$CPORTS_TEMPLATES" && CPORTS_TEMPLATES=yes || CPORTS_TEMPLATES=no
 }
 
 summary() {
@@ -886,7 +916,13 @@ EOS
 }
 
 mount_pseudo() {
-    for d in dev proc sys run; do
+    # /run is a tmpfs here, not a rbind of the live /run: binding it copies
+    # /run/live into the installed system (the official chimera-chroot uses a
+    # private directory too). /dev, /proc and /sys are shared on purpose.
+    [ -d "$TARGET/run" ] || mkdir -p "$TARGET/run"
+    mountpoint -q "$TARGET/run" || mount -t tmpfs -o mode=755,size=16M tmpfs "$TARGET/run" ||
+        die "could not mount a tmpfs on $TARGET/run"
+    for d in dev proc sys; do
         [ -d "$TARGET/$d" ] || mkdir -p "$TARGET/$d"
         mountpoint -q "$TARGET/$d" && continue
         mount --rbind "/$d" "$TARGET/$d" || die "could not bind /$d"
@@ -919,7 +955,8 @@ set_password() {
     _pw=$2
     [ -n "$_pw" ] || return 0
     _salt=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
-    _hash=$(openssl passwd -6 -salt "$_salt" "$_pw" 2>>"$LOG")
+    # -stdin: a password in argv is visible in `ps` to every user on the box
+    _hash=$(printf '%s\n' "$_pw" | openssl passwd -6 -salt "$_salt" -stdin 2>>"$LOG")
     if [ -z "$_hash" ]; then
         warn "could not hash the password for $_u (openssl passwd failed)"
         return 1
@@ -972,7 +1009,10 @@ package_list() {
     # shell, admin tools, terminal
     _pkgs="$_pkgs bash opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
     [ "$STARSHIP" = yes ] && _pkgs="$_pkgs starship"
-    [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar gvfs"
+    [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar"
+    # gvfs pulls gvfsd + gvfsd-fuse (~15 MB RSS) and thunar only needs it for
+    # trash/mounts; the lean profile drops it
+    [ "$FILEMANAGER" = thunar ] && [ "$LEAN" = no ] && _pkgs="$_pkgs gvfs"
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
@@ -987,7 +1027,25 @@ package_list() {
     # wawa (wallpaper) is not in main: it comes from the prebuilt overlay or
     # from cports. wbg was dropped -- it needs wl_output.scale, which neuswc
     # does not send, and had to be patched to show anything.
-    _pkgs="$_pkgs syslog-ng chrony"
+    # syslog-ng is 11 MB RSS and chrony another 7: both are optional for a
+    # desktop that only needs its own logs, so the lean profile leaves them out
+    if [ "$LEAN" = no ]; then
+        _pkgs="$_pkgs syslog-ng chrony"
+    fi
+    [ "$SSHD" = yes ] && _pkgs="$_pkgs openssh"
+    case $EDITOR_BIN in
+        nano) : ;;
+        *) _pkgs="$_pkgs $EDITOR_BIN" ;;
+    esac
+    if [ "$NETSTACK" = networkmanager ] && [ "$NM_WIFI" = wpa_supplicant ]; then
+        _pkgs="$_pkgs wpa_supplicant"
+    fi
+    if [ "$SCREENLOCK" = yes ]; then
+        # swaylock 1.7 is built from source: 1.8+ requires ext-session-lock-v1,
+        # which neuswc does not implement, and the packaged version is 1.8
+        _pkgs="$_pkgs meson clang git wayland-devel wayland-protocols \
+        libxkbcommon-devel cairo-devel pango-devel gdk-pixbuf-devel pam-devel"
+    fi
 
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
     [ "$ZRAM" = yes ] && _pkgs="$_pkgs util-linux-zramctl"
@@ -1000,7 +1058,8 @@ package_list() {
     if [ "$PROFILE" = minimal ]; then
         _pkgs="$_pkgs dinit-chimera udev udev-libs kmod util-linux-mount \
         util-linux-fdisk util-linux-blkid-libs chimerautils chimerautils-extra \
-        musl console-setup kbd nyagetty shadow elogind turnstile \
+        musl console-setup kbd nyagetty shadow \
+        $( [ "$SEAT" = elogind ] && echo elogind turnstile ) \
         dialog curl-libs curl tzdb hwdata-pci pciutils usbutils procps \
         libarchive-progs"
     else
@@ -1112,6 +1171,22 @@ EOF
     # booster's vconsole support reads /etc/locale.conf (together with
     # /etc/vconsole.conf) when it builds the early console setup
     printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf"
+    cat >"$TARGET/etc/profile.d/15-editor.sh" <<EOF
+# written by chimera-install
+EDITOR=$EDITOR_BIN
+VISUAL=$EDITOR_BIN
+export EDITOR VISUAL
+EOF
+    if [ "$NETSTACK" = networkmanager ]; then
+        mkdir -p "$TARGET/etc/NetworkManager/conf.d"
+        cat >"$TARGET/etc/NetworkManager/conf.d/wifi.conf" <<EOF
+# written by chimera-install
+[device]
+wifi.backend=$NM_WIFI
+EOF
+        info "NetworkManager wifi backend: $NM_WIFI"
+    fi
+
     cat >"$TARGET/etc/profile.d/10-terminal.sh" <<EOF
 # written by chimera-install
 TERMINAL=${TERMINAL_EMU}
@@ -1131,10 +1206,25 @@ EOF
     # dinit: enabling a service means linking it into /etc/dinit.d/boot.d
     _svc_dir="$TARGET/etc/dinit.d/boot.d"
     mkdir -p "$_svc_dir"
-    enable_service syslog-ng
-    # the default `chrony` unit (started by chrony-dinit-links) depends-on and
-    # waits for chronyd; enabling the daemon directly skips that wrapper
-    enable_service chrony
+    if [ "$LEAN" = no ]; then
+        enable_service syslog-ng
+        # the default `chrony` unit (started by chrony-dinit-links) depends-on
+        # and waits for chronyd; enabling the daemon directly skips that wrapper
+        enable_service chrony
+    else
+        info "lean profile: syslog-ng and chrony left disabled"
+    fi
+    [ "$SSHD" = yes ] && enable_service sshd
+    if [ "$SEAT" = elogind ]; then
+        enable_service elogind
+    else
+        # mask, do not just "not enable": they arrive as dependencies (dbus and
+        # polkit through librewolf/thunar) and would still be started
+        for _s in elogind polkitd dbus-daemon dinit-dbus turnstiled; do
+            [ -e "$TARGET/etc/dinit.d/$_s" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/$_s" &&
+                info "seat none: masked $_s"
+        done
+    fi
     case $NETSTACK in
         iwd) enable_service iwd; enable_service dhcpcd ;;
         networkmanager) enable_service networkmanager ;;
@@ -1158,7 +1248,9 @@ setup_zram() {
     [ "$_zmb" -ge 256 ] || _zmb=256
     msg "Configuring zram swap (${_zmb}M, zstd)"
     mkdir -p "$TARGET/etc/dinit-zram.d"
-    cat >"$TARGET/etc/dinit-zram.conf" <<EOF
+    # the drop-in directory allows more than one instance (zram0, zram1) and is
+    # what chimera-suckless uses; the single-file form also works
+    cat >"$TARGET/etc/dinit-zram.d/zram0.conf" <<EOF
 # written by chimera-install
 # resolved at install time from the machine RAM (MemTotal/ZRAM_FRAC).
 # dinit-chimera 0.99.25 wants a plain value here; newer releases also accept
@@ -1167,7 +1259,12 @@ setup_zram() {
 size = ${_zmb}M
 algorithm = zstd
 EOF
-    info "wrote /etc/dinit-zram.conf"
+    info "wrote /etc/dinit-zram.d/zram0.conf"
+    mkdir -p "$TARGET/etc/sysctl.d"
+    cat >"$TARGET/etc/sysctl.d/60-zram.conf" <<EOF
+# written by chimera-install: swap out early, zram is cheap (compressed RAM)
+vm.swappiness = 100
+EOF
     # dinit-chimera's zram-device is an instance template: its command line is
     # "/usr/lib/dinit.d/early/scripts/zram.sh start $1", and per dinit-service(5)
     # the argument after '@' is substituted for $1. Enabling it *without* an
@@ -3399,6 +3496,131 @@ SH
     info "extras installed"
 }
 
+write_cports_templates() {
+    # cbuild refuses to run as root and needs bwrap, so building packages on the
+    # target is a user job. What the installer can do is leave the templates and
+    # a driver script there.
+    [ "$CPORTS_TEMPLATES" = yes ] || [ "$DESKTOP_SOURCE" = cports ] || return 0
+    _src=$(dirname "$0")/cports
+    if [ ! -d "$_src" ]; then
+        warn "no cports/ next to the installer; templates not installed"
+        return 0
+    fi
+    msg "Installing cports templates"
+    mkdir -p "$TARGET/usr/local/src"
+    rm -rf "$TARGET/usr/local/src/chimera-cports"
+    cp -R "$_src" "$TARGET/usr/local/src/chimera-cports" ||
+        { warn "could not copy cports"; return 0; }
+    cat >"$TARGET/usr/local/bin/cports-build" <<'EOCB'
+#!/bin/sh
+# Build one package from the templates with cbuild (as a normal user: cbuild
+# refuses to run as root, and needs bubblewrap).
+#   cports-build bswc
+set -u
+[ "$(id -u)" != 0 ] || { echo "run as your user, not root (use doas for the install step)" >&2; exit 1; }
+[ -n "$1" ] || { echo "usage: cports-build <package>" >&2; exit 1; }
+_ROOT=/usr/local/src/chimera-cports
+mkdir -p "$HOME/.cache/cports/distfiles" "$HOME/.cache/cports/packages"
+cd "$_ROOT" || exit 1
+export CPORTS_ROOT=$_ROOT
+export CBUILD_DISTFILES=$HOME/.cache/cports/distfiles
+export CBUILD_PKGDEST=$HOME/.cache/cports/packages
+command -v cbuild >/dev/null 2>&1 || { echo "cbuild not installed: apk add cports" >&2; exit 1; }
+cbuild --clean --disable-clean-pkg "$1"
+echo "package written to $CBUILD_PKGDEST; install with: doas apk add --allow-untrusted $CBUILD_PKGDEST/$1-*.apk"
+EOCB
+    chmod 755 "$TARGET/usr/local/bin/cports-build"
+    cat >"$TARGET/usr/local/src/chimera-cports/README.local" <<'EOR'
+Installed by chimera-install.
+
+The templates here are for cports (the Chimera ports tree). They exist because
+a few pieces of this stack are not in the official repositories: bswc, neuwld,
+neuswc, neuipc (the compositor), mojito (bar), wawa (wallpaper), hst
+(terminal), pfetch and wallust.
+
+cbuild must run as a normal user (it uses bubblewrap), never as root:
+
+    cports-build bswc
+    doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
+
+The already-built versions of the compositor stack are available from the
+prebuilt overlay (PREBUILT_REPO in the installer), which needs no compiling.
+EOR
+    tchroot "chown -R '$USER_NAME' /usr/local/src/chimera-cports" 2>/dev/null || true
+    info "cports templates in /usr/local/src/chimera-cports (+ /usr/local/bin/cports-build)"
+}
+
+light_diet() {
+    # Disk, not RAM: this only matters for the <100 MB installed target.
+    [ "$LIGHT" = yes ] || return 0
+    msg "Light profile: trimming the installed system"
+    _before=$(du -sm "$TARGET" 2>/dev/null | cut -f1)
+
+    # apk keeps every downloaded package (1.2 GB in the measured install)
+    rm -rf "$TARGET/var/cache/apk"/* 2>/dev/null
+
+    # /usr/lib/modules/*/apk-dist is 183 MB of pristine package copies kept for
+    # `apk fix`; the kernel payload itself is 4.8 MB
+    for _d in "$TARGET"/usr/lib/modules/*/apk-dist; do
+        [ -d "$_d" ] && rm -rf "$_d"
+    done
+
+    # python3.14 exists only because ukify needs it
+    case $BOOTLOADER in
+        uki|efistub) : ;;
+        *) rm -rf "$TARGET/usr/lib/python3"* "$TARGET/usr/bin/python3"* 2>/dev/null ;;
+    esac
+
+    # man pages and locales: keep pt_BR/en/C so the pt-BR UI and the locale keep
+    # working, drop the rest
+    rm -rf "$TARGET/usr/share/man"/* 2>/dev/null
+    if [ -d "$TARGET/usr/share/locale" ]; then
+        for _l in "$TARGET"/usr/share/locale/*; do
+            case ${_l##*/} in
+                pt_BR|pt|en*|C|locale.alias) : ;;
+                *) rm -rf "$_l" ;;
+            esac
+        done
+    fi
+
+    # Noto is ~197 MB; SpaceMono (or the bitmap console font) covers the desktop
+    if [ "$SPACEMONO" = yes ]; then
+        rm -rf "$TARGET/usr/share/fonts/noto"* "$TARGET/usr/share/fonts/noto-"* 2>/dev/null
+        tchroot "fc-cache -f >/dev/null 2>&1" || true
+    fi
+
+    _after=$(du -sm "$TARGET" 2>/dev/null | cut -f1)
+    info "light profile: ${_before}M -> ${_after}M"
+}
+
+install_screenlock() {
+    [ "$SCREENLOCK" = yes ] || return 0
+    [ "$DESKTOP" = yes ] || return 0
+    msg "Building swaylock 1.7 (layer-shell)"
+    # 1.8 and later require ext-session-lock-v1, which neuswc does not
+    # implement; 1.7 has --layer-shell, which works on any layer-shell
+    # compositor. The packaged version in Chimera is the new one.
+    _src=/usr/local/src/swaylock
+    tchroot "rm -rf $_src && mkdir -p /usr/local/src && git clone --depth 1 --branch 1.7.3 https://github.com/swaywm/swaylock $_src" ||
+        { warn "could not clone swaylock 1.7.3"; return 0; }
+    tchroot "cd $_src && meson setup build --prefix=/usr/local -Dpam=enabled -Dgdk-pixbuf=disabled -Dman-pages=disabled && ninja -C build && ninja -C build install" ||
+        { warn "swaylock build failed"; return 0; }
+    mkdir -p "$TARGET/etc/pam.d"
+    cat >"$TARGET/etc/pam.d/swaylock" <<'PAM'
+# written by chimera-install
+auth       include      system-login
+account    include      system-login
+password   include      system-login
+session    include      system-login
+PAM
+    if tchroot "/usr/local/bin/swaylock --help 2>&1 | grep -q layer-shell"; then
+        info "swaylock: --layer-shell available"
+    else
+        warn "swaylock built but --layer-shell is not listed; super+l may not work"
+    fi
+    [ "$SEAT" = elogind ] || warn "SEAT=none: PAM's pam_elogind module has no session to report to"
+}
+
 install_wallpaper() {
     [ "$WALLPAPER" != no ] || return 0
     [ "$DESKTOP" = yes ] || return 0
@@ -3500,7 +3722,11 @@ BASECONF
             else
                 printf '# bind key f         logo        spawn librewolf   # BROWSER=none\n'
             fi
-            printf '# bind key l         logo        spawn hyprlock    # no swc-compatible locker\n'
+            if [ "$SCREENLOCK" = yes ]; then
+                printf 'bind key l         logo        spawn /usr/local/bin/swaylock --layer-shell -f -c 111111\n'
+            else
+                printf '# bind key l         logo        spawn swaylock --layer-shell -f   # SCREENLOCK=no\n'
+            fi
             if tchroot "command -v rofi >/dev/null 2>&1"; then
                 printf 'bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
             else
@@ -3551,7 +3777,12 @@ export MOZ_ENABLE_WAYLAND=1
 # footclient (super+t) talks to a foot server, so start one first
 command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
 
-swc-launch bswc 2>&1 | logger -t bswc &
+# a lean system has no syslog-ng, so /dev/log may not exist; keep a file
+if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
+    swc-launch bswc 2>&1 | logger -t bswc &
+else
+    swc-launch bswc >/tmp/bswc.log 2>&1 &
+fi
 
 # wait for the compositor socket instead of guessing with sleep
 _i=0
@@ -3569,6 +3800,57 @@ EOS
     chmod 755 "$TARGET$_home/start-bswc.sh"
     tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
     info "launcher written to $_home/start-bswc.sh"
+
+    # audio on demand: pipewire+wireplumber+pipewire-pulse cost ~39 MB RSS
+    # resident, and a lean desktop does not need them until something plays
+    # sound. Written for both profiles -- with LEAN=no the autostart stays.
+    mkdir -p "$TARGET$_home/bin"
+    cat >"$TARGET$_home/bin/audio" <<'EOA'
+#!/bin/sh
+# audio on|off|status -- starts the pipewire stack only when asked
+case "$XDG_RUNTIME_DIR" in
+    "") XDG_RUNTIME_DIR=/run/user/$(id -u); export XDG_RUNTIME_DIR ;;
+esac
+[ -d "$XDG_RUNTIME_DIR" ] || { XDG_RUNTIME_DIR=/tmp/runtime-$(id -u); export XDG_RUNTIME_DIR; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; }
+case "$1" in
+    on)
+        pgrep -x pipewire >/dev/null 2>&1 || (pipewire >/tmp/pipewire.log 2>&1 &)
+        sleep 1
+        pgrep -x wireplumber >/dev/null 2>&1 || (wireplumber >/tmp/wireplumber.log 2>&1 &)
+        sleep 1
+        pgrep -x pipewire-pulse >/dev/null 2>&1 || (pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &)
+        ;;
+    off)
+        pkill -x pipewire-pulse 2>/dev/null
+        pkill -x wireplumber 2>/dev/null
+        pkill -x pipewire 2>/dev/null
+        ;;
+    status)
+        pgrep -a -x "pipewire|wireplumber|pipewire-pulse" 2>/dev/null || echo "audio: off"
+        ls /dev/snd 2>/dev/null || echo "no /dev/snd"
+        ;;
+    *) echo "usage: audio on|off|status" >&2; exit 1 ;;
+esac
+EOA
+    chmod 755 "$TARGET$_home/bin/audio"
+
+    if [ "$LEAN" = yes ]; then
+        # drop the per-user autostart of the audio stack (dinit user services)
+        for _u in "$TARGET"/usr/lib/dinit.d/user/boot.d/*; do
+            case ${_u##*/} in
+                pipewire|pipewire-pulse|wireplumber|dbus-daemon)
+                    rm -f "$_u"
+                    info "lean profile: removed user autostart ${_u##*/}"
+                    ;;
+            esac
+        done
+        # gvfs/devmon only exist to automount and watch mounts
+        for _s in devmon gvfsd; do
+            [ -e "$TARGET/etc/dinit.d/$_s" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/$_s" &&
+                info "lean profile: masked $_s"
+        done
+    fi
+    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh'" 2>/dev/null || true
     info "wayland stack ready"
 }
 
@@ -3577,6 +3859,7 @@ EOS
 # ---------------------------------------------------------------------------
 finalize() {
     msg "Finalizing"
+    light_diet
     umount_pseudo
 
     info "installed size: $(du -sh "$TARGET" 2>/dev/null | cut -f1)"
@@ -3627,6 +3910,15 @@ _clean_exit=0
 cleanup() {
     _rc=$?
     [ "$_clean_exit" = 1 ] && return 0
+    # booster's build moves <modules>/apk-dist aside; a die in between used to
+    # leave it in /var/tmp and the installed system without the pristine tree
+    for _bak in "$TARGET"/var/tmp/apk-dist.booster-bak; do
+        [ -d "$_bak" ] || continue
+        for _md in "$TARGET"/usr/lib/modules/*/; do
+            [ -d "$_md" ] && [ ! -e "$_md/apk-dist" ] && mv "$_bak" "$_md/apk-dist" && \
+                echo "chimera-install: restored apk-dist to $_md" >&2
+        done
+    done
     echo "" >&2
     echo "chimera-install: interrupted, cleaning up" >&2
     umount_pseudo 2>/dev/null
@@ -3635,6 +3927,46 @@ cleanup() {
     [ -n "${SWAP_PART:-}" ] && swapoff "$SWAP_PART" 2>/dev/null
     exit "$_rc"
 }
+guard_previous_run() {
+    # Running the installer twice on the same target used to fail halfway: the
+    # old mounts and the open LUKS mapper were still there, so the second run
+    # formatted a filesystem that was in use. Fail early instead.
+    if mountpoint -q "$TARGET" 2>/dev/null; then
+        die "$TARGET is already mounted (a previous run?): umount -R $TARGET and try again"
+    fi
+    if [ -d "$TARGET" ] && [ -n "$(ls -A "$TARGET" 2>/dev/null)" ] && ! mountpoint -q "$TARGET"; then
+        die "$TARGET is not empty: clean it (rm -rf $TARGET/*) or choose another -t"
+    fi
+    if [ -e "/dev/mapper/${CRYPT_NAME:-cryptroot}" ]; then
+        die "/dev/mapper/${CRYPT_NAME:-cryptroot} is already open: cryptsetup close ${CRYPT_NAME:-cryptroot}"
+    fi
+}
+
+check_target() {
+    # the deep half of -c: only meaningful once the disk is known
+    [ -n "$DISK" ] || return 0
+    [ -b "$DISK" ] || { warn "not a block device: $DISK"; return 1; }
+    _gb=$(awk -v s="$(blockdev --getsize64 "$DISK" 2>/dev/null || echo 0)" 'BEGIN{printf "%.1f", s/1073741824}')
+    _need=$( [ "$PROFILE" = minimal ] && echo 4 || echo 8 )
+    if [ "${_gb%.*}" -lt "$_need" ]; then
+        warn "disk is ${_gb}G; a $PROFILE install wants at least ${_need}G"
+    else
+        info "disk size ok: ${_gb}G (target: ${_need}G+)"
+    fi
+    case $BOOTLOADER in
+        uki|efistub) _p=systemd-boot-ukify ;;
+        *) _p=grub ;;
+    esac
+    if apk search -x "$_p" >/dev/null 2>&1 && [ -z "$(apk search -x "$_p")" ]; then
+        warn "package $_p not found in the repositories"
+    else
+        info "package $_p is available"
+    fi
+    [ -n "${FDE_PASS:-}" ] && [ ${#FDE_PASS} -lt 8 ] &&
+        warn "FDE_PASS is shorter than 8 characters"
+    return 0
+}
+
 main() {
     : >"$LOG"
     chmod 600 "$LOG"
@@ -3657,6 +3989,7 @@ main() {
     preflight
 
     if [ "$check_only" = 1 ]; then
+        check_target
         msg "environment check finished"
         info "disks:"
         list_disks | while IFS='|' read -r d s; do info "  $d  $s"; done
@@ -3673,6 +4006,7 @@ main() {
     [ -n "$ANSWERS" ] && load_answers
     wizard
     summary
+    guard_previous_run
 
     wipe_disk
     partition_disk
@@ -3704,8 +4038,10 @@ main() {
     setup_autologin
     install_kmscon
     install_wallpaper
+    install_screenlock
     install_fastfetch
     install_extras
+    write_cports_templates
     install_kernel_refresh
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script

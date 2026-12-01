@@ -1,0 +1,53 @@
+#!/bin/sh
+# Static checks for every script in the repository.
+#
+# The installer is written for mksh but has to stay POSIX enough to run under
+# the live ISO's sh, so syntax is checked with both, and shellcheck runs when
+# available (it is not in Chimera's repositories, so it usually is not).
+#
+# Every bug found in this project so far would have been caught by "does it
+# even parse" plus a shellcheck pass on quoting and set -u.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+_rc=0
+_n=0
+for _f in $(git ls-files '*.sh' 2>/dev/null || ls *.sh extras/**/*.sh tools/*.sh); do
+    [ -f "$_f" ] || continue
+    _n=$((_n + 1))
+    if ! sh -n "$_f" 2>/tmp/sh-n.err; then
+        echo "sh -n FAILED: $_f"
+        cat /tmp/sh-n.err
+        _rc=1
+    fi
+    if command -v mksh >/dev/null 2>&1; then
+        if ! mksh -n "$_f" 2>/tmp/mksh-n.err; then
+            echo "mksh -n FAILED: $_f"
+            cat /tmp/mksh-n.err
+            _rc=1
+        fi
+    fi
+    if command -v shellcheck >/dev/null 2>&1; then
+        # SC2086/SC1090/SC3045 are either deliberate word splitting or mksh
+        # features; the rest is reported
+        shellcheck -s sh -e SC2086,SC1090,SC1091,SC3045,SC3054,SC2016 "$_f" || _rc=1
+    fi
+done
+
+# the installer must never put a password in argv again
+if grep -n 'openssl passwd -6 -salt "[^"]*" "\$' chimera-install.sh >/dev/null 2>&1; then
+    echo "FAILED: password passed as an argument to openssl passwd (visible in ps)"
+    _rc=1
+fi
+
+# GNU-ism guard: Chimera's sed is BSD
+# (comments are skipped: the file documents the pitfall in prose)
+if awk '/sed -i [^-]/ && $0 !~ /^[[:space:]]*#/ {print NR": "$0; found=1}
+        END{exit !found}' chimera-install.sh; then
+    echo "FAILED: bare 'sed -i' -- Chimera ships BSD sed, use sed_inplace"
+    _rc=1
+fi
+
+echo "checked $_n script(s)"
+[ "$_rc" = 0 ] && echo "OK" || echo "FAILURES"
+exit $_rc
