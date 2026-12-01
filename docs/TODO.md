@@ -704,3 +704,29 @@ ou instalar por PXE.
 
 A VM segue com **Secure Boot: Enabled** (chaves inscritas, UKI assinada), que é o
 estado provado da sessão anterior.
+
+### Infra de teste: dois tropeços que travam a sessão (dez/2026)
+
+1. **`virsh console` deixa um lock**: se o cliente morre mal (SIGKILL, timeout),
+   toda tentativa seguinte falha com `Active console session exists for this
+   domain`, e matar o processo não limpa — o lock é do libvirtd. Saída:
+   `sudo systemctl restart libvirtd` (no Artix, `rc-service libvirtd restart`).
+2. **O pty do serial não é legível pelo usuário**: QEMU expõe `/dev/pts/N` com
+   dono `libvirt-qemu` e modo 600, então um bridge direto (`console_pty.py`,
+   escrito para contornar o lock) só funciona com `sudo chmod 666 /dev/pts/N`.
+
+Com os dois, o loop de teste vira: console travado → sem como digitar a
+passphrase do LUKS → VM parada no prompt.
+
+### Estado no fim da sessão
+
+A VM ficou no prompt `Enter passphrase for cryptroot` (XML em **setup mode**,
+hd apenas). Para voltar ao estado com Secure Boot ativo, depois de entrar:
+
+```
+doas sbctl enroll-keys --microsoft
+doas sbctl sign -s /boot/EFI/Linux/chimera.efi
+doas sbctl sign -s /boot/EFI/Linux/chimera-rescue.efi
+doas sbctl sign -s /boot/EFI/BOOT/BOOTX64.EFI
+sudo reboot
+```
