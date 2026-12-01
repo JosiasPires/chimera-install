@@ -352,3 +352,49 @@ Bugs encontrados e corrigidos nesse teste:
 Ainda em aberto do teste: `fastfetch` mostra `Shell sh` para o root (o root usa
 `/bin/sh`; só o usuário tem mksh) e a arte fica 1 coluna desalinhada por causa
 do `padding` do logo.
+
+## Validado em VM (dez/2026) — instalação `DESKTOP_SOURCE=prebuilt`
+
+Com o `git.sr.ht` recusando clientes não-browser (TLS completa em 0,34 s e a
+resposta HTTP nunca chega; `418` para páginas, silêncio no `git-upload-pack`),
+a stack foi instalada pelos `.apk` publicados no overlay do `chimera-suckless`.
+O `APKINDEX.tar.gz` desse overlay **não é gzip** (começa com `ADBd`), então o
+caminho prebuilt resolve os nomes pela API do GitHub e instala por URL com
+`--allow-untrusted`.
+
+Resultados medidos (VM 6 GB / 12 vCPU, virtio-gpu + virgl):
+
+| item | resultado |
+| --- | --- |
+| boot até `login:` (firmware + UKI + LUKS + dinit + getty) | **8,5 s** (desbloqueio LUKS em 3,8 s) |
+| RAM em idle (bswc + kmscon, sem apps) | **517 MiB usados** de 5919, 5401 disponíveis |
+| RSS do bswc | 17,4 MiB (+ 13,1 MiB do `swc-launch`) |
+| parse do `bswc.conf` | **`config: loaded 28 binding(s)`** — nenhum atalho rejeitado |
+| foot | ok (`super+t`) |
+| rofi | ok, `-show run` e `-show drun`, tema embutido aplicado |
+| thunar | ok, navega `/home/alucard`, UI em pt-BR |
+| firefox | ok, `example.com` renderizado em Wayland (`MOZ_ENABLE_WAYLAND=1`) |
+
+### Defeitos abertos na stack
+
+1. **`grim` não funciona**: `compositor doesn't support the screen capture
+   protocol` — o neuswc não implementa `wlr-screencopy`. O `swcsnap` que o
+   `fullscreenshot.sh` usa vem do fonte do neuswc (sr.ht), e não está nos
+   `.apk`. Workaround usado no teste: `ffmpeg -f kmsgrab -vf
+   hwdownload,format=bgr0` como root.
+2. **`wbg` falha**: `shm.c:96: failed to mmap SHM backing memory file`, e o
+   output é reportado como `1280x800, scale=0` (escala inválida). `/dev/shm`
+   tem 1 GB e está vazio — não é falta de espaço, é a implementação de
+   `wl_shm`/layer-shell do neuswc.
+3. **`mojito` não desenha**: imprime `setup done` e nada aparece — mesma classe
+   de problema (bar precisa de layer-shell + shm).
+4. **wallpaper do instalador falha** no download (Wikimedia responde 403 ao
+   `fetch`/`curl` sem User-Agent). Precisa de `-A` e de um fallback local.
+
+### Screenlock
+
+`swaylock` é o candidato: a documentação atual exige **`ext-session-lock-v1`**
+e as versões antigas usavam `wlr-layer-shell`. O neuswc fala layer-shell (a
+mojito chega a inicializar), então há chance real. Se nenhum dos dois
+protocolos existir, o que se escreve é pequeno: superfície layer-shell em
+fullscreen + prompt de senha via PAM.
