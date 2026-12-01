@@ -1692,7 +1692,8 @@ install_wayland_stack() {
     msg "Building the bswc Wayland stack from source"
 
     _deps="wayland wayland-protocols libinput libxkbcommon pixman libdrm \
-    udev-libs udev-devel mesa mesa-dri mesa-libgallium fontconfig freetype \
+    udev-libs udev-devel mesa mesa-dri mesa-libgallium mesa-devel \
+    fontconfig freetype \
     fontconfig-devel freetype-devel \
     fonts-dejavu llvm-clang binutils bmake meson ninja pkgconf git \
     wayland-devel libinput-devel libxkbcommon-devel pixman-devel libdrm-devel \
@@ -1702,6 +1703,9 @@ install_wayland_stack() {
             warn "could not install build dependency '$_d'"
     done
 
+    # mesa-devel is not optional: neuwld's amdgpu backend (notjustamdgpu branch)
+    # links against gbm/egl/glesv2 and renders through EGL, so its meson setup
+    # fails without those .pc files
     _src=/usr/local/src
     tchroot "mkdir -p $_src"
 
