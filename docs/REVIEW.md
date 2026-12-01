@@ -1,0 +1,77 @@
+# Revisão do projeto — 01/12/2026
+
+Revisão de código, teste ponta a ponta e pesquisa externa. Este arquivo registra
+achados **reais** (com evidência), não opiniões.
+
+## Achados corrigidos nesta rodada
+
+### 1. `devmon` não é automounter (corrigido)
+
+O código mascarava `/etc/dinit.d/devmon` e a documentação dizia que era "o
+automounter do udevil". Medido no sistema instalado:
+
+```
+$ cat /proc/$(pgrep devmon)/cmdline
+/usr/lib/dinit.d/early/helpers/devmon 4
+$ cat /usr/lib/dinit.d/early-devmon
+# device monitor; it facilitates device dependencies
+type = process
+command = /usr/lib/dinit.d/early/scripts/devmon.sh 4
+```
+
+É o **monitor de dispositivos do dinit**, do boot inicial, e mascarar isso
+quebraria serviços que esperam dispositivo. Além disso o alvo do masking
+(`/etc/dinit.d/devmon`) não existe, então o código era um no-op silencioso.
+Não existe automounter nesta stack: o thunar monta via gvfs ao clicar, ou se
+monta na mão. Código e docs corrigidos.
+
+### 2. `powermenu` e `selectscreenshot.sh` vinham de URL inexistente (corrigido)
+
+```sh
+have curl && curl -fsSL --max-time 20 -o ... "$EXTRAS_URL/scripts/powermenu" 2>/dev/null &&
+    chmod 755 ...
+```
+
+`EXTRAS_URL` aponta para `raw.githubusercontent.com/alucard/chimera-install`,
+que não existe. O `curl` falhava, o `&&` curto-circuitava e o script ficava
+**silenciosamente ausente** do sistema instalado — apesar dos arquivos estarem em
+`extras/scripts/` no repositório. Agora existe `extra_file()`, que usa a cópia
+local primeiro e só cai na URL depois, com `warn` quando nenhuma das duas serve.
+
+### 3. Answer files com CRLF (corrigido)
+
+`line=${line%$'\r'}` — um arquivo editado no Windows deixava `\r` no fim de
+`FDE_PASS`, e a senha digitada nunca batia.
+
+### 4. Ajuda final não falava do kmscon (corrigido)
+
+Com `KMSCON=yes` o desktop é iniciado por `~/start-gui.sh`; a mensagem final
+mandava rodar `~/start-bswc.sh`.
+
+## Verificado e está correto (sem mudança)
+
+- **`eval` no `load_answers`** — testado com `pa$$word`, crase, `$(...)` e
+  apóstrofo: o valor é expandido **uma única vez** na atribuição, sem re-scan,
+  então não há execução de comando nem corrupção de senha.
+- **`openssl passwd -6 -stdin`** existe no Chimera e produz o hash correto
+  (`$6$abc$3KzUJ...`) — a senha não passa mais por `argv`.
+- **`fstab` da ESP** usa `umask=0077,shortname=winnt`, que é o correto.
+- **`crypttab`** usa `x-initrd.attach` (booster) **e** `initramfs`
+  (cryptsetup-scripts), documentado no próprio script.
+- **`/run` no chroot** é tmpfs privada, não `--rbind` do `/run` do live.
+- **`booster` com `apk-dist`**: o `cleanup` restaura a árvore em qualquer saída.
+
+## Observações que ficaram como estão (com justificativa)
+
+- **`luks,discard` no crypttab**: TRIM em cada liberação de bloco vaza padrão de
+  uso e custa desempenho; o "correto" moderno é `fstrim` periódico. O Chimera
+  não tem serviço de timer para isso (`fstrim` existe em `/usr/bin` mas não há
+  unit no dinit), então `discard` é o que funciona de fábrica. Fica documentado;
+  quem quiser trocar remove `discard` e agenda `fstrim` por fora.
+- **`extras/` duplica heredocs**: `bar.sh`, `dunstrc`, `theme.rasi`,
+  `config.rasi` e `colors.rasi` existem em `extras/` **e** embutidos no
+  instalador. O instalador usa as versões embutidas; `extras/` só serve de
+  referência hoje. Divergência é possível — vale um teste que compare os dois
+  (ver "pendências").
+- **`eval "$1=$REPLY"` no `ask()`**: todos os chamadores passam literais, então
+  é seguro hoje; se algum dia passar valor de usuário, vira execução de código.

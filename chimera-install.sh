@@ -295,7 +295,10 @@ EOF
 
 load_answers() {
     [ -f "$ANSWERS" ] || die "answer file not found: $ANSWERS"
+    # answer files edited on Windows arrive with CRLF, and a trailing CR in
+    # FDE_PASS is a password nobody types correctly
     while IFS= read -r line; do
+        line=${line%\r}
         case $line in
             ''|'#'*) continue ;;
         esac
@@ -1186,10 +1189,13 @@ EOF
     # /tmp/bswc.log when /dev/log is missing) and the clock is not worth
     # 7 MB of RSS. Enable them with "dinitctl enable syslog-ng|chrony".
     info "syslog-ng and chrony left disabled"
-    # devmon is udevil's automounter: pull the stick in and thunar mounts it on
-    # demand anyway, so the daemon stays masked
-    [ -e "$TARGET/etc/dinit.d/devmon" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/devmon" &&
-        info "devmon masked (thunar mounts on demand)"
+    # Nothing to disable for removable media: "devmon" on Chimera is NOT an
+    # automounter, it is /usr/lib/dinit.d/early/helpers/devmon, the device
+    # monitor behind early-devmon that dinit uses for device dependencies --
+    # masking it would break services that wait on devices. There is no
+    # automount daemon in this stack at all: thunar mounts through gvfs when
+    # you click, or you mount by hand.
+    info "no automount daemon: thunar mounts on click, or mount by hand"
     [ "$SSHD" = yes ] && enable_service sshd
     if [ "$SEAT" = elogind ]; then
         enable_service elogind
@@ -3505,22 +3511,36 @@ rm -f "$TMP"
 SH
     chmod 755 "$TARGET$_h/bin/fullscreenshot.sh"
     # power menu (rofi + loginctl, works with elogind under dinit)
-    if [ "$ROFI" = yes ]; then
-        mkdir -p "$TARGET$_h/.local/bin"
-        have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/.local/bin/powermenu" \
-            "$EXTRAS_URL/scripts/powermenu" 2>/dev/null &&
-            chmod 755 "$TARGET$_h/.local/bin/powermenu"
-    fi
-
-    if [ "$CHUM" = yes ]; then
-        mkdir -p "$TARGET$_h/bin"
-        have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/bin/selectscreenshot.sh" \
-            "$EXTRAS_URL/scripts/selectscreenshot.sh" 2>/dev/null &&
-            chmod 755 "$TARGET$_h/bin/selectscreenshot.sh"
-    fi
+    [ "$ROFI" = yes ] && extra_file "scripts/powermenu" "$_h/.local/bin/powermenu"
+    [ "$CHUM" = yes ] && extra_file "scripts/selectscreenshot.sh" "$_h/bin/selectscreenshot.sh"
 
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "extras installed"
+}
+
+extra_file() {
+    # <path relative to extras/> <absolute destination inside the target>
+    # The tree ships with the repository (extras/), so a local copy is used
+    # first. The URL fallback is for a standalone curl-piped installer, and it
+    # used to be the only path -- pointing at a repository that does not exist,
+    # silently: curl failed, the && short-circuited, and powermenu was simply
+    # missing from the installed system.
+    _rel=$1
+    _dst=$2
+    _local=$(dirname "$0")/extras/$_rel
+    if [ -f "$_local" ]; then
+        mkdir -p "$(dirname "$TARGET$_dst")"
+        cp "$_local" "$TARGET$_dst" && chmod 755 "$TARGET$_dst" || return 1
+        info "extras: $_rel (local)"
+        return 0
+    fi
+    if have curl && curl -fsSL --max-time 20 -o "$TARGET$_dst" "$EXTRAS_URL/$_rel" 2>/dev/null; then
+        chmod 755 "$TARGET$_dst"
+        info "extras: $_rel (downloaded)"
+        return 0
+    fi
+    warn "could not install extras/$_rel: no local copy and $EXTRAS_URL is unreachable"
+    return 1
 }
 
 write_cports_templates() {
@@ -3834,11 +3854,6 @@ EOG
         info "desktop launcher written to $_home/start-gui.sh"
     fi
 
-    # gvfsd is what gives thunar trash and mount points, so it stays. devmon
-    # (udevil's automounter) does not: with it masked, a stick is mounted by
-    # thunar on click or by hand, and nothing runs in the background.
-    [ -e "$TARGET/etc/dinit.d/devmon" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/devmon" &&
-        info "devmon masked (no automount daemon)"
 
     tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh' '$_home/start-gui.sh'" 2>/dev/null || true
     info "wayland stack ready"
@@ -3881,7 +3896,11 @@ finalize() {
 
     - log in as root (or $USER_NAME) and run 'iwctl' to join a wireless network
     - 'dinitctl list' shows the running services
-    - for bswc, log in on a tty and run ~/start-bswc.sh
+$( if [ "$KMSCON" = yes ]; then
+    echo "    - this machine uses kmscon on tty1: log in there and run ~/start-gui.sh"
+   else
+    echo "    - for bswc, log in on a tty and run ~/start-bswc.sh"
+   fi )
 
 EOF
     if [ "$YES" != 1 ] && yesno "Reboot now?" no; then
