@@ -969,8 +969,10 @@ package_list() {
     # ships clang, not `cc`, so the linker has to be pointed at clang explicitly
     [ "$WALLUST" = yes ] && _pkgs="$_pkgs rust cargo llvm-clang binutils"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
-    # wbg is Michael Forney's wallpaper tool: layer-shell, tiny, same author as
-    # swc/wld, so it fits the bswc stack
+    # wawa is the wallpaper tool of the wayland.fyi ecosystem (same author as
+    # neuswc): `wawa stretch <img>`, layer-shell + shm, and it does not trip on
+    # the missing wl_output.scale that breaks other background tools. wbg stays
+    # as the fallback because it is the one packaged in main.
     [ "$DESKTOP" = yes ] && _pkgs="$_pkgs wbg"
     _pkgs="$_pkgs syslog-ng chrony"
 
@@ -2759,8 +2761,15 @@ while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
     _i=$((_i + 1))
 done
 
-[ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
-    wbg /usr/share/backgrounds/bacher-erloest.jpg &
+# wawa first: it is the native tool of this stack (see the wayland.fyi guide);
+# wbg only as fallback
+if [ -f /usr/share/backgrounds/bacher-erloest.jpg ]; then
+    if command -v wawa >/dev/null 2>&1; then
+        wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
+    elif command -v wbg >/dev/null 2>&1; then
+        wbg /usr/share/backgrounds/bacher-erloest.jpg &
+    fi
+fi
 
 wait
 EOS

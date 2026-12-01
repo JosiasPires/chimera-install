@@ -480,3 +480,24 @@ Os nomes de pacote do guia Alpine não valem no Chimera: `expat-devel` →
 O bloqueio restante é o `neuwld` não instalar `include/wld/drm.h` (ou instalar
 em outro prefixo) — o que é ajustável no template do cports. Ou seja: o freeway
 não se provou inviável; a integração ficou a um header de distância.
+
+## Correção importante: `wawa` e `swcsnap` (o guia wayland.fyi está certo)
+
+Testes anteriores usaram `wbg` (do dnkl, autor do foot) e `kmsgrab` via root para
+screenshot. Isso estava errado para esta stack:
+
+* **`wbg`** é uma ferramenta de fora do ecossistema; ela é a que está empacotada
+  no `main` do Chimera, mas depende de `wl_output.scale` — que o neuswc não
+  envia — e por isso precisou de patch (scale=0 → buffer zero → mmap falha).
+* **`wawa`** é a ferramenta nativa do ecossistema (`wawa stretch <img>`), do mesmo
+  autor do neuswc. Validado na VM: `wawa stretch /tmp/wall.png` pinta o
+  wallpaper **sem patch nenhum**.
+* **`swcsnap` já vem no pacote `neuswc`** (`apk info -L neuswc` → `/usr/bin/swcsnap`).
+  `swcsnap image /tmp/x.ppm` funciona como usuário comum, sem root, sem grim.
+  Ou seja: o `fullscreenshot.sh` do guia (swcsnap + conversor) é o caminho certo,
+  e a conclusão anterior de "grim não funciona, precisa de kmsgrab como root"
+  só valia para teste de tela.
+
+Ajustes aplicados no projeto: o launcher prefere `wawa` (com `wbg` como fallback),
+e o `fullscreenshot.sh` converte com `magick`, cai para `ffmpeg`, e se não houver
+nenhum dos dois salva `.ppm` em vez de um `.png` falso.
