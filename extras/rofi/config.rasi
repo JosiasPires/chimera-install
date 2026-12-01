@@ -1,5 +1,5 @@
 configuration {
-	modes: "window,drun,run,ssh,emoji";
+	modes: "window,drun,run,ssh";   /* no emoji: rofi-emoji is not packaged */
 	font: "SpaceMono Nerd Font 12";
 /*	location: 0;*/
 /*	yoffset: 0;*/

@@ -2469,7 +2469,7 @@ install_extras() {
         # except for the inline photo.
         cat >"$TARGET$_h/.config/rofi/config.rasi" <<'RASICONF'
 configuration {
-	modes: "window,drun,run,ssh,emoji";
+	modes: "window,drun,run,ssh";   /* no emoji: rofi-emoji is not packaged */
 	font: "SpaceMono Nerd Font 12";
 /*	location: 0;*/
 /*	yoffset: 0;*/
@@ -2654,13 +2654,12 @@ RASICONF
 
 /*****----- Configuration -----*****/
 configuration {
-	modi:                       "drun,run,filebrowser,window,emoji";
+	modi:                       "drun,run,filebrowser,window";
     show-icons:                 false;
     display-drun:               "";
     display-run:                "";
     display-filebrowser:        "";
     display-window:             "";
-    display-emoji:		"";
 	drun-display-format:        "{name}";
 	window-format:              "{w} · {c} · {t}";
 }
