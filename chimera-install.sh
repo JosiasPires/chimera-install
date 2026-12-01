@@ -73,6 +73,7 @@ YES=0
 ANSWERS=""
 DKEEP=0                  # keep go/git after building booster
 DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
+BOOT_FALLBACK="yes"       # yes = keep an initramfs-tools entry as a rescue path
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -119,6 +120,15 @@ die() {
 
 have() {
     command -v "$1" >/dev/null 2>&1
+}
+
+# Chimera ships a BSD-style sed: -i takes a mandatory extension argument, so
+# "sed -i 's/x/y/' file" fails there ("undefined label", "may not be used with
+# stdin"). Edit through a temp file instead of relying on -i.
+sed_inplace() {
+    _sf=$1
+    shift
+    sed "$@" "$_sf" >"$_sf.chimera-install" && mv "$_sf.chimera-install" "$_sf"
 }
 
 # input always comes from the controlling terminal, so the script also works
@@ -259,7 +269,7 @@ load_answers() {
             PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
-            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS)
+            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -440,11 +450,18 @@ wizard() {
         "initramfs-tools|Chimera default (safe fallback)"
     INITRAMFS=$MENU_RESULT
     DROP_INITRAMFS_TOOLS=no
+    BOOT_FALLBACK=yes
     if [ "$INITRAMFS" = booster ]; then
-        # base-full-kernel pulls initramfs-tools in, and its kernel.d hook writes
-        # a second (64 MiB) image that nothing would boot
-        if yesno "Remove initramfs-tools (booster replaces it, saves ~64 MiB)?" no; then
-            DROP_INITRAMFS_TOOLS=yes
+        # booster offers no fallback of its own: if the image it built cannot
+        # boot, the only way back in is another initramfs. initramfs-tools costs
+        # one extra image per kernel (~64 MiB) and an extra menu entry.
+        if yesno "Keep an initramfs-tools boot entry as a rescue path (~64 MiB/kernel)?" yes; then
+            BOOT_FALLBACK=yes
+        else
+            BOOT_FALLBACK=no
+            if yesno "Remove initramfs-tools entirely (booster becomes the only initramfs)?" no; then
+                DROP_INITRAMFS_TOOLS=yes
+            fi
         fi
     fi
 
@@ -1125,19 +1142,23 @@ EOF
             die "could not move apk-dist aside"
         _hidden=1
     fi
-    tchroot "booster build --force --kernel-version '$_kver' /boot/initrd.img-$_kver"
+    KVER=$_kver
+    _img=/boot/$(initramfs_image_name)
+    tchroot "booster build --force --kernel-version '$_kver' $_img"
     _rc=$?
     if [ "$_hidden" = 1 ]; then
         mv "$TARGET/var/tmp/apk-dist.booster-bak" "$_moddir/apk-dist"
     fi
     [ "$_rc" = 0 ] || die "booster build failed (see $LOG)"
-    [ -f "$TARGET/boot/initrd.img-$_kver" ] || die "booster produced no image"
+    [ -f "$TARGET$_img" ] || die "booster produced no image"
+    info "booster image: $_img ($(du -h "$TARGET$_img" | cut -f1))"
 
     if [ "$DKEEP" = 0 ]; then
         tchroot "apk del go" || warn "could not remove the Go toolchain"
     fi
-    KVER=$_kver
-    info "booster image built for kernel $_kver ($(du -h "$TARGET/boot/initrd.img-$_kver" | cut -f1))"
+
+    # the rescue image has to exist for the fallback boot entry to mean anything
+    ensure_fallback_initrd
 }
 
 build_initramfs_tools() {
@@ -1148,7 +1169,7 @@ build_initramfs_tools() {
         # KEYMAP=y makes the initramfs carry the console keymap, so the
         # passphrase prompt honours the configured keyboard
         if [ -f "$TARGET/etc/initramfs-tools/initramfs.conf" ]; then
-            sed -i 's/^KEYMAP=.*/KEYMAP=y/' "$TARGET/etc/initramfs-tools/initramfs.conf"
+            sed_inplace "$TARGET/etc/initramfs-tools/initramfs.conf" 's/^KEYMAP=.*/KEYMAP=y/'
         else
             printf 'KEYMAP=y\n' >>"$TARGET/etc/initramfs-tools/initramfs.conf"
         fi
@@ -1159,14 +1180,45 @@ build_initramfs_tools() {
 }
 
 initramfs_image_name() {
-    if [ "$INITRAMFS" = booster ]; then
-        # Use the same file name initramfs-tools uses. Chimera's own kernel hooks
-        # (99-gen-systemd-boot.sh via gen-systemd-boot, 99-grub.sh via
-        # update-grub/10_linux) look for /boot/initrd.img-<kver>, so naming the
-        # booster image that way makes them work untouched on kernel upgrades.
-        printf 'initrd.img-%s' "$KVER"
+    # With a fallback, /boot/initrd.img-<kver> belongs to initramfs-tools and the
+    # booster image needs its own name; without one, the booster image takes the
+    # standard name so Chimera's own gen-systemd-boot/update-grub entries point
+    # at it and nothing else has to be maintained.
+    if [ "$INITRAMFS" = booster ] && [ "$BOOT_FALLBACK" = yes ]; then
+        printf 'booster-%s.img' "$KVER"
     else
         printf 'initrd.img-%s' "$KVER"
+    fi
+}
+
+# the initramfs-tools image, i.e. the rescue path
+fallback_initrd_name() {
+    printf 'initrd.img-%s' "$KVER"
+}
+
+# A fallback entry is only useful if it can actually unlock the root, so the
+# cryptsetup hook and the console keymap have to be inside that image too.
+ensure_fallback_initrd() {
+    [ "$INITRAMFS" = booster ] || return 0
+    [ "$BOOT_FALLBACK" = yes ] || return 0
+    msg "Preparing the initramfs-tools fallback image"
+    if [ "$FDE" = yes ]; then
+        tchroot "apk add cryptsetup-scripts-initramfs-tools" ||
+            warn "cryptsetup-scripts-initramfs-tools could not be installed"
+    fi
+    if [ -f "$TARGET/etc/initramfs-tools/initramfs.conf" ]; then
+        sed_inplace "$TARGET/etc/initramfs-tools/initramfs.conf" 's/^KEYMAP=.*/KEYMAP=y/'
+    else
+        mkdir -p "$TARGET/etc/initramfs-tools"
+        printf 'KEYMAP=y\n' >>"$TARGET/etc/initramfs-tools/initramfs.conf"
+    fi
+    if [ ! -f "$TARGET/boot/$(fallback_initrd_name)" ]; then
+        tchroot "update-initramfs -c -k '$KVER'" || warn "update-initramfs (fallback) failed"
+    fi
+    if [ -f "$TARGET/boot/$(fallback_initrd_name)" ]; then
+        info "fallback initramfs: /boot/$(fallback_initrd_name) ($(du -h "$TARGET/boot/$(fallback_initrd_name)" | cut -f1))"
+    else
+        warn "no fallback initramfs was produced; the system boots booster only"
     fi
 }
 
@@ -1227,19 +1279,23 @@ EOF
         else
             _grubroot=$(blkid -s UUID -o value "$ROOT_DEV")
         fi
-        cat >"$TARGET/etc/grub.d/40_custom" <<EOF
-#!/bin/sh
-exec tail -n +3 \$0
-menuentry "Chimera Linux ($KERNEL, booster)" {
-    load_video
-    insmod gzio
-    insmod part_gpt
-    insmod ext2
-    search --no-floppy --fs-uuid --set=root $_grubroot
-    linux /boot/vmlinuz-$KVER $(kernel_cmdline)
-    initrd ${UCODE_IMG:+/${UCODE_IMG##*/} }/boot/initrd.img-$KVER
-}
-EOF
+        {
+            printf '#!/bin/sh\nexec tail -n +3 \$0\n'
+            printf 'menuentry "Chimera Linux (%s, booster)" {\n' "$KERNEL"
+            printf '    load_video\n    insmod gzio\n    insmod part_gpt\n    insmod ext2\n'
+            printf '    search --no-floppy --fs-uuid --set=root %s\n' "$_grubroot"
+            printf '    linux /boot/vmlinuz-%s %s\n' "$KVER" "$(kernel_cmdline)"
+            printf '    initrd %s/boot/%s\n' "${UCODE_IMG:+/${UCODE_IMG##*/}}" "$(initramfs_image_name)"
+            printf '}\n'
+            if [ "$BOOT_FALLBACK" = yes ]; then
+                printf 'menuentry "Chimera Linux (%s, initramfs-tools fallback)" {\n' "$KERNEL"
+                printf '    load_video\n    insmod gzio\n    insmod part_gpt\n    insmod ext2\n'
+                printf '    search --no-floppy --fs-uuid --set=root %s\n' "$_grubroot"
+                printf '    linux /boot/vmlinuz-%s %s\n' "$KVER" "$(kernel_cmdline)"
+                printf '    initrd %s/boot/%s\n' "${UCODE_IMG:+/${UCODE_IMG##*/}}" "$(fallback_initrd_name)"
+                printf '}\n'
+            fi
+        } >"$TARGET/etc/grub.d/40_custom"
         chmod 755 "$TARGET/etc/grub.d/40_custom"
         echo 'GRUB_DEFAULT="Chimera Linux ('"$KERNEL"', booster)"' >>"$TARGET/etc/default/grub"
         [ -n "$UCODE_IMG" ] && info "GRUB will chain ${UCODE_IMG} before the booster image"
@@ -1261,8 +1317,14 @@ install_systemd_boot() {
         tchroot "bootctl --esp-path=/boot install" ||
         die "bootctl install failed"
 
+    if [ "$BOOT_FALLBACK" = yes ]; then
+        # glob so the default entry stays correct across kernel updates
+        _def="00-booster-*"
+    else
+        _def="chimera.conf"
+    fi
     cat >"$TARGET/boot/loader/loader.conf" <<EOF
-default chimera.conf
+default $_def
 timeout 3
 console-mode max
 editor no
@@ -1280,7 +1342,24 @@ EOF
     tchroot "gen-systemd-boot" || die "gen-systemd-boot failed"
     _n=$(ls "$TARGET/boot/loader/entries" 2>/dev/null | wc -l)
     [ "$_n" -gt 0 ] || die "gen-systemd-boot produced no entries"
-    info "gen-systemd-boot wrote $_n loader entries"
+    info "gen-systemd-boot wrote $_n loader entries (initramfs-tools = fallback)"
+
+    if [ "$BOOT_FALLBACK" = yes ]; then
+        # The generated chimera-<kver>.conf entries point at /initrd.img-<kver>
+        # (initramfs-tools, the rescue path). The booster entry is written here
+        # with a name that does not match ${SD_BOOT_ENTRY_TOKEN}-*, because
+        # gen-systemd-boot deletes exactly those on every kernel change.
+        mkdir -p "$TARGET/boot/loader/entries"
+        cat >"$TARGET/boot/loader/entries/00-booster-$KVER.conf" <<EOF
+title   Chimera Linux ($KERNEL, booster)
+linux   /vmlinuz-$KVER
+${UCODE_IMG:+initrd  /${UCODE_IMG##*/}
+}initrd  /$(initramfs_image_name)
+options $(kernel_cmdline)
+EOF
+        info "primary entry: 00-booster-$KVER.conf"
+        info "fallback entry: chimera-$KVER.conf (initramfs-tools)"
+    fi
 
     if [ "$SECUREBOOT" = yes ]; then
         sign_efi_files "/boot/EFI/systemd/systemd-bootx64.efi" "/boot/EFI/BOOT/BOOTX64.EFI"
@@ -1291,7 +1370,13 @@ install_uki() {
     msg "Building a unified kernel image"
     _cmdline=$(kernel_cmdline)
     mkdir -p "$TARGET/boot/EFI/Linux"
-    _out="/boot/EFI/Linux/chimera-$KVER.efi"
+    # systemd-boot lists EFI/Linux/*.efi in filename order, so the primary image
+    # sorts first (00-) and the rescue image after it
+    if [ "$BOOT_FALLBACK" = yes ]; then
+        _out="/boot/EFI/Linux/00-booster-$KVER.efi"
+    else
+        _out="/boot/EFI/Linux/chimera-$KVER.efi"
+    fi
     _uc_arg=""
     [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
     tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
@@ -1299,13 +1384,27 @@ install_uki() {
     [ -f "$TARGET$_out" ] || die "no UKI was produced"
     info "UKI: $_out ($(du -h "$TARGET$_out" | cut -f1))"
 
+    if [ "$BOOT_FALLBACK" = yes ]; then
+        _fout="/boot/EFI/Linux/chimera-fallback-$KVER.efi"
+        tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg --cmdline '$_cmdline' --uname '$KVER' --output $_fout" ||
+            warn "could not build the fallback UKI"
+        [ -f "$TARGET$_fout" ] &&
+            info "fallback UKI: $_fout ($(du -h "$TARGET$_fout" | cut -f1))"
+    fi
+
     _bootctl_extra=""
     [ "$HAVE_EFIVARS" = 1 ] || _bootctl_extra="--no-variables"
     tchroot "bootctl --esp-path=/boot install $_bootctl_extra" ||
         tchroot "bootctl --esp-path=/boot install" ||
         die "bootctl install failed"
+    if [ "$BOOT_FALLBACK" = yes ]; then
+        _def="00-booster-*"
+    else
+        _def=""
+    fi
     cat >"$TARGET/boot/loader/loader.conf" <<EOF
-timeout 3
+${_def:+default $_def
+}timeout 3
 console-mode max
 editor no
 EOF
@@ -1352,20 +1451,35 @@ install_kernel_refresh() {
     [ "$INITRAMFS" = booster ] || return 0
     msg "Installing the kernel refresh helper"
     # the script body is a quoted heredoc so nothing is expanded while it is
-    # written; the four values it needs are substituted afterwards
+    # written; the values it needs are substituted afterwards
     cat >"$TARGET/usr/local/sbin/chimera-kernel-refresh" <<'KREOF'
 #!/bin/sh
 # generated by chimera-install
 # Rebuild the per-kernel booster image and the boot entries / UKIs.
-# Called by /etc/kernel.d/50-booster (Chimera's base-kernel trigger runs every
-# executable in /etc/kernel.d and /usr/lib/kernel.d, passing the kernel versions
-# that changed) and usable by hand:
+# Chimera's base-kernel trigger runs every executable in /etc/kernel.d and
+# /usr/lib/kernel.d passing the kernel versions that changed, which is what
+# /etc/kernel.d/50-booster calls. Manual use:
 #     chimera-kernel-refresh [kver...] [--force]
 set -u
 BOOTLOADER="@BOOTLOADER@"
 INITRAMFS_TYPE="@INITRAMFS_TYPE@"
 CMDLINE="@CMDLINE@"
 UCODE="@UCODE@"
+FALLBACK="@FALLBACK@"
+
+sed_inplace() {
+    _sf=$1
+    shift
+    sed "$@" "$_sf" >"$_sf.refresh" && mv "$_sf.refresh" "$_sf"
+}
+
+booster_img() {
+    if [ "$FALLBACK" = yes ]; then
+        echo "/boot/booster-$1.img"
+    else
+        echo "/boot/initrd.img-$1"
+    fi
+}
 
 KVER_LIST=""
 FORCE=0
@@ -1379,7 +1493,7 @@ done
 [ -n "$KVER_LIST" ] || KVER_LIST=$(ls -1 /usr/lib/modules 2>/dev/null | sort -V)
 [ -n "$KVER_LIST" ] || exit 0
 
-build_one() {
+build_image() {
     kv=$1
     case $INITRAMFS_TYPE in
         initramfs-tools)
@@ -1389,19 +1503,47 @@ build_one() {
         booster)
             mod=/usr/lib/modules/$kv
             [ -d "$mod" ] || return 0
+            img=$(booster_img "$kv")
+            [ $FORCE = 1 ] || [ ! -e "$img" ] || {
+                # still keep the rescue image fresh
+                [ "$FALLBACK" = yes ] && [ ! -e "/boot/initrd.img-$kv" ] &&
+                    command -v update-initramfs >/dev/null 2>&1 &&
+                    update-initramfs -c -k "$kv"
+                return 0
+            }
             hid=0
             if [ -d "$mod/apk-dist" ]; then
                 mv "$mod/apk-dist" /var/tmp/apk-dist.refresh && hid=1
             fi
-            if ! booster build --force --kernel-version "$kv" "/boot/initrd.img-$kv"; then
+            if ! booster build --force --kernel-version "$kv" "$img"; then
                 [ $hid = 1 ] && mv /var/tmp/apk-dist.refresh "$mod/apk-dist"
                 return 1
             fi
             [ $hid = 1 ] && mv /var/tmp/apk-dist.refresh "$mod/apk-dist"
-            echo "chimera-kernel-refresh: booster image for $kv"
+            echo "chimera-kernel-refresh: booster image $img"
+            # the rescue image must exist and be able to unlock the root too
+            if [ "$FALLBACK" = yes ] && command -v update-initramfs >/dev/null 2>&1; then
+                [ -e "/boot/initrd.img-$kv" ] || update-initramfs -c -k "$kv" ||
+                    echo "chimera-kernel-refresh: warning: no fallback initramfs for $kv" >&2
+            fi
             ;;
     esac
     return 0
+}
+
+entry_file() {
+    kv=$1
+    f=/boot/loader/entries/00-booster-$kv.conf
+    [ -e "/boot/vmlinuz-$kv" ] || return 1
+    mkdir -p /boot/loader/entries
+    {
+        printf 'title   Chimera Linux (booster)\n'
+        printf 'linux   /vmlinuz-%s\n' "$kv"
+        [ -n "$UCODE" ] && printf 'initrd  /%s\n' "${UCODE##*/}"
+        printf 'initrd  %s\n' "$(booster_img "$kv" | sed 's|^/boot||')"
+        printf 'options %s\n' "$CMDLINE"
+    } >"$f"
+    echo "chimera-kernel-refresh: boot entry $f"
 }
 
 build_boot() {
@@ -1409,27 +1551,27 @@ build_boot() {
     [ -e "/boot/vmlinuz-$kv" ] || return 0
     case $BOOTLOADER in
         uki)
+            [ "$FALLBACK" = yes ] && out="/boot/EFI/Linux/00-booster-$kv.efi" ||
+                out="/boot/EFI/Linux/chimera-$kv.efi"
             uc=""
             [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
             mkdir -p /boot/EFI/Linux
-            if ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc \
-                --cmdline "$CMDLINE" --uname "$kv" \
-                --output "/boot/EFI/Linux/chimera-$kv.efi"; then
-                echo "chimera-kernel-refresh: UKI $kv"
-            else
+            ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc \
+                --cmdline "$CMDLINE" --uname "$kv" --output "$out" ||
                 return 1
+            echo "chimera-kernel-refresh: UKI $out"
+            if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
+                ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc \
+                    --cmdline "$CMDLINE" --uname "$kv" \
+                    --output "/boot/EFI/Linux/chimera-fallback-$kv.efi" ||
+                    echo "chimera-kernel-refresh: warning: fallback UKI failed" >&2
             fi
             ;;
         systemd-boot)
-            # Chimera's own 99-gen-systemd-boot.sh hook regenerates these on
-            # kernel changes; running it here keeps manual calls consistent
+            [ "$FALLBACK" = yes ] && entry_file "$kv"
+            # regenerates chimera-<kver>.conf (initramfs-tools = rescue path)
             gen-systemd-boot >/dev/null 2>&1 &&
                 echo "chimera-kernel-refresh: systemd-boot entries regenerated"
-            return 0
-            sed -i -e "s|^linux .*|linux   /vmlinuz-$kv|" \
-                   -e "s|^initrd  /booster.*|initrd  /booster-$kv.img|" \
-                   -e "s|^options .*|options $CMDLINE|" "$entry"
-            echo "chimera-kernel-refresh: systemd-boot entry for $kv"
             ;;
     esac
     return 0
@@ -1437,37 +1579,38 @@ build_boot() {
 
 RC=0
 for kv in $KVER_LIST; do
-    build_one "$kv" || RC=1
+    build_image "$kv" || RC=1
     build_boot "$kv" || RC=1
 done
 
-if [ "$BOOTLOADER" = grub ] && [ -f /etc/grub.d/40_custom ]; then
+if [ "$BOOTLOADER" = grub ] && [ -e /etc/grub.d/40_custom ]; then
     newest=$(ls -1 /usr/lib/modules 2>/dev/null | sort -V | tail -1)
-    sed -i -e "s|linux /boot/vmlinuz-.*|linux /boot/vmlinuz-$newest $CMDLINE|" \
-           -e "s|initrd /boot/initrd.img-.*|initrd /boot/initrd.img-$newest|" \
-           /etc/grub.d/40_custom
-    command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1
-    echo "chimera-kernel-refresh: grub.cfg refreshed"
+    if [ -n "$newest" ]; then
+        _img=boot/$(booster_img "$newest" | sed 's|^/||')
+        sed_inplace /etc/grub.d/40_custom -e "s|^    linux /boot/vmlinuz-.*|    linux /boot/vmlinuz-$newest $CMDLINE|" -e "s|^    initrd /boot/[^ ]*|    initrd /$_img|"
+        command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1
+        echo "chimera-kernel-refresh: grub.cfg refreshed"
+    fi
 fi
 exit $RC
 KREOF
     _kf="$TARGET/usr/local/sbin/chimera-kernel-refresh"
-    sed -i -e "s|@BOOTLOADER@|$BOOTLOADER|" \
+    sed_inplace "$_kf" -e "s|@BOOTLOADER@|$BOOTLOADER|" \
            -e "s|@INITRAMFS_TYPE@|$INITRAMFS|" \
            -e "s|@UCODE@|$UCODE_IMG|" \
-           -e "s|@CMDLINE@|$(kernel_cmdline)|" "$_kf"
+           -e "s|@FALLBACK@|$BOOT_FALLBACK|" \
+           -e "s|@CMDLINE@|$(kernel_cmdline)|"
     chmod 755 "$_kf"
 
     # the hook Chimera actually calls when the module tree changes
     mkdir -p "$TARGET/etc/kernel.d"
     cat >"$TARGET/etc/kernel.d/50-booster" <<'KREOF'
 #!/bin/sh
-# runs from Chimera's base-kernel trigger whenever any kernel module changes
+# runs from Chimera's base-kernel trigger whenever a kernel module changes
 exec /usr/local/sbin/chimera-kernel-refresh --force "$@"
 KREOF
     chmod 755 "$TARGET/etc/kernel.d/50-booster"
     info "kernel.d hook installed: /etc/kernel.d/50-booster"
-    enable_service kernel-refresh
 }
 
 install_bootloader() {
@@ -1581,7 +1724,7 @@ finish_wayland_stack() {
     tchroot "mkdir -p /etc/bswc"
     if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
         cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET/etc/bswc/bswc.conf"
-        sed -i 's/^\(terminal.*=\).*/\1 foot/' "$TARGET/etc/bswc/bswc.conf" 2>/dev/null || true
+        sed_inplace "$TARGET/etc/bswc/bswc.conf" 's/^\(terminal.*=\).*/\1 foot/' 2>/dev/null || true
         info "installed /etc/bswc/bswc.conf"
     fi
 
@@ -1623,10 +1766,12 @@ finalize() {
 
     info "installed size: $(du -sh "$TARGET" 2>/dev/null | cut -f1)"
 
-    [ "$FDE" = yes ] && cryptsetup close "$CRYPT_NAME" 2>/dev/null
     [ -n "$SWAP_PART" ] && swapoff "$SWAP_PART" 2>/dev/null
 
+    # unmount before closing the mapper: closing first is refused while the
+    # filesystem is still mounted, and leaves $TARGET on a dead device
     umount -R "$TARGET" 2>/dev/null || warn "target is still mounted"
+    [ "$FDE" = yes ] && cryptsetup close "$CRYPT_NAME" 2>/dev/null
 
     # EDK2 refuses (or silently ignores) a FAT volume with the dirty bit set,
     # and the ESP is written to until the very last moment; make sure it is
