@@ -2022,7 +2022,17 @@ install_wayland_stack_prebuilt() {
     # "ADBd"), so `apk update` cannot parse that repository and installing by
     # name fails. List the directory through the GitHub API instead and install
     # the .apk files by URL -- their runtime dependencies still come from main.
-    _idx=$(tchroot "curl -fsSL '$_api'" 2>/dev/null) || _idx=""
+    # tchroot logs its output instead of returning it, so fetch the listing with
+    # the live environment's fetch (the ISO has fetch, not curl)
+    _idx=""
+    if have fetch; then
+        fetch -q -o "$TARGET/tmp/prebuilt.json" "$_api" 2>/dev/null || true
+        [ -f "$TARGET/tmp/prebuilt.json" ] && _idx=$(cat "$TARGET/tmp/prebuilt.json")
+    fi
+    if [ -z "$_idx" ]; then
+        tchroot "curl -fsSL -o /tmp/prebuilt.json '$_api'" || warn "could not list the prebuilt repository"
+        [ -f "$TARGET/tmp/prebuilt.json" ] && _idx=$(cat "$TARGET/tmp/prebuilt.json")
+    fi
     _urls=""
     for _p in $_pk; do
         _f=$(printf '%s\n' "$_idx" |
