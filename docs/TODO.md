@@ -324,3 +324,31 @@ se o booster quebrar.
 4. 3.8 / 3.9 (pin do booster + patch do `apk-dist`) — reprodutibilidade;
 5. 5.3 extras + 5.5 `lighter` — os objetivos do projeto (<100 MB);
 6. 5.1 EFISTUB e 5.2 duas fases — simplificação estrutural.
+
+## 10. Verificado em 2026-12-01 (madrugada) — EFISTUB de ponta a ponta
+
+Duas instalações completas na VM com OVMF:
+
+1. `DESKTOP=yes` + `BOOT_FALLBACK=yes` + booster + fastfetch → **compilou e
+   instalou a stack bswc inteira** (`launcher written`, `wayland stack ready`,
+   0 falhas). Fecha o item 2.1.
+2. `BOOTLOADER=efistub` (sem bootloader) → UKI de 26 MB em
+   `EFI/Linux/chimera.efi`, resgate de 79 MB em `chimera-rescue.efi`, cópia em
+   `EFI/BOOT/BOOTX64.EFI`, entradas NVRAM "Chimera Linux" / "Chimera Linux
+   rescue". Boot real: firmware → UKI → booster → LUKS → dinit → login.
+   `ls /boot/EFI` mostra **só** `BOOT` e `Linux` (nenhum systemd-boot).
+   `BootCurrent: 0002`, fastfetch com a arte da Glenda funcionando.
+
+Bugs encontrados e corrigidos nesse teste:
+
+- a validação do answer file ainda recusava `BOOTLOADER=efistub`
+  ("must be grub, systemd-boot or uki");
+- o caso `efistub)` da lista de pacotes (ukify + efibootmgr) estava ausente;
+- `install_bootloader` não despachava para `install_efistub` (a instalação
+  terminava **sem bootloader nenhum** — sintoma: ESP com `EFI/` vazio);
+- `efibootmgr` prepende cada entrada nova ao BootOrder, então o resgate subia
+  como default; agora a primária é criada por último.
+
+Ainda em aberto do teste: `fastfetch` mostra `Shell sh` para o root (o root usa
+`/bin/sh`; só o usuário tem mksh) e a arte fica 1 coluna desalinhada por causa
+do `padding` do logo.

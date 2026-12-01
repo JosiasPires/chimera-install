@@ -75,6 +75,7 @@ DKEEP=0                  # keep go/git after building booster
 DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
 BOOT_FALLBACK="yes"       # yes = keep an initramfs-tools entry as a rescue path
 TWO_PHASE="no"            # yes = base now, booster+UKI by ~/finish-chimera-setup.sh
+FASTFETCH="yes"           # yes = install fastfetch with the Glenda ASCII art
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -271,7 +272,7 @@ load_answers() {
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
-            TWO_PHASE)
+            TWO_PHASE|FASTFETCH)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -377,8 +378,8 @@ wizard() {
             if [ "$UEFI_BOOT" = 1 ]; then FIRMWARE=uefi; else FIRMWARE=bios; fi
         fi
         case $FIRMWARE in uefi|bios) ;; *) die "FIRMWARE must be uefi or bios" ;; esac
-        case $BOOTLOADER in grub|systemd-boot|uki) ;;
-            *) die "BOOTLOADER must be grub, systemd-boot or uki" ;; esac
+        case $BOOTLOADER in grub|systemd-boot|uki|efistub) ;;
+            *) die "BOOTLOADER must be efistub, uki, systemd-boot or grub" ;; esac
         if [ "$BOOTLOADER" != grub ] && [ "$FIRMWARE" = bios ]; then
             die "$BOOTLOADER needs UEFI"
         fi
@@ -538,6 +539,12 @@ wizard() {
         if yesno "Install in two phases (base now, booster + UKI after the first boot)?" "$TWO_PHASE"; then
             TWO_PHASE=yes
         fi
+    fi
+
+    if yesno "Install fastfetch with a customised Glenda ASCII logo?" "$FASTFETCH"; then
+        FASTFETCH=yes
+    else
+        FASTFETCH=no
     fi
 }
 
@@ -874,6 +881,12 @@ package_list() {
         uki)
             _pkgs="$_pkgs systemd-boot systemd-boot-ukify sd-tools efibootmgr"
             ;;
+        efistub)
+            # no bootloader at all: ukify (from systemd-boot-ukify) writes the
+            # UKI and efibootmgr registers it; bootctl/gen-systemd-boot are not
+            # installed, so there is nothing else to keep in sync on the ESP
+            _pkgs="$_pkgs systemd-boot-ukify efibootmgr"
+            ;;
     esac
     # sign_efi_files runs for every bootloader, so sbctl must be there for all
     # of them -- before this it was only installed in the uki path and the other
@@ -882,6 +895,7 @@ package_list() {
 
     # shell, admin tools, terminal
     _pkgs="$_pkgs mksh opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
+    [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # wbg is Michael Forney's wallpaper tool: layer-shell, tiny, same author as
     # swc/wld, so it fits the bswc stack
     [ "$DESKTOP" = yes ] && _pkgs="$_pkgs wbg"
@@ -1521,8 +1535,10 @@ install_efistub() {
 
     if [ "$HAVE_EFIVARS" = 1 ]; then
         _espnum=$(printf '%s' "$ESP_PART" | sed 's/.*[^0-9]//')
-        for _pair in "Chimera Linux|/boot/EFI/Linux/chimera.efi" \
-                     "Chimera Linux rescue|/boot/EFI/Linux/chimera-rescue.efi"; do
+        # efibootmgr prepends every new entry to BootOrder, so the entry that
+        # should boot first is created last
+        for _pair in "Chimera Linux rescue|/boot/EFI/Linux/chimera-rescue.efi" \
+                     "Chimera Linux|/boot/EFI/Linux/chimera.efi"; do
             _label=${_pair%%|*}
             _path=${_pair#*|}
             [ -f "$TARGET$_path" ] || continue
@@ -1825,6 +1841,7 @@ install_bootloader() {
         grub) install_grub ;;
         systemd-boot) install_systemd_boot ;;
         uki) install_uki ;;
+        efistub) install_efistub ;;
     esac
 }
 
@@ -1932,6 +1949,66 @@ install_wayland_stack_cports() {
 }
 
 # wallpaper: fetched at install time so the target does not need a browser
+# fastfetch with the Glenda (Plan 9 bunny) ASCII art, taken from
+# https://git.sr.ht/~fkinos/rfetch.sh
+install_fastfetch() {
+    [ "$FASTFETCH" = yes ] || return 0
+    msg "Installing the fastfetch config (Glenda logo)"
+
+    mkdir -p "$TARGET/etc/fastfetch"
+    cat >"$TARGET/etc/fastfetch/glenda.txt" <<'GLENDA'
+    (\(
+   j". ..
+   (  . .)
+   |   ° ¡
+   ¿     ;
+   c?".UJ
+GLENDA
+
+    _cfg='{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/etc/fastfetch/glenda.txt",
+    "width": 24,
+    "padding": { "top": 1, "left": 2, "right": 4 }
+  },
+  "display": { "separator": "  " },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "kernel",
+    "uptime",
+    "packages",
+    "shell",
+    "wm",
+    "term",
+    "cpu",
+    "gpu",
+    "memory",
+    "swap",
+    "disk",
+    "localip",
+    "break",
+    "colors"
+  ]
+}'
+
+    # per-user config (what fastfetch reads first), plus one for root
+    for _h in "/root" ${USER_NAME:+"$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')"}; do
+        [ -n "$_h" ] || continue
+        mkdir -p "$TARGET$_h/.config/fastfetch"
+        printf '%s\n' "$_cfg" >"$TARGET$_h/.config/fastfetch/config.jsonc"
+        [ -n "$USER_NAME" ] && [ "$_h" != /root ] &&
+            tchroot "chown -R '$USER_NAME' '$_h/.config/fastfetch'" 2>/dev/null || true
+    done
+    # system-wide fallback for any other account
+    mkdir -p "$TARGET/etc/fastfetch"
+    printf '%s\n' "$_cfg" >"$TARGET/etc/fastfetch/config.jsonc"
+    info "fastfetch: ~/.config/fastfetch/config.jsonc + /etc/fastfetch/glenda.txt"
+}
+
 install_wallpaper() {
     [ "$DESKTOP" = yes ] || return 0
     [ -n "$WALLPAPER_URL" ] || return 0
@@ -2148,6 +2225,7 @@ main() {
 
     setup_microcode
     install_wallpaper
+    install_fastfetch
     install_kernel_refresh
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script
