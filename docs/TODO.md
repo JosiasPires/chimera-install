@@ -455,3 +455,28 @@ de custo:
    layer-shell — wbg e mojito provam);
 2. patch pequeno no swaylock 1.8 trocando a dependência por layer-shell;
 3. locker próprio: superfície layer-shell em fullscreen + PAM (~300 linhas).
+
+## Freeway: tentativa completa (dez/2026, sr.ht de volta)
+
+O sr.ht voltou durante a sessão (`200` em 2,5 s) e a stack experimental foi
+tentada de verdade. Resultado: **o freeway compila e é aceito pelo neuwld**;
+a cadeia para em um header do neuwld, não no freeway.
+
+| passo | resultado |
+| --- | --- |
+| `git clone https://git.sr.ht/~shrub900/freeway` | ok |
+| `bmake` puro | **falha: `/bin/sh: gcc: not found`** — o Makefile fixa `gcc` |
+| `bmake CC=clang` | ok (libwayland-client/server/util + scanner) |
+| `make install PREFIX=/usr/local` | ok: `wayland-client.pc`, `wayland-server.pc`, `wayland-scanner.pc` — **sem egl e sem cursor**, como o README avisa |
+| neuwld: `bmake` | falha (`ENABLE_SHARED` / `ENABLE_WAYLAND` indefinidos — o Makefile espera um `config.mk` que não está no repo) |
+| neuwld: `meson setup -Ddrivers=auto` | **ok, e resolve `wayland-server 1.23.0` do freeway** |
+| neuswc: `meson setup` com `PKG_CONFIG_PATH=/usr/local` | ok depois de `libxkbcommon-devel`, `libdrm-devel`, `libinput-devel`; `wld found: YES 0.0` |
+| neuswc: `ninja` | para em [68/93]: **`'wld/drm.h' file not found`** |
+
+Os nomes de pacote do guia Alpine não valem no Chimera: `expat-devel` →
+`libexpat-devel`, `pixman-dev` → `pixman-devel`, `libxkbcommon-dev` →
+`libxkbcommon-devel`, e `libinput-devel`/`libdrm-devel` faltavam.
+
+O bloqueio restante é o `neuwld` não instalar `include/wld/drm.h` (ou instalar
+em outro prefixo) — o que é ajustável no template do cports. Ou seja: o freeway
+não se provou inviável; a integração ficou a um header de distância.
