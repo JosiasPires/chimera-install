@@ -1042,8 +1042,15 @@ write_fstab() {
         if [ -n "$BOOT_PART" ]; then
             printf 'UUID=%s /boot ext4 defaults 0 2\n' "$(blkid -s UUID -o value "$BOOT_PART")"
         fi
-        if [ -n "$ESP_PART" ] && [ "$ESP_IS_BOOT" = 0 ]; then
-            printf 'UUID=%s /boot/efi vfat defaults 0 2\n' "$(blkid -s UUID -o value "$ESP_PART")"
+        # The ESP has to be mounted at boot or the running system sees an empty
+        # /boot: the kernel package writes vmlinuz/initramfs there, gen-systemd-boot
+        # looks for the ESP there, and a silent miss means an unbootable upgrade.
+        if [ -n "$ESP_PART" ]; then
+            if [ "$ESP_IS_BOOT" = 1 ]; then
+                printf 'UUID=%s /boot vfat umask=0077,shortname=winnt 0 2\n' "$(blkid -s UUID -o value "$ESP_PART")"
+            else
+                printf 'UUID=%s /boot/efi vfat umask=0077,shortname=winnt 0 2\n' "$(blkid -s UUID -o value "$ESP_PART")"
+            fi
         fi
         if [ -n "$SWAP_PART" ]; then
             printf 'UUID=%s none swap defaults 0 0\n' "$(blkid -s UUID -o value "$SWAP_PART")"
@@ -1058,10 +1065,13 @@ write_fstab() {
 write_crypttab() {
     [ "$FDE" = yes ] || return 0
     msg "Writing /etc/crypttab"
-    # x-initrd.attach is the systemd convention that tells booster (and
-    # cryptsetup-scripts) that this volume has to be unlocked in the initramfs;
-    # without it the entry is not bundled into the generated image
-    printf '%s UUID=%s none luks,discard,x-initrd.attach\n' "$CRYPT_NAME" \
+    # Both flags are needed, for different initramfs generators:
+    #   x-initrd.attach -- booster's convention (unlock this volume in the image)
+    #   initramfs       -- cryptsetup-scripts-initramfs-tools' convention; without
+    #                      it the rescue image ships no /cryptroot/crypttab at all
+    #                      and boots to "(initramfs) ALERT! /dev/mapper/... does
+    #                      not exist"
+    printf '%s UUID=%s none luks,discard,x-initrd.attach,initramfs\n' "$CRYPT_NAME" \
         "$(blkid -s UUID -o value "$ROOT_PART")" >"$TARGET/etc/crypttab"
     cat "$TARGET/etc/crypttab" >>"$LOG"
 }
@@ -1205,6 +1215,16 @@ ensure_fallback_initrd() {
     if [ "$FDE" = yes ]; then
         tchroot "apk add cryptsetup-scripts-initramfs-tools" ||
             warn "cryptsetup-scripts-initramfs-tools could not be installed"
+        # without this hook the rescue image boots but cannot open the root, and
+        # drops to "(initramfs)" with "ALERT! /dev/mapper/... does not exist"
+        if tchroot "[ -e /usr/share/initramfs-tools/hooks/cryptroot ]"; then
+            info "cryptroot hook present"
+        else
+            warn "no cryptroot hook: the initramfs-tools image would NOT unlock $CRYPT_NAME"
+            warn "falling back to booster-only (no rescue entry)"
+            BOOT_FALLBACK=no
+            return 0
+        fi
     fi
     if [ -f "$TARGET/etc/initramfs-tools/initramfs.conf" ]; then
         sed_inplace "$TARGET/etc/initramfs-tools/initramfs.conf" 's/^KEYMAP=.*/KEYMAP=y/'
@@ -1212,9 +1232,8 @@ ensure_fallback_initrd() {
         mkdir -p "$TARGET/etc/initramfs-tools"
         printf 'KEYMAP=y\n' >>"$TARGET/etc/initramfs-tools/initramfs.conf"
     fi
-    if [ ! -f "$TARGET/boot/$(fallback_initrd_name)" ]; then
-        tchroot "update-initramfs -c -k '$KVER'" || warn "update-initramfs (fallback) failed"
-    fi
+    # always rebuild: the image may predate the cryptroot hook or the crypttab
+    tchroot "update-initramfs -c -k '$KVER'" || warn "update-initramfs (fallback) failed"
     if [ -f "$TARGET/boot/$(fallback_initrd_name)" ]; then
         info "fallback initramfs: /boot/$(fallback_initrd_name) ($(du -h "$TARGET/boot/$(fallback_initrd_name)" | cut -f1))"
     else
@@ -1318,8 +1337,9 @@ install_systemd_boot() {
         die "bootctl install failed"
 
     if [ "$BOOT_FALLBACK" = yes ]; then
-        # glob so the default entry stays correct across kernel updates
-        _def="00-booster-*"
+        # exact id: the glob form is not reliably honoured, and a wrong default
+        # silently falls through to the first entry (the rescue one)
+        _def="00-booster-$KVER"
     else
         _def="chimera.conf"
     fi
@@ -1339,6 +1359,7 @@ EOF
 SD_BOOT_OS_TITLE="Chimera Linux"
 SD_BOOT_CMDLINE="$(kernel_cmdline)"
 EOF
+    printf '%s\n' "$(kernel_cmdline)" >"$TARGET/etc/default/systemd-boot-cmdline"
     tchroot "gen-systemd-boot" || die "gen-systemd-boot failed"
     _n=$(ls "$TARGET/boot/loader/entries" 2>/dev/null | wc -l)
     [ "$_n" -gt 0 ] || die "gen-systemd-boot produced no entries"
@@ -1543,6 +1564,8 @@ entry_file() {
         printf 'initrd  %s\n' "$(booster_img "$kv" | sed 's|^/boot||')"
         printf 'options %s\n' "$CMDLINE"
     } >"$f"
+    # keep the default pointing at the booster entry of this kernel
+    sed_inplace /boot/loader/loader.conf -e "s|^default .*|default 00-booster-$kv|"
     echo "chimera-kernel-refresh: boot entry $f"
 }
 
