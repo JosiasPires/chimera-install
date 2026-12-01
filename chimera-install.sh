@@ -1656,9 +1656,16 @@ install_uki() {
     [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
     # sign the image as it is built: sbctl only records paths, and an unsigned
     # UKI is refused by the firmware after the next kernel upgrade
+    # ukify signs while it builds, but only if the keys exist: pointing it at a
+    # missing key file is exactly how the secure-boot + two-phase test failed
+    # ("ukify failed" with nothing else). sign_efi_files() signs afterwards.
     _sb_arg=""
     if [ "$SECUREBOOT" = yes ]; then
-        _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+        if [ -f "$TARGET/var/lib/sbctl/keys/db/db.key" ]; then
+            _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+        else
+            warn "sbctl keys are missing: the image is built unsigned and signed afterwards"
+        fi
     fi
     tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
         die "ukify failed"
@@ -1713,9 +1720,16 @@ install_efistub() {
     _cmdline=$(kernel_cmdline)
     _uc_arg=""
     [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
+    # ukify signs while it builds, but only if the keys exist: pointing it at a
+    # missing key file is exactly how the secure-boot + two-phase test failed
+    # ("ukify failed" with nothing else). sign_efi_files() signs afterwards.
     _sb_arg=""
     if [ "$SECUREBOOT" = yes ]; then
-        _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+        if [ -f "$TARGET/var/lib/sbctl/keys/db/db.key" ]; then
+            _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+        else
+            warn "sbctl keys are missing: the image is built unsigned and signed afterwards"
+        fi
     fi
 
     # Two-phase: phase 1 has only the initramfs-tools image (booster is built by
@@ -1773,6 +1787,27 @@ install_efistub() {
     if [ "$SECUREBOOT" = yes ]; then
         # ukify signs the image itself; this covers the removable copy
         sign_efi_files "$_primary" "/boot/EFI/BOOT/BOOTX64.EFI"
+    fi
+}
+
+sbctl_ensure_keys() {
+    # Called before the UKIs are built, so ukify can embed the signature. Without
+    # this the keys only appeared inside sign_efi_files(), which runs after the
+    # build, and ukify died on a missing private key.
+    [ "$SECUREBOOT" = yes ] || return 0
+    [ -f "$TARGET/var/lib/sbctl/keys/db/db.key" ] && return 0
+    msg "Creating sbctl keys"
+    tchroot "sbctl create-keys" || { warn "sbctl create-keys failed"; return 0; }
+    if tchroot_out "sbctl status" | grep -qi 'setup mode.*enabled'; then
+        if [ "$SBCTL_MS" = yes ]; then
+            info "firmware in setup mode: enrolling our keys plus Microsoft's"
+            tchroot "sbctl enroll-keys --microsoft" || warn "could not enroll keys"
+        else
+            info "firmware in setup mode: enrolling our keys"
+            tchroot "sbctl enroll-keys" || warn "could not enroll keys"
+        fi
+    else
+        info "firmware is not in setup mode; keys are created but not enrolled"
     fi
 }
 
@@ -4043,6 +4078,7 @@ main() {
     install_extras
     write_cports_templates
     install_kernel_refresh
+    sbctl_ensure_keys
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script
     install_wayland_stack
