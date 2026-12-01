@@ -951,7 +951,9 @@ package_list() {
     # wallust is not packaged: it is a Rust program built from source.
     # Chimera splits rust and cargo into two packages -- installing only `rust`
     # leaves you without the cargo binary ("cargo: not found")
-    [ "$WALLUST" = yes ] && _pkgs="$_pkgs rust cargo"
+    # rust + cargo are separate packages, and cargo needs a C linker: Chimera
+    # ships clang, not `cc`, so the linker has to be pointed at clang explicitly
+    [ "$WALLUST" = yes ] && _pkgs="$_pkgs rust cargo llvm-clang binutils"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # wbg is Michael Forney's wallpaper tool: layer-shell, tiny, same author as
     # swc/wld, so it fits the bswc stack
@@ -2099,7 +2101,7 @@ install_wallust() {
     msg "Building wallust"
     tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" ||
         die "could not clone wallust"
-    tchroot "cd /usr/local/src/wallust && cargo build --release" ||
+    tchroot "cd /usr/local/src/wallust && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang CC=clang cargo build --release" ||
         die "wallust build failed (cargo)"
     tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" ||
         die "could not install wallust"
