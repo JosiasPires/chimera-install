@@ -398,3 +398,60 @@ e as versões antigas usavam `wlr-layer-shell`. O neuswc fala layer-shell (a
 mojito chega a inicializar), então há chance real. Se nenhum dos dois
 protocolos existir, o que se escreve é pequeno: superfície layer-shell em
 fullscreen + prompt de senha via PAM.
+
+## Segunda rodada (dez/2026): bar, wallpaper e o que falta
+
+Depois do E2E, os defeitos de wbg/mojito foram investigados um a um.
+
+### `wbg`: neuswc não envia `wl_output.scale`
+
+O log mostrava `output: unknown unknown (1280x800, scale=0)` e o erro vinha de
+`shm.c:96`: o buffer é criado como `width * scale, height * scale` (main.c:151),
+então **scale=0 gera um buffer de tamanho zero** e o `mmap` falha.
+
+Correção aplicada (patch local, precisa ir para o cports/upstream):
+
+```diff
+-    const int scale = output->scale;
++    int scale = output->scale; if (scale <= 0) scale = 1;
+```
+
+Dois problemas de build no Chimera, também encontrados:
+
+1. `linux/memfd.h` não existe no musl/Chimera — o `memfd_create()` vem de
+   `<sys/mman.h>` com `_GNU_SOURCE`; a linha do include precisa sair.
+2. o build padrão não tem JPEG: ou se compila com `libjpeg-turbo`, ou o
+   wallpaper é convertido para PNG antes (foi o que usei).
+
+Com isso o wallpaper aparece. **A correção de raiz é o neuswc emitir
+`wl_output.scale`** (hoje ele também não manda make/model, daí `unknown unknown`).
+
+### `mojito`: não estava quebrado
+
+A barra só desenha quando recebe dados na **stdin**; sem isso ela imprime
+`setup done` e sai. Rodando `bar.sh | mojito -p -f 'monospace 10'` a barra sobe
+normal (hora à esquerda, interface de rede à direita). O instalador já entrega o
+`bar.sh`; o problema era a invocação no teste.
+
+### `wallust`: fora do repositório do Chimera
+
+Não existe pacote `wallust` (`apk search` vazio). Compilado do fonte
+(codeberg) com clang e target musl: **6m32s**, binário de 8,2 MB. `wallust run`
+extrai a paleta em 2s e grava `~/.config/wallust/wallust.toml`.
+
+### Screenlock: resposta definitiva
+
+`swaylock-1.8.6-r0` está empacotado, mas falha com:
+
+```
+[main.c:1207] Missing ext-session-lock-v1
+```
+
+O neuswc **não implementa `ext-session-lock-v1`** e o swaylock 1.8 exige esse
+protocolo (a versão 1.7 aceitava `--layer-shell`). Caminhos possíveis, em ordem
+de custo:
+
+1. empacotar **swaylock 1.7.x** e usar `--layer-shell` (o neuswc tem
+   layer-shell — wbg e mojito provam);
+2. patch pequeno no swaylock 1.8 trocando a dependência por layer-shell;
+3. locker próprio: superfície layer-shell em fullscreen + PAM (~300 linhas).
