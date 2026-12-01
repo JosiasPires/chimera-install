@@ -1985,6 +1985,11 @@ install_kernel_refresh() {
 set -u
 BOOTLOADER="@BOOTLOADER@"
 INITRAMFS_TYPE="@INITRAMFS_TYPE@"
+case $INITRAMFS_TYPE in
+    boost*) INITRAMFS_TYPE=booster ;;
+    initramfs*) INITRAMFS_TYPE=initramfs-tools ;;
+    *) echo "chimera-kernel-refresh: unknown INITRAMFS_TYPE '$INITRAMFS_TYPE'" >&2; exit 1 ;;
+esac
 CMDLINE="@CMDLINE@"
 UCODE="@UCODE@"
 FALLBACK="@FALLBACK@"
@@ -2174,6 +2179,18 @@ KREOF
            -e "s|@UCODE@|$UCODE_IMG|" \
            -e "s|@FALLBACK@|$BOOT_FALLBACK|" \
            -e "s|@SECUREBOOT@|$SECUREBOOT|" -e "s|@CMDLINE@|$(kernel_cmdline)|"
+    # The substitutions are the one place where a corrupted value produces a
+    # system that boots the *wrong* initramfs silently: a truncated
+    # INITRAMFS_TYPE="booste" made the hook fall through to the initramfs-tools
+    # branch and phase 2 reported success while the UKI still held the old
+    # initrd. Verify what was written.
+    for _pair in "BOOTLOADER=$BOOTLOADER" "INITRAMFS_TYPE=$INITRAMFS" \
+                 "FALLBACK=$BOOT_FALLBACK" "SECUREBOOT=$SECUREBOOT"; do
+        _name=${_pair%%=*}
+        _want=${_pair#*=}
+        grep -q "^${_name}=\"${_want}\"\$" "$_kf" ||
+            die "generated $_kf has $_name != '$_want' (substitution went wrong)"
+    done
     chmod 755 "$_kf"
 
     # the hook Chimera actually calls when the module tree changes
