@@ -101,7 +101,6 @@ BROWSER="none"            # none|librewolf (super+f)
 PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
-LEAN="no"                    # yes = RAM diet: no audio at boot, no syslog-ng/chrony
 SEAT="elogind"               # elogind|none (none = no elogind/polkit/turnstile/dbus)
 LIGHT="no"                   # yes = disk diet: drop apk cache, apk-dist, noto, locales, man
 SSHD="no"                    # yes = enable sshd
@@ -313,7 +312,7 @@ load_answers() {
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
-            LEAN|SEAT|LIGHT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
+            SEAT|LIGHT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -634,7 +633,6 @@ wizard() {
         "elogind|elogind + polkit + turnstile (dbus, /run/user, ~16 MB RSS)" \
         "none|no seat manager (swc-launch is setuid; saves ~16 MB)"
     SEAT=$MENU_RESULT
-    yesno "lean RAM profile? (audio on demand, no syslog-ng/chrony, no gvfs)" "$LEAN" && LEAN=yes || LEAN=no
     yesno "light disk profile? (drop apk cache, apk-dist, noto, locales, man)" "$LIGHT" && LIGHT=yes || LIGHT=no
 
     msg "Services"
@@ -1009,10 +1007,7 @@ package_list() {
     # shell, admin tools, terminal
     _pkgs="$_pkgs bash opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
     [ "$STARSHIP" = yes ] && _pkgs="$_pkgs starship"
-    [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar"
-    # gvfs pulls gvfsd + gvfsd-fuse (~15 MB RSS) and thunar only needs it for
-    # trash/mounts; the lean profile drops it
-    [ "$FILEMANAGER" = thunar ] && [ "$LEAN" = no ] && _pkgs="$_pkgs gvfs"
+    [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar gvfs"
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
@@ -1027,11 +1022,10 @@ package_list() {
     # wawa (wallpaper) is not in main: it comes from the prebuilt overlay or
     # from cports. wbg was dropped -- it needs wl_output.scale, which neuswc
     # does not send, and had to be patched to show anything.
-    # syslog-ng is 11 MB RSS and chrony another 7: both are optional for a
-    # desktop that only needs its own logs, so the lean profile leaves them out
-    if [ "$LEAN" = no ]; then
-        _pkgs="$_pkgs syslog-ng chrony"
-    fi
+    # installed but not enabled: the services are off by default (see
+    # configure_base), so logs stay on the console and the clock is left alone.
+    # Both are one "dinitctl enable" away if you want them.
+    _pkgs="$_pkgs syslog-ng chrony"
     [ "$SSHD" = yes ] && _pkgs="$_pkgs openssh"
     case $EDITOR_BIN in
         nano) : ;;
@@ -1206,14 +1200,15 @@ EOF
     # dinit: enabling a service means linking it into /etc/dinit.d/boot.d
     _svc_dir="$TARGET/etc/dinit.d/boot.d"
     mkdir -p "$_svc_dir"
-    if [ "$LEAN" = no ]; then
-        enable_service syslog-ng
-        # the default `chrony` unit (started by chrony-dinit-links) depends-on
-        # and waits for chronyd; enabling the daemon directly skips that wrapper
-        enable_service chrony
-    else
-        info "lean profile: syslog-ng and chrony left disabled"
-    fi
+    # syslog-ng and chrony are installed but deliberately NOT enabled: on this
+    # stack nothing needs a log daemon (the bswc launcher falls back to
+    # /tmp/bswc.log when /dev/log is missing) and the clock is not worth
+    # 7 MB of RSS. Enable them with "dinitctl enable syslog-ng|chrony".
+    info "syslog-ng and chrony left disabled"
+    # devmon is udevil's automounter: pull the stick in and thunar mounts it on
+    # demand anyway, so the daemon stays masked
+    [ -e "$TARGET/etc/dinit.d/devmon" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/devmon" &&
+        info "devmon masked (thunar mounts on demand)"
     [ "$SSHD" = yes ] && enable_service sshd
     if [ "$SEAT" = elogind ]; then
         enable_service elogind
@@ -2534,52 +2529,48 @@ T
 # requires kmscon-launch-gui, which releases DRM before exec.
 install_kmscon() {
     [ "$KMSCON" = yes ] || return 0
-    if [ "$DESKTOP" = yes ]; then
-        warn "kmscon cannot share the GPU with bswc (it insists on DRM master,"
-        warn "and the compositor holds it): skipping the kmscon service"
-        warn "it is available in a console-only install (DESKTOP=no)"
-        return 0
-    fi
-    msg "Configuring kmscon on tty2"
+    msg "Configuring kmscon as the console"
     tchroot "apk add kmscon" || { warn "could not install kmscon"; return 0; }
     mkdir -p "$TARGET/etc/dinit.d"
-    # no expansion needed, so a quoted heredoc: backticks in the comments would
-    # otherwise be treated as command substitution
+    # Measured on kmscon v10.1.2 (Chimera's version):
+    #
+    #   * --seats no longer exists; the flag is --libseat and it is on by
+    #     default. Passing --libseat explicitly fails here with
+    #     "libseat: cannot open device /dev/dri/card0: not connected to seat
+    #     manager", so the service passes nothing at all.
+    #   * kmscon insists on DRM master even on an inactive VT, so it cannot run
+    #     beside the compositor: "Error: drm_shared: Cannot set drm master for
+    #     /dev/dri/card0". It has to own the VT first and hand the GPU over.
+    #   * tty0 is not a target: it is an alias for the current VT, not a VT of
+    #     its own ("cannot enter VT 0: No such device or address").
+    #
+    # So this runs kmscon on tty1 and the desktop is started from inside it with
+    # kmscon-launch-gui, which releases the DRM before exec'ing. Measured
+    # working: kmscon on tty2 + "kmscon-launch-gui ~/start-bswc.sh" leaves
+    # bswc running and /run/user/<uid>/wayland-0 in place, on the same VT.
     cat >"$TARGET/etc/dinit.d/kmscon" <<'KMS'
 # written by chimera-install
 #
-# kmscon is the console Fedora 45 ships instead of fbcon: freetype fonts, real
-# keymaps, scrollback and mouse.
-#
-# Measured on kmscon v10.1.2 (Chimera's version):
-#
-#   * --seats does not exist any more: the flag is --libseat, and libseat is on
-#     by default. Passing "--seats seat0" only produces
-#     "Ignoring unknown argument: --seats" plus an unparsed "seat0".
-#   * it needs DRM master even when its VT is not the active one, so it cannot
-#     live alongside the compositor:
-#         Error: drm_shared: Cannot set drm master for /dev/dri/card0
-#     With bswc stopped it starts fine:
-#         terminal: Resized terminal to 116x40
-#         terminal: Display ... backend [drm2d] text renderer [bbulk]
-#   * tty0 is not a usable target: tty0 is an alias for the current VT, not a
-#     VT of its own -- "cannot enter VT 0 (6): No such device or address".
-#
-# So this service is only enabled when the desktop is off (console-only
-# machine). With DESKTOP=yes the wizard warns and the service is not created.
-#
-# Log in as root to see the state: dinitctl status kmscon answers "service not
-# loaded" for a normal user, because the control socket is root-only.
+# The console is kmscon (freetype fonts, real keymaps, scrollback, mouse).
+# The desktop is NOT started by a getty here: log in on this console and run
+# ~/start-gui.sh, which calls kmscon-launch-gui to hand the GPU over to the
+# compositor on this same VT.
 type = process
-command = /usr/bin/kmscon --vt tty2
+command = /usr/bin/kmscon --vt tty1
 depends-on = login.target
-restart = false
+restart = true
 KMS
     enable_service kmscon
-    info "kmscon on tty2 (switch with Ctrl+Alt+F2)"
+    info "kmscon on tty1 (run ~/start-gui.sh to start the desktop)"
 }
 
 setup_autologin() {
+    if [ "$KMSCON" = yes ]; then
+        # kmscon owns tty1: an agetty autologin there would fight it for the VT,
+        # and the desktop is meant to be launched from inside kmscon anyway
+        [ "$AUTOLOGIN" = yes ] && info "autologin skipped: kmscon owns tty1"
+        return 0
+    fi
     [ "$AUTOLOGIN" = yes ] && [ -n "$USER_NAME" ] || return 0
     msg "Configuring autologin on tty1"
     mkdir -p "$TARGET/etc/dinit.d"
@@ -3856,13 +3847,13 @@ EOS
     tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
     info "launcher written to $_home/start-bswc.sh"
 
-    # audio on demand: pipewire+wireplumber+pipewire-pulse cost ~39 MB RSS
-    # resident, and a lean desktop does not need them until something plays
-    # sound. Written for both profiles -- with LEAN=no the autostart stays.
+    # audio keeps the distribution default: pipewire, wireplumber and
+    # pipewire-pulse are started by their user services at login. ~/bin/audio is
+    # only a switch, so the stack can be turned off without editing units.
     mkdir -p "$TARGET$_home/bin"
     cat >"$TARGET$_home/bin/audio" <<'EOA'
 #!/bin/sh
-# audio on|off|status -- starts the pipewire stack only when asked
+# audio on|off|status -- pipewire is started at login; this only toggles it
 case "$XDG_RUNTIME_DIR" in
     "") XDG_RUNTIME_DIR=/run/user/$(id -u); export XDG_RUNTIME_DIR ;;
 esac
@@ -3889,23 +3880,29 @@ esac
 EOA
     chmod 755 "$TARGET$_home/bin/audio"
 
-    if [ "$LEAN" = yes ]; then
-        # drop the per-user autostart of the audio stack (dinit user services)
-        for _u in "$TARGET"/usr/lib/dinit.d/user/boot.d/*; do
-            case ${_u##*/} in
-                pipewire|pipewire-pulse|wireplumber|dbus-daemon)
-                    rm -f "$_u"
-                    info "lean profile: removed user autostart ${_u##*/}"
-                    ;;
-            esac
-        done
-        # gvfs/devmon only exist to automount and watch mounts
-        for _s in devmon gvfsd; do
-            [ -e "$TARGET/etc/dinit.d/$_s" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/$_s" &&
-                info "lean profile: masked $_s"
-        done
+    if [ "$KMSCON" = yes ]; then
+        # start the desktop from inside the kmscon console: kmscon-launch-gui
+        # releases DRM and execs the launcher on the same VT (measured working
+        # with kmscon v10.1.2: bswc comes up and creates wayland-0)
+        cat >"$TARGET$_home/start-gui.sh" <<'EOG'
+#!/bin/sh
+# Start the desktop from the kmscon console.
+# kmscon owns the GPU while you are in the console; kmscon-launch-gui hands it
+# over and execs the compositor on this same VT. When the compositor exits you
+# are back at the console.
+exec kmscon-launch-gui "$HOME/start-bswc.sh"
+EOG
+        chmod 755 "$TARGET$_home/start-gui.sh"
+        info "desktop launcher written to $_home/start-gui.sh"
     fi
-    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh'" 2>/dev/null || true
+
+    # gvfsd is what gives thunar trash and mount points, so it stays. devmon
+    # (udevil's automounter) does not: with it masked, a stick is mounted by
+    # thunar on click or by hand, and nothing runs in the background.
+    [ -e "$TARGET/etc/dinit.d/devmon" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/devmon" &&
+        info "devmon masked (no automount daemon)"
+
+    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh' '$_home/start-gui.sh'" 2>/dev/null || true
     info "wayland stack ready"
 }
 

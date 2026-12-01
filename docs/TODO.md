@@ -956,3 +956,46 @@ Qualquer `--secureboot-*` no `ukify` morre com
 gerada limpa e assinada depois com `sbctl`, inclusive no
 `chimera-kernel-refresh` (senão uma atualização de kernel deixaria a UKI sem
 assinatura e o boot morreria no firmware).
+
+### LEAN removido; serviços, áudio e automount (01/12/2026)
+
+O `LEAN=yes` saiu. Os padrões agora são explícitos:
+
+* `syslog-ng` e `chrony` são **instalados mas não habilitados** — nada nesta
+  stack precisa de daemon de log (o launcher do bswc cai para `/tmp/bswc.log`
+  quando `/dev/log` não existe) e o relógio não vale 7 MB de RSS.
+  `dinitctl enable syslog-ng|chrony` traz de volta.
+* **áudio é o padrão da distribuição**: pipewire, wireplumber e pipewire-pulse
+  sobem no login. `~/bin/audio on|off|status` fica só como interruptor.
+* `gvfs` continua vindo junto do `thunar` (é o que dá lixeira e pontos de
+  montagem) — a pergunta era legítima, ele nunca foi instalado sozinho.
+* `devmon` (o automounter do udevil) é **mascarado**: pendrive é montado sob
+  demanda pelo thunar ou na mão, sem daemon rodando.
+
+### kmscon + bswc no mesmo tty: validado com kmscon-launch-gui
+
+Testado na VM (kmscon v10.1.2):
+
+```
+$ kmscon --vt tty2                 # com o bswc rodando
+Error: drm_shared: Cannot set drm master for /dev/dri/card0 (Error -1)
+
+$ kmscon --vt tty0
+Warning: vt: cannot enter VT 0 (6): No such device or address
+
+$ kmscon --vt tty2                 # com o bswc parado
+terminal: Display pci-0000:00:01.0[Virtual-1] with backend [drm2d] ...
+
+$ (dentro do kmscon) kmscon-launch-gui /home/alucard/start-bswc.sh
+# pgrep: 2213 bswc · 1922 kmscon --vt tty2 · 2206 kmscon-launch-gui ...
+# ls /run/user/1000/wayland-0 → existe
+```
+
+Ou seja: kmscon precisa ser dono do VT primeiro e depois **entregar** a GPU. O
+instalador agora faz isso — `KMSCON=yes` coloca o kmscon no tty1, desliga o
+autologin (que brigaria pelo VT), e escreve `~/start-gui.sh`
+(`exec kmscon-launch-gui "$HOME/start-bswc.sh"`).
+
+Detalhes que custaram tempo: `--seats` não existe mais (é `--libseat`, e passá-lo
+explicitamente falha com "not connected to seat manager" porque o serviço sobe
+fora de uma sessão de seat), e `tty0` não é VT de verdade — é alias do VT atual.

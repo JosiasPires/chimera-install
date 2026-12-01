@@ -126,7 +126,7 @@ DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
 ROFI DUNST MOJITO CHUM SWIV NEUMENU HST WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR KMSCON SCREENLOCK SEAT LEAN LIGHT SSHD
+PPD WLR_RANDR KMSCON SCREENLOCK SEAT LIGHT SSHD
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -503,47 +503,74 @@ Then either install the built `.apk`s or re-run the installer with
 
 ---
 
-## 10.1 Memory and disk profiles
+## 10.1 Services, memory and disk
 
-Two independent knobs, easy to confuse: `LEAN` is about **RAM**, `LIGHT` is
-about **disk**.
+Three independent defaults, all of them about what runs and what is written:
 
-`LEAN=yes` — measured on an installed system with bswc running and nothing
-open, `free -m` reported 431 MB used and `MemAvailable` 5487 MB. Stopping the
-audio stack, gvfs, syslog-ng and chrony freed 13 MB of `MemAvailable`, not the
-~70 MB their RSS suggests: RSS counts every shared page once per process, and
-the real figure is `PSS`. What `LEAN` does:
+**Services off by default.** `syslog-ng` and `chrony` are installed but not
+enabled: nothing in this stack needs a log daemon (the bswc launcher writes to
+`/tmp/bswc.log` when `/dev/log` does not exist) and the clock is not worth 7 MB
+of RSS. `dinitctl enable syslog-ng|chrony` brings them back. `devmon` (udevil's
+automounter) is masked outright: plug a stick in and thunar mounts it on demand,
+or mount it by hand.
 
-* audio on demand — `~/bin/audio on|off|status` starts pipewire, wireplumber and
-  pipewire-pulse when asked; their per-user dinit autostart links are removed;
-* no `syslog-ng` and no `chrony` (the bswc launcher then logs to
-  `/tmp/bswc.log`, since `/dev/log` does not exist);
-* no `gvfs` (thunar keeps working; trash and mount points do not);
-* `devmon` masked.
+**Audio keeps the distribution default.** pipewire, wireplumber and
+pipewire-pulse autostart at login. `~/bin/audio on|off|status` is there only as a
+switch for when you want them gone.
 
-`SEAT=none` is the other half: it masks `elogind`, `polkitd`, `dbus-daemon`,
-`dinit-dbus` and `turnstiled`. `swc-launch` is setuid and opens the DRM and
-input devices itself, so the compositor does not need a seat manager — but
-anything expecting `/run/user/<uid>`, polkit or a session bus will complain.
+**`SEAT=none`** masks `elogind`, `polkitd`, `dbus-daemon`, `dinit-dbus` and
+`turnstiled`. `swc-launch` is setuid and opens the DRM and input devices itself,
+so the compositor does not need a seat manager — but anything expecting
+`/run/user/<uid>`, polkit or a session bus will complain.
 
-`LIGHT=yes` — disk only, it is what gets closer to the < 100 MiB target:
-`/var/cache/apk`, `modules/*/apk-dist`, `python3` when no UKI is built, man
-pages, most locales (pt_BR, en*, C survive) and Noto when SpaceMono is
-installed.
+### kmscon and the desktop on the same tty
 
-Where the RAM actually goes on an idle system (measured, 6 GiB VM):
+`KMSCON=yes` puts kmscon on tty1 as the console and **disables the tty1
+autologin**, because kmscon needs DRM master even when its VT is not the active
+one — it cannot coexist with the compositor:
 
 ```
-AnonPages    32 MB   the processes themselves (bswc 17 MB RSS alone)
+$ kmscon --vt tty2            # while bswc runs
+Error: drm_shared: Cannot set drm master for /dev/dri/card0 (Error -1)
+```
+
+The desktop is started from inside the console instead, and this works: run
+`~/start-gui.sh`, which is
+
+```sh
+exec kmscon-launch-gui "$HOME/start-bswc.sh"
+```
+
+Measured on kmscon v10.1.2: after `kmscon-launch-gui`, `bswc` is running and
+`/run/user/<uid>/wayland-0` exists on that same VT. Two details that cost time:
+
+* `--seats` does not exist in v10; the flag is `--libseat` and passing it
+  explicitly fails here (`libseat: cannot open device /dev/dri/card0: not
+  connected to seat manager`), so the unit passes no flags at all.
+* `tty0` is not a valid target — it is an alias for the current VT, not a VT of
+  its own (`cannot enter VT 0: No such device or address`).
+
+**`LIGHT=yes`** is disk only, and it is what gets closer to the < 100 MiB
+target: `/var/cache/apk`, `modules/*/apk-dist`, `python3` when no UKI is built,
+man pages, most locales (pt_BR, en*, C survive) and Noto when SpaceMono is
+installed.
+
+Measured, to keep expectations honest: stopping the audio stack, gvfs,
+syslog-ng and chrony moved `MemAvailable` from 5487 to 5500 MB — **13 MB**, not
+the ~70 MB their RSS suggests, because RSS counts every shared page once per
+process. The idle breakdown of a 6 GiB VM is:
+
+```
+AnonPages    32 MB   the processes themselves (bswc is 17 MB of RSS)
 Slab         63 MB   kernel objects, 48 MB unreclaimable
 Cached      157 MB   page cache, reclaimable
 VmallocUsed  32 MB   per-subsystem allocations
 modules      16 MB   in 128 loaded modules
 ```
 
-That is why a custom kernel helps and a service diet helps less than expected:
-the modules, the slab and the vmalloc area are all kernel-side. The userspace
-floor of this stack is roughly 30 MB.
+The userspace floor of this stack is roughly 30 MB; the rest is the kernel. That
+is why a custom kernel (like `linux-tiny`) is the lever for RAM, and why the
+service diet only buys a handful of megabytes.
 
 ---
 
