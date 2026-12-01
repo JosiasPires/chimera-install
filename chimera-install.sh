@@ -1621,8 +1621,20 @@ install_efistub() {
         _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
     fi
 
+    # Two-phase: phase 1 has only the initramfs-tools image (booster is built by
+    # finish-chimera-setup.sh after the first boot), so the temporary UKI must
+    # use that one. Building it with booster-<kver>.img fails with
+    # FileNotFoundError from ukify -- that is what the two-phase test hit.
+    if [ "$TWO_PHASE" = yes ]; then
+        _initrd="/boot/$(fallback_initrd_name)"
+        info "two-phase: temporary UKI built on $(fallback_initrd_name)"
+    else
+        _initrd="/boot/$(initramfs_image_name)"
+    fi
+    [ -f "$TARGET$_initrd" ] || die "initramfs image $_initrd is missing"
+
     _primary=/boot/EFI/Linux/chimera.efi
-    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_primary" ||
+    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_primary" ||
         die "ukify failed"
     [ -f "$TARGET$_primary" ] || die "no UKI was produced"
     info "UKI: $_primary ($(du -h "$TARGET$_primary" | cut -f1))"
