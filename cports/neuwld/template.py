@@ -1,18 +1,22 @@
 # neuwld -- wld fork used by neuswc/bswc
 #
-# This template builds the *amdgpu* branch (Mesa/GBM based DRM backend), which
-# is what an AMD machine needs. For Intel or NVIDIA use the `main` branch and
-# change `configure_args` / `_commit` accordingly:
+# Meson option is -Ddrivers= (plural), and it accepts a list or "auto":
+# `meson setup build -Ddrivers=auto` is what works on every branch. Passing
+# -Ddriver= (singular) is silently ignored and you get a backend-less build.
 #
-#   main branch: 712fa71be579f3796b3cd500de87c736a8617dd7
-#   sha256:      6821c577f5f3274ed7462247fedcc7e8653758223d9cb95525b2b42d1474fa03
-#   configure_args = ["-Ddriver=intel"]   or  ["-Ddriver=nouveau"]
+# Branches upstream:
+#   main             -> intel + nouveau only (no AMD)
+#   notjustamdgpu    -> main + amdgpu (the one to use on AMD)
+#   amdgpu           -> unmaintained, needs source edits to build
+#
+# On AMD, switch url/_commit to the notjustamdgpu branch. The commit below is
+# from `main`; bump it together with sha256 when you change branches.
 
 pkgname = "neuwld"
 pkgver = "0.0.1"
-pkgrel = 0
+pkgrel = 1
 build_style = "meson"
-configure_args = ["-Ddriver=amdgpu"]
+configure_args = ["-Ddrivers=auto"]
 hostmakedepends = ["meson", "pkgconf"]
 makedepends = [
     "libdrm-devel",
@@ -22,7 +26,7 @@ makedepends = [
     "wayland-devel",
     "wayland-protocols",
 ]
-pkgdesc = "Wayland DRM/EGL abstraction library (swc dependency, amdgpu fork)"
+pkgdesc = "Wayland DRM/EGL abstraction library (swc dependency)"
 license = "MIT"
 url = "https://git.sr.ht/~shrub900/neuwld"
 _commit = "b619fb04867597ffe97498308d4910f6e5b1d2ae"

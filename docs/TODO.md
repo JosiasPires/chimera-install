@@ -535,3 +535,15 @@ nenhum dos dois salva `.ppm` em vez de um `.png` falso.
 As runas ᚠ ᚢ ᚦ do dotfiles saem em branco (o `Noto Sans Runic` está instalado,
 mas só valeria com fallback do Pango, que é o que o waybar usa e o mojito não).
 Por isso o padrão são números; `MOJITO_TAGS='ᚠ ᚢ ᚦ ᚨ ᚱ'` permite tentar as runas.
+
+### Lote de verificação (dez/2026) — microcode, kmscon, dunst, librewolf
+
+| item | resultado |
+| --- | --- |
+| **microcode** | `ucode-amd-full-20260622-r0 [installed]` e `/boot/amd-ucode.img` (305 KB) gerado; o UKI é montado com `ukify --microcode`. A VM não tem microcode para aplicar (CPU virtual), então o que se prova é a fiação, não a aplicação |
+| **kmscon** | processo vivo: `/usr/bin/kmscon --vt tty2 --seats seat0`. `dinitctl status kmscon` diz "service not loaded" — o serviço não fica supervisionado, provavelmente porque o kmscon se desliga do pai; candidato a `type = bgprocess` |
+| **dunst** | notificação real na tela (`notify-send`), canto superior direito, tema escuro — `docs/img/dunst.png` |
+| **librewolf** | `apk add librewolf` (4161 MiB no sistema) e `example.com` renderizado em Wayland — `docs/img/librewolf.png` |
+| **`/boot`** | montado com `umask=0077`: só root lê. `ls /boot` como usuário dá *Permission denied*, o que já me fez achar que faltavam arquivos. UKIs estão lá: `chimera.efi` 26 MB e `chimera-rescue.efi` 79 MB |
+
+`BROWSER=none|librewolf` virou opção do wizard (pacote + bind `super+f`).

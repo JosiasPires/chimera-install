@@ -93,6 +93,7 @@ HST="no"                  # terminal (git)
 WAWA="no"                 # wallpaper setter (git)
 SPACEMONO="no"            # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="no"           # rofi emoji picker (rofi script mode + wl-copy)
+BROWSER="none"            # none|librewolf (super+f)
 PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
@@ -299,7 +300,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI)
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -606,6 +607,9 @@ wizard() {
         yesno "wawa (wallpaper: fill/fit/spread/stretch/tile)?" "$WAWA" && WAWA=yes || WAWA=no
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
         [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
+        menu "Browser" "Which browser for super+f?" none \
+            "none|no browser" \
+            "librewolf|librewolf (Firefox fork, packaged in Chimera)"
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
         yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
@@ -962,6 +966,7 @@ package_list() {
     [ "$STARSHIP" = yes ] && _pkgs="$_pkgs starship"
     [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar gvfs"
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
+    [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$KMSCON" = yes ] && _pkgs="$_pkgs kmscon"
     # wallust is not packaged: it is a Rust program built from source.
@@ -3403,7 +3408,11 @@ BASECONF
             if tchroot "command -v swcsnap >/dev/null 2>&1"; then
                 printf 'bind key Print     none        spawn %s/bin/fullscreenshot.sh\n' "$_home"
             fi
-            printf '# bind key f         logo        spawn librewolf   # no browser installed\n'
+            if [ "$BROWSER" = librewolf ]; then
+                printf 'bind key f         logo        spawn librewolf\n'
+            else
+                printf '# bind key f         logo        spawn librewolf   # BROWSER=none\n'
+            fi
             printf '# bind key l         logo        spawn hyprlock    # no swc-compatible locker\n'
             if tchroot "command -v rofi >/dev/null 2>&1"; then
                 printf 'bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'

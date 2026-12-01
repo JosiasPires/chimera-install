@@ -1,11 +1,10 @@
 # bswc -- binkd's simple wayland compositor
 #
-# Builds with BSD make and DERIVE=1 (pure Wayland, no X11 bridge, static).
-# bswc's Makefile takes PREFIX from the environment, so the install step
-# redirects it into the cbuild destination directory.
+# Builds with BSD make against clang: Chimera is musl and has no static libc,
+# so DERIVE=1 (which appends -static) cannot link.
 #
-# Not built with cbuild yet -- if the install step misbehaves, check the
-# Makefile's install target and adjust the arguments below.
+# bswc's Makefile has no install target, so the binaries are installed by hand
+# in install(). `bswcctl` talks to the compositor over /tmp/wsxwm.sock.
 
 pkgname = "bswc"
 pkgver = "0.0.1"
@@ -34,11 +33,17 @@ sha256 = "974e23ec97ab0494ed0bbfe572821c85d2d1c1083727b577537effabd1171eab"
 
 
 def build(self):
-    self.do("bmake", "DERIVE=1")
+    # DERIVE=1 adds -static, and Chimera ships no static libc/libwayland: the
+    # link fails. PKGS_X11= keeps the X11 bridge out even when wayland-devel is
+    # present in the chroot.
+    self.env["CC"] = "clang"
+    self.do("bmake", "CC=clang", "PKGS_X11=")
 
 
 def install(self):
-    self.do("bmake", "install", f"PREFIX={self.chroot_destdir}/usr")
+    # bswc's Makefile has no install target at all, so install by hand
+    self.install_bin("bswc")
+    self.install_bin("bswcctl")
     self.install_file("src/bswc.conf.example", "etc/bswc", name="bswc.conf")
 
 
