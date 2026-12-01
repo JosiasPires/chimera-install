@@ -2099,12 +2099,12 @@ BASHP
 install_wallust() {
     [ "$WALLUST" = yes ] || return 0
     msg "Building wallust"
-    tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" ||
-        die "could not clone wallust"
+    tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" || {
+        warn "could not clone wallust, skipping it"; return 0; }
     tchroot "cd /usr/local/src/wallust && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang CC=clang cargo build --release" ||
-        die "wallust build failed (cargo)"
-    tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" ||
-        die "could not install wallust"
+        warn "wallust build failed (cargo), skipping it"; return 0
+    tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" || {
+        warn "could not install wallust"; return 0; }
 
     _h=""
     if [ -n "$USER_NAME" ]; then
