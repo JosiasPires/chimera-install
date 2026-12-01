@@ -850,3 +850,11 @@ NVIDIA com nvk).
 Observação: `virsh screenshot` sai **preto** com vídeo virtio — a captura só
 funciona com `vga`, que por sua vez não serve para o bswc. Para foto do desktop
 é preciso `swcsnap` dentro do guest ou um cliente VNC.
+
+A captura da tela do sistema de duas fases (`docs/img/two-phase-bswc-cursor.png`,
+feita com `swcsnap image` dentro do guest e enviada ao host por `curl -T`) mostra
+**fundo preto e o cursor do compositor** — que é o esperado ali, não uma falha:
+aquele answer file (`local-test/answers-2f.txt`) tem `MOJITO=no` e `WAWA=no`, e
+o download do wallpaper em `upload.wikimedia.org` falhou. O `start-bswc.sh` só
+chama o `wawa` quando o arquivo existe (`[ -f ... ] &&`), então o fundo fica
+preto mesmo. O instalador agora tenta uma segunda origem para o wallpaper.
