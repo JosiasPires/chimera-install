@@ -43,7 +43,6 @@ ZRAM_FRAC="4"            # size = ram / ZRAM_FRAC
 FDE="no"
 FDE_PASS=""
 ESP_SIZE=""              # default: 512M for grub, 1G for systemd-boot/UKI
-PROFILE="standard"       # standard|minimal
 KERNEL="linux-stable"    # linux-stable|linux-lts
 INITRAMFS="booster"      # booster|initramfs-tools
 BOOTLOADER="grub"        # grub|systemd-boot|uki
@@ -102,7 +101,6 @@ PPD="no"                  # power-profiles-daemon (power-saver/balanced/performa
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
 SEAT="elogind"               # elogind|none (none = no elogind/polkit/turnstile/dbus)
-LIGHT="no"                   # yes = disk diet: drop apk cache, apk-dist, noto, locales, man
 SSHD="no"                    # yes = enable sshd
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
@@ -285,7 +283,7 @@ usage: $PROGNAME [options]
   -h        this help
 
 Answer file keys:
-  DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE PROFILE KERNEL
+  DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
   INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
   GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
   USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
@@ -305,14 +303,14 @@ load_answers() {
         val=${line#*=}
         case $key in
             DISK|FIRMWARE|SWAP_SIZE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
-            PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
+            KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
-            SEAT|LIGHT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
+            SEAT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -471,11 +469,6 @@ wizard() {
         fi
     fi
 
-    menu "Package profile" "How much of the base system do you want?" standard \
-        "standard|base-full: complete console system (recommended)" \
-        "minimal|base-bootstrap + curated packages (for <100 MiB targets)"
-    PROFILE=$MENU_RESULT
-
     ask SWAP_SIZE "Swap partition size (0 = none)" "$SWAP_SIZE"
     ZRAM=no
     yesno "Set up zram (compressed RAM swap)?" yes && {
@@ -633,7 +626,6 @@ wizard() {
         "elogind|elogind + polkit + turnstile (dbus, /run/user, ~16 MB RSS)" \
         "none|no seat manager (swc-launch is setuid; saves ~16 MB)"
     SEAT=$MENU_RESULT
-    yesno "light disk profile? (drop apk cache, apk-dist, noto, locales, man)" "$LIGHT" && LIGHT=yes || LIGHT=no
 
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
@@ -671,7 +663,6 @@ boot path        : $_layer
 layout           : GPT, ext4 root, swap=$_swap
 zram             : $_zram
 full disk crypto : $_fde
-profile          : $PROFILE
 kernel           : $KERNEL
 initramfs        : $INITRAMFS
 hostname         : $HOSTNAME_T
@@ -893,11 +884,10 @@ mount_target() {
 # ---------------------------------------------------------------------------
 bootstrap_system() {
     msg "Installing the Chimera base system (network installation)"
-    if [ "$PROFILE" = minimal ]; then
-        _base="base-bootstrap"
-    else
-        _base="base-full"
-    fi
+    # base-full is the only base: base-bootstrap pulls a curated list that was
+    # aimed at a small on-disk footprint, and disk size turned out not to be a
+    # goal of this project at all
+    _base="base-full"
     info "base package: $_base"
     chimera-bootstrap -f "$TARGET" "$_base" >>"$LOG" 2>&1 ||
         die "chimera-bootstrap failed (see $LOG)"
@@ -1049,16 +1039,7 @@ package_list() {
         networkmanager) _pkgs="$_pkgs networkmanager networkmanager-dinit" ;;
     esac
 
-    if [ "$PROFILE" = minimal ]; then
-        _pkgs="$_pkgs dinit-chimera udev udev-libs kmod util-linux-mount \
-        util-linux-fdisk util-linux-blkid-libs chimerautils chimerautils-extra \
-        musl console-setup kbd nyagetty shadow \
-        $( [ "$SEAT" = elogind ] && echo elogind turnstile ) \
-        dialog curl-libs curl tzdb hwdata-pci pciutils usbutils procps \
-        libarchive-progs"
-    else
-        _pkgs="$_pkgs dialog curl git htop"
-    fi
+    _pkgs="$_pkgs dialog curl git htop"
 
     [ -n "$EXTRA_PKGS" ] && _pkgs="$_pkgs $EXTRA_PKGS"
     for p in $_pkgs; do printf '%s\n' "$p"; done | sort -u | tr '\n' ' '
@@ -3596,49 +3577,6 @@ EOR
     info "cports templates in /usr/local/src/chimera-cports (+ /usr/local/bin/cports-build)"
 }
 
-light_diet() {
-    # Disk, not RAM: this only matters for the <100 MB installed target.
-    [ "$LIGHT" = yes ] || return 0
-    msg "Light profile: trimming the installed system"
-    _before=$(du -sm "$TARGET" 2>/dev/null | cut -f1)
-
-    # apk keeps every downloaded package (1.2 GB in the measured install)
-    rm -rf "$TARGET/var/cache/apk"/* 2>/dev/null
-
-    # /usr/lib/modules/*/apk-dist is 183 MB of pristine package copies kept for
-    # `apk fix`; the kernel payload itself is 4.8 MB
-    for _d in "$TARGET"/usr/lib/modules/*/apk-dist; do
-        [ -d "$_d" ] && rm -rf "$_d"
-    done
-
-    # python3.14 exists only because ukify needs it
-    case $BOOTLOADER in
-        uki|efistub) : ;;
-        *) rm -rf "$TARGET/usr/lib/python3"* "$TARGET/usr/bin/python3"* 2>/dev/null ;;
-    esac
-
-    # man pages and locales: keep pt_BR/en/C so the pt-BR UI and the locale keep
-    # working, drop the rest
-    rm -rf "$TARGET/usr/share/man"/* 2>/dev/null
-    if [ -d "$TARGET/usr/share/locale" ]; then
-        for _l in "$TARGET"/usr/share/locale/*; do
-            case ${_l##*/} in
-                pt_BR|pt|en*|C|locale.alias) : ;;
-                *) rm -rf "$_l" ;;
-            esac
-        done
-    fi
-
-    # Noto is ~197 MB; SpaceMono (or the bitmap console font) covers the desktop
-    if [ "$SPACEMONO" = yes ]; then
-        rm -rf "$TARGET/usr/share/fonts/noto"* "$TARGET/usr/share/fonts/noto-"* 2>/dev/null
-        tchroot "fc-cache -f >/dev/null 2>&1" || true
-    fi
-
-    _after=$(du -sm "$TARGET" 2>/dev/null | cut -f1)
-    info "light profile: ${_before}M -> ${_after}M"
-}
-
 install_screenlock() {
     [ "$SCREENLOCK" = yes ] || return 0
     [ "$DESKTOP" = yes ] || return 0
@@ -3911,7 +3849,6 @@ EOG
 # ---------------------------------------------------------------------------
 finalize() {
     msg "Finalizing"
-    light_diet
     umount_pseudo
 
     info "installed size: $(du -sh "$TARGET" 2>/dev/null | cut -f1)"
@@ -3999,9 +3936,9 @@ check_target() {
     [ -n "$DISK" ] || return 0
     [ -b "$DISK" ] || { warn "not a block device: $DISK"; return 1; }
     _gb=$(awk -v s="$(blockdev --getsize64 "$DISK" 2>/dev/null || echo 0)" 'BEGIN{printf "%.1f", s/1073741824}')
-    _need=$( [ "$PROFILE" = minimal ] && echo 4 || echo 8 )
+    _need=8
     if [ "${_gb%.*}" -lt "$_need" ]; then
-        warn "disk is ${_gb}G; a $PROFILE install wants at least ${_need}G"
+        warn "disk is ${_gb}G; this install wants at least ${_need}G"
     else
         info "disk size ok: ${_gb}G (target: ${_need}G+)"
     fi

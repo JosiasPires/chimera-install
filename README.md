@@ -119,14 +119,14 @@ sh ci.sh -y -a answers.txt
 Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 
 ```
-DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE PROFILE KERNEL
+DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
 INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS BOOT_FALLBACK TWO_PHASE HOSTNAME_T
 TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
 DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
 ROFI DUNST MOJITO CHUM SWIV NEUMENU HST WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR KMSCON SCREENLOCK SEAT LIGHT SSHD
+PPD WLR_RANDR KMSCON SCREENLOCK SEAT SSHD
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -141,7 +141,6 @@ FDE=yes
 FDE_PASS=correct horse battery staple
 ZRAM=yes
 ZRAM_FRAC=4
-PROFILE=standard
 KERNEL=linux-stable
 INITRAMFS=booster
 HOSTNAME_T=chimera
@@ -550,11 +549,6 @@ Measured on kmscon v10.1.2: after `kmscon-launch-gui`, `bswc` is running and
 * `tty0` is not a valid target — it is an alias for the current VT, not a VT of
   its own (`cannot enter VT 0: No such device or address`).
 
-**`LIGHT=yes`** is disk only, and it is what gets closer to the < 100 MiB
-target: `/var/cache/apk`, `modules/*/apk-dist`, `python3` when no UKI is built,
-man pages, most locales (pt_BR, en*, C survive) and Noto when SpaceMono is
-installed.
-
 Measured, to keep expectations honest: stopping the audio stack, gvfs,
 syslog-ng and chrony moved `MemAvailable` from 5487 to 5500 MB — **13 MB**, not
 the ~70 MB their RSS suggests, because RSS counts every shared page once per
@@ -574,42 +568,19 @@ service diet only buys a handful of megabytes.
 
 ---
 
-## 11. Chasing the < 100 MiB target
+## 11. About disk size
 
-The installer defaults to `PROFILE=standard` (`base-full`) because it is the
-configuration that boots without surprises. `PROFILE=minimal` installs
-`base-bootstrap` plus an explicit list:
+Disk size is **not** a goal of this project. The number that motivated it
+originally was RAM at idle, and it was misread as an installed-size target for a
+while: a `minimal` profile and a "light" disk diet existed here and were removed.
 
-```
-dinit-chimera udev udev-libs kmod util-linux-mount util-linux-fdisk
-util-linux-blkid-libs chimerautils chimerautils-extra musl console-setup kbd
-nyagetty shadow elogind turnstile doas dialog curl-libs curl tzdb hwdata-pci
-pciutils usbutils procps libarchive-progs
-```
+What is deliberately kept is the *shape* of the install — `base-full` with a
+small package set on top, no firmware bundle unless the hardware needs it, and
+`systemd-boot-ukify` only when a UKI is actually built. There is no trimming of
+`/var/cache/apk`, `apk-dist`, locales or fonts, because none of that changes
+what runs.
 
-plus kernel, bootloader, `mksh`, `foot`, network and the Wayland stack.
-
-What actually dominates the size, and what a < 100 MiB system implies:
-
-* **Firmware** (`base-full-firmware`, several hundred MiB of `firmware-linux-*`)
-  — a minimal install simply does not pull it; if you need Wi-Fi/GPU firmware,
-  install the few `firmware-linux-*` subpackages you actually need.
-* **The kernel modules** — `linux-stable` ships ~7000 modules. A custom kernel
-  (the stated long-term goal) with a trimmed `.config` is where most of the
-  savings are.
-* **The toolchain**: `llvm-clang` + `binutils` + `mesa` for the bswc build are
-  build-time only — removing them after the stack is built
-  (`apk del llvm-clang binutils mesa-dri`) takes a lot off the final image.
-* **`initramfs-tools` still writes `initrd.img-<kver>` (~64 MiB uncompressed)**
-  even when you choose Booster, because the kernel package post-install hook
-  runs it. Booster's image is ~12 MiB; delete the other one if you do not want
-  the fallback:
-  `rm /boot/initrd.img-*` (you lose the rescue entry).
-* Booster itself is 12 MiB of image but only /usr/bin/booster + /usr/lib/booster/init
-  (~26 MiB with the Go toolchain removed).
-
-The `minimal` profile is the right starting point for that work; expect to
-iterate on the package list.
+For the memory side, see §10.1.
 
 ---
 
@@ -633,7 +604,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | Secure Boot signing | verified with OVMF in setup mode: keys created and enrolled, UKIs signed (`Signed: ✓ Signed`), firmware then rejects unsigned media; `sbctl status` reports `Secure Boot: ✓ Enabled` |
 | bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
 | `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
-| `LEAN`/`SEAT=none`/`LIGHT`/`SCREENLOCK`/cports | implemented, not exercised end to end |
+| `SEAT=none`/`SCREENLOCK`/cports | implemented, not exercised end to end |
 
 Known blockers and their workarounds are exactly the ones listed in
 [§13](#13-troubleshooting).
