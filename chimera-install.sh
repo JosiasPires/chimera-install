@@ -2025,7 +2025,8 @@ install_wayland_stack_cports() {
 tclone() { # <cd dir> <dest name> <url> [branch]
     _tc=0
     while [ "$_tc" -lt 4 ]; do
-        tchroot "cd $1 && rm -rf $2 && git clone --depth 1 $4 $3 $2" && return 0
+        # $4 is optional (branch); with `set -u` a bare $4 aborts the install
+        tchroot "cd $1 && rm -rf $2 && git clone --depth 1 ${4:-} $3 $2" && return 0
         _tc=$((_tc + 1))
         [ "$_tc" -ge 4 ] && return 1
         warn "clone of $2 failed, retrying ($_tc/3)"
