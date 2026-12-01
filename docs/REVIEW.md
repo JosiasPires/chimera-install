@@ -75,3 +75,28 @@ mandava rodar `~/start-bswc.sh`.
   (ver "pendências").
 - **`eval "$1=$REPLY"` no `ask()`**: todos os chamadores passam literais, então
   é seguro hoje; se algum dia passar valor de usuário, vira execução de código.
+
+## Pesquisa externa (4 frentes em paralelo)
+
+Resultados aplicados e não aplicados estão em `docs/TODO.md`, seção "Pesquisa
+externa (01/12/2026)". Resumo do que mudou por causa dela:
+
+| Achado | Ação |
+| --- | --- |
+| `depends-on = login.target` inverte a camada no dinit | virou `depends-on = local.target` + `before = login.target` nos 3 serviços |
+| `ln -sf /dev/null` não é mask (dinit não tem mask) | descrição sombreada por `type = internal` explícito |
+| symlink manual em `boot.d` não valida nada | `dinitctl --offline enable` |
+| `ukify` escrevia direto no caminho de boot | build em `.new` → `sbctl sign -s` → `verify --json` → `mv`, com `.prev` |
+| hook `50-booster` rodava antes do `50-initramfs.sh` | renomeado para `60-uki` |
+| swaylock 1.7 precisa de `wlr-input-inhibitor` (ausente) | `physlock` (lock em nível de VT, via PAM) |
+| `sbctl enroll-keys -m` não instala dbx | documentado como aviso, não automatizado |
+| neuswc **tem** layer-shell v5 | corrigido no TODO |
+
+## Bug introduzido durante a revisão (e a defesa contra ele)
+
+Ao trocar o screenlock, um fatiamento errado duplicou todo o final do arquivo —
+o que fazia `main "$@"` ser chamado **duas vezes** (duas instalações seguidas).
+O `tools/check.sh` agora afirma que a chamada de `main` aparece exatamente uma
+vez. Também vale registrar que a checagem de função duplicada é inútil aqui:
+`die`, `msg` e `sed_inplace` são legitimamente redefinidos dentro do heredoc do
+script de fase 2.

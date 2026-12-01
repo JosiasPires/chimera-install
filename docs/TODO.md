@@ -448,7 +448,12 @@ extrai a paleta em 2s e grava `~/.config/wallust/wallust.toml`.
 ```
 
 O neuswc **não implementa `ext-session-lock-v1`** e o swaylock 1.8 exige esse
-protocolo (a versão 1.7 aceitava `--layer-shell`). Caminhos possíveis, em ordem
+protocolo (a versão 1.7 aceitava `--layer-shell`). **Correção (01/12/2026):** o
+neuswc tem `wlr-layer-shell` v5 de verdade (`libswc/layer_shell.c` registra o
+global; o mojito usa e sobe), mas **não tem `wlr-input-inhibitor`** — e o
+swaylock 1.7 exige os dois (`state.layer_shell && state.input_inhibit_manager`)
+para entrar no caminho layer-shell. Ou seja, 1.7 também não serve.
+Caminhos possíveis, em ordem
 de custo:
 
 1. empacotar **swaylock 1.7.x** e usar `--layer-shell` (o neuswc tem
@@ -999,3 +1004,64 @@ autologin (que brigaria pelo VT), e escreve `~/start-gui.sh`
 Detalhes que custaram tempo: `--seats` não existe mais (é `--libseat`, e passá-lo
 explicitamente falha com "not connected to seat manager" porque o serviço sobe
 fora de uma sessão de seat), e `tty0` não é VT de verdade — é alias do VT atual.
+
+### Pesquisa externa (01/12/2026) — o que foi aplicado
+
+Quatro investigações paralelas (assinatura de UKI, initramfs, stack Wayland,
+convenções do dinit). O que virou código:
+
+**dinit (a mais produtiva).** `depends-on = login.target` estava invertido — a
+camada certa é `depends-on = local.target` + `before = login.target`, senão o
+serviço (a) sobe junto com o alvo de login e (b) **morre quando ele para**.
+Corrigido nos três serviços (kmscon, agetty, agetty-serial). Além disso:
+`enable_service` agora usa `dinitctl --offline enable` (valida o nome e cria o
+link relativo) em vez de symlink manual; e o "mask" de `SEAT=none` deixou de ser
+`ln -sf /dev/null` — o dinit não tem mask, e um arquivo vazio carrega como
+serviço *internal* que reporta `STARTED` sem rodar nada. Agora a descrição do
+pacote é sombreada por um `type = internal` explícito, com o motivo escrito.
+
+**UKI atômica.** O `ukify` escrevia direto em `/boot/EFI/Linux/chimera.efi`, que
+é exatamente o caminho que a NVRAM aponta: queda de energia no meio = máquina
+sem boot e sem menu para escolher outro. Agora os dois caminhos (instalador e
+`chimera-kernel-refresh`) geram `.chimera.efi.new`, assinam com `sbctl sign -s`
+(entra no banco do sbctl), verificam com `sbctl verify --json` e só então movem,
+guardando a anterior como `chimera.efi.prev`.
+
+**Hook do kernel renomeado** de `50-booster` para `60-uki`: no Chimera,
+`/usr/lib/kernel.d/50-initramfs.sh` roda por ordem de nome e só regenera o
+`initrd.img` quando ele falta; com o hook antes dele, o initrd de resgate podia
+sair depois da UKI e ficar velho.
+
+**Screenlock trocado.** A pesquisa mostrou que swaylock 1.7 **não** funciona
+(falta `wlr-input-inhibitor`) e 1.8+ exige `ext-session-lock-v1`. Também não há
+`ext-idle-notify` no neuswc, então `swayidle` não existe aqui. O instalador agora
+compila o **physlock** (muennich): ele não fala Wayland — troca de VT e pede
+senha por PAM, o que nenhum cliente consegue falsificar desenhando por cima
+(é a falha histórica `swaylock#107`, marcada como segurança).
+
+### O que a pesquisa recomendou e eu NÃO apliquei
+
+- **TPM2/FIDO2 para LUKS**: o único caminho para unlock sub-segundo, mas
+  `systemd-cryptenroll` não está empacotado no Chimera e o plugin FIDO2 do
+  booster exige build com CGO. Fica como projeto à parte.
+- **Baixar o custo do keyslot** (`--iter-time 500 --pbkdf-memory 262144`, de
+  3,8 s para ~0,6-0,7 s): é uma decisão de segurança do usuário, não default.
+- **`mako` em vez de `dunst`** (112 KiB vs 245 KiB, layer-shell nativo): troca
+  fácil, mas muda a config que já está pronta; fica anotado.
+- **dbx via fwupd**: `sbctl enroll-keys --microsoft` **não instala dbx**, e sem
+  dbx o Secure Boot é decorativo contra loaders revogados. Aplicar dbx é
+  irreversível (pode matar mídia de resgate antiga), então vira aviso no fim da
+  instalação, não passo automático.
+
+### Correções de fato que a pesquisa trouxe
+
+- `neuswc` **tem** `wlr-layer-shell` v5 (eu tinha escrito que não). Falta
+  `ext-session-lock-v1`, `wlr-input-inhibitor`, idle-notify, xdg-activation,
+  screencopy e text-input-v3.
+- `booster` 0.13 está mantido (último commit 02/11/2026), suporta LUKS2
+  argon2id em Go com desempenho equivalente ao libargon2, e **exige**
+  `/etc/vconsole.conf` quando `vconsole: true` — arquivo que o instalador já
+  escreve, então não quebra.
+- `ukify` 256 **só aceita** `--signtool=sbsign|pesign` (enum, não caminho);
+  `systemd-sbsign` só existe do 257 em diante. O fluxo "gera sem assinatura e
+  assina com sbctl" é o correto para o Chimera hoje, não um paliativo.

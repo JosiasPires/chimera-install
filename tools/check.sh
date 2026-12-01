@@ -48,6 +48,20 @@ if awk '/sed -i [^-]/ && $0 !~ /^[[:space:]]*#/ {print NR": "$0; found=1}
     _rc=1
 fi
 
+# The installer is edited programmatically, and a botched slice once duplicated
+# the whole tail of the file -- main() ended up being called twice, so the
+# install ran twice. (A duplicate-function check is not usable here: die, msg
+# and sed_inplace are legitimately redefined inside the finish-script heredoc.)
+_maincalls=$(grep -c '^main "\$@"' chimera-install.sh)
+if [ "$_maincalls" != 1 ]; then
+    echo "FAILED: the main \"\$@\" call appears $_maincalls times (expected exactly 1)"
+    _rc=1
+fi
+if ! grep -q '^main "$@"' chimera-install.sh; then
+    echo "FAILED: the script never calls main"
+    _rc=1
+fi
+
 echo "checked $_n script(s)"
 [ "$_rc" = 0 ] && echo "OK" || echo "FAILURES"
 exit $_rc

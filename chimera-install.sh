@@ -1027,12 +1027,8 @@ package_list() {
     if [ "$NETSTACK" = networkmanager ] && [ "$NM_WIFI" = wpa_supplicant ]; then
         _pkgs="$_pkgs wpa_supplicant"
     fi
-    if [ "$SCREENLOCK" = yes ]; then
-        # swaylock 1.7 is built from source: 1.8+ requires ext-session-lock-v1,
-        # which neuswc does not implement, and the packaged version is 1.8
-        _pkgs="$_pkgs meson clang git wayland-devel wayland-protocols \
-        libxkbcommon-devel cairo-devel pango-devel gdk-pixbuf-devel pam-devel"
-    fi
+    # physlock is built from source (not packaged): a C program that needs PAM
+    [ "$SCREENLOCK" = yes ] && _pkgs="$_pkgs clang git pam-devel"
 
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
     [ "$ZRAM" = yes ] && _pkgs="$_pkgs util-linux-zramctl"
@@ -1104,9 +1100,16 @@ enable_service() {
         [ -e "$_cand" ] && _f=$_cand
     done
     [ -n "$_f" ] || { warn "service $_s not found, skipping"; return 0; }
+    # dinitctl --offline enable writes the relative link and validates that the
+    # service actually resolves; the manual symlink silently created links to
+    # names that did not exist
+    if tchroot "dinitctl --offline enable '$_s'" >/dev/null 2>&1; then
+        info "service enabled: $_s"
+        return 0
+    fi
     ln -sf "/usr/lib/dinit.d/$_s" "$TARGET/etc/dinit.d/boot.d/$_s" 2>/dev/null ||
         ln -sf "$_f" "$TARGET/etc/dinit.d/boot.d/$_s"
-    info "service enabled: $_s"
+    info "service enabled: $_s (manual symlink)"
 }
 
 configure_base() {
@@ -1202,9 +1205,20 @@ EOF
     else
         # mask, do not just "not enable": they arrive as dependencies (dbus and
         # polkit through librewolf/thunar) and would still be started
+        # dinit has no mask: an empty file still loads as an "internal service"
+        # that reports STARTED. Shadow the package description with an explicit
+        # one instead, so dinitctl status tells the truth about what happened.
         for _s in elogind polkitd dbus-daemon dinit-dbus turnstiled; do
-            [ -e "$TARGET/etc/dinit.d/$_s" ] && ln -sf /dev/null "$TARGET/etc/dinit.d/$_s" &&
-                info "seat none: masked $_s"
+            [ -e "$TARGET/etc/dinit.d/$_s" ] || [ -e "$TARGET/usr/lib/dinit.d/$_s" ] || continue
+            mkdir -p "$TARGET/etc/dinit.d"
+            cat >"$TARGET/etc/dinit.d/$_s" <<SEATOFF
+# written by chimera-install: SEAT=none
+# Deliberately neutralised: swc-launch (setuid) opens the DRM and input devices
+# itself, so no seat manager is needed. Delete this file (or switch to
+# SEAT=elogind) to bring $_s back.
+type = internal
+SEATOFF
+            info "seat none: $_s neutralised"
         done
     fi
     case $NETSTACK in
@@ -1719,10 +1733,30 @@ install_efistub() {
     [ -f "$TARGET$_initrd" ] || die "initramfs image $_initrd is missing"
 
     _primary=/boot/EFI/Linux/chimera.efi
-    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_primary" ||
+    # Build to a temporary name, sign it, then move it into place: without a
+    # bootloader there is no menu to catch a half-written image, and ukify
+    # writing straight to the path the NVRAM points at means a power cut leaves
+    # an unbootable machine. The previous image is kept as .prev.
+    _tmp=/boot/EFI/Linux/.chimera.efi.new
+    rm -f "$TARGET$_tmp"
+    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_tmp" ||
         die "ukify failed"
-    [ -f "$TARGET$_primary" ] || die "no UKI was produced"
+    [ -f "$TARGET$_tmp" ] || die "no UKI was produced"
+    if [ "$SECUREBOOT" = yes ]; then
+        # sign the temporary file, and add it to sbctl's database (-s) so
+        # "sbctl verify"/"sign-all" can see it later
+        tchroot "sbctl sign -s '$_tmp'" || { rm -f "$TARGET$_tmp"; die "could not sign the UKI"; }
+        if tchroot_out "sbctl verify --json '$_tmp'" | grep -q '"is_signed": *1'; then
+            info "UKI signed and verified"
+        else
+            warn "sbctl verify did not confirm the signature on the UKI"
+        fi
+    fi
+    [ -f "$TARGET$_primary" ] && cp -f "$TARGET$_primary" "$TARGET$_primary.prev" 2>/dev/null
+    mv -f "$TARGET$_tmp" "$TARGET$_primary" || die "could not move the UKI into place"
+    sync
     info "UKI: $_primary ($(du -h "$TARGET$_primary" | cut -f1))"
+    [ -f "$TARGET$_primary.prev" ] && info "previous UKI kept as chimera.efi.prev"
 
     if [ "$BOOT_FALLBACK" = yes ]; then
         _rescue=/boot/EFI/Linux/chimera-rescue.efi
@@ -1912,7 +1946,7 @@ install_kernel_refresh() {
 # Rebuild the per-kernel booster image and the boot entries / UKIs.
 # Chimera's base-kernel trigger runs every executable in /etc/kernel.d and
 # /usr/lib/kernel.d passing the kernel versions that changed, which is what
-# /etc/kernel.d/50-booster calls. Manual use:
+# /etc/kernel.d/60-uki calls. Manual use:
 #     chimera-kernel-refresh [kver...] [--force]
 set -u
 BOOTLOADER="@BOOTLOADER@"
@@ -1930,7 +1964,7 @@ sign_uki() {
     command -v sbctl >/dev/null 2>&1 || return 0
     for _f in "$@"; do
         [ -e "$_f" ] || continue
-        sbctl sign "$_f" >/dev/null 2>&1 || echo "chimera-kernel-refresh: could not sign $_f" >&2
+        sbctl sign -s "$_f" >/dev/null 2>&1 || echo "chimera-kernel-refresh: could not sign $_f" >&2
     done
 }
 
@@ -2044,9 +2078,19 @@ build_boot() {
             mkdir -p /boot/EFI/Linux /boot/EFI/BOOT
             uc=""
             [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
+            # temp + sign + move: a crash between here and the copy must not
+            # leave the path the firmware boots pointing at a partial file
+            _new=/boot/EFI/Linux/.chimera.efi.new
+            rm -f "$_new"
             ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
-                --cmdline "$CMDLINE" --uname "$kv" --output /boot/EFI/Linux/chimera.efi ||
-                return 1
+                --cmdline "$CMDLINE" --uname "$kv" --output "$_new" || return 1
+            if [ "$SECUREBOOT" = yes ] && command -v sbctl >/dev/null 2>&1; then
+                sbctl sign -s "$_new" >/dev/null 2>&1 || { rm -f "$_new"; return 1; }
+            fi
+            [ -f /boot/EFI/Linux/chimera.efi ] &&
+                cp -f /boot/EFI/Linux/chimera.efi /boot/EFI/Linux/chimera.efi.prev
+            mv -f "$_new" /boot/EFI/Linux/chimera.efi || return 1
+            sync
             cp /boot/EFI/Linux/chimera.efi /boot/EFI/BOOT/BOOTX64.EFI
             sign_uki /boot/EFI/Linux/chimera.efi /boot/EFI/BOOT/BOOTX64.EFI
             echo "chimera-kernel-refresh: UKI /boot/EFI/Linux/chimera.efi"
@@ -2096,13 +2140,13 @@ KREOF
 
     # the hook Chimera actually calls when the module tree changes
     mkdir -p "$TARGET/etc/kernel.d"
-    cat >"$TARGET/etc/kernel.d/50-booster" <<'KREOF'
+    cat >"$TARGET/etc/kernel.d/60-uki" <<'KREOF'
 #!/bin/sh
 # runs from Chimera's base-kernel trigger whenever a kernel module changes
 exec /usr/local/sbin/chimera-kernel-refresh --force "$@"
 KREOF
-    chmod 755 "$TARGET/etc/kernel.d/50-booster"
-    info "kernel.d hook installed: /etc/kernel.d/50-booster"
+    chmod 755 "$TARGET/etc/kernel.d/60-uki"
+    info "kernel.d hook installed: /etc/kernel.d/60-uki"
 }
 
 install_bootloader() {
@@ -2544,7 +2588,8 @@ install_kmscon() {
 # compositor on this same VT.
 type = process
 command = /usr/bin/kmscon --vt tty1
-depends-on = login.target
+depends-on = local.target
+before = login.target
 restart = true
 KMS
     enable_service kmscon
@@ -2566,7 +2611,8 @@ setup_autologin() {
 # written by chimera-install: log $USER_NAME in on the first console
 type = process
 command = /usr/bin/agetty --autologin $USER_NAME --noclear tty1 linux
-depends-on = login.target
+depends-on = local.target
+before = login.target
 restart = true
 EOF
     info "agetty autologin for $USER_NAME on tty1"
@@ -2579,7 +2625,8 @@ EOF
 # written by chimera-install: serial getty, so a headless machine is reachable
 type = process
 command = /usr/bin/agetty --noclear ttyS0 115200 vt100
-depends-on = login.target
+depends-on = local.target
+before = login.target
 restart = true
 AGSER
         ln -sf /etc/dinit.d/agetty-serial "$TARGET/etc/dinit.d/boot.d/agetty-serial"
@@ -3600,29 +3647,28 @@ EOR
 install_screenlock() {
     [ "$SCREENLOCK" = yes ] || return 0
     [ "$DESKTOP" = yes ] || return 0
-    msg "Building swaylock 1.7 (layer-shell)"
-    # 1.8 and later require ext-session-lock-v1, which neuswc does not
-    # implement; 1.7 has --layer-shell, which works on any layer-shell
-    # compositor. The packaged version in Chimera is the new one.
-    _src=/usr/local/src/swaylock
-    tchroot "rm -rf $_src && mkdir -p /usr/local/src && git clone --depth 1 --branch 1.7.3 https://github.com/swaywm/swaylock $_src" ||
-        { warn "could not clone swaylock 1.7.3"; return 0; }
-    tchroot "cd $_src && meson setup build --prefix=/usr/local -Dpam=enabled -Dgdk-pixbuf=disabled -Dman-pages=disabled && ninja -C build && ninja -C build install" ||
-        { warn "swaylock build failed"; return 0; }
+    msg "Building physlock (VT-level lock)"
+    # Why not a Wayland locker: swaylock 1.8+ needs ext-session-lock-v1, and
+    # 1.7 needs wlr-layer-shell *and* wlr-input-inhibitor. neuswc has
+    # wlr-layer-shell v5 but no input-inhibitor, so 1.7 dies with "failed to
+    # inhibit input"; gtklock/waylock/hyprlock need ext-session-lock-v1 too.
+    # physlock does not speak Wayland at all: it switches to a free VT and asks
+    # for the password through PAM, so no client can draw over it.
+    _src=/usr/local/src/physlock
+    tchroot "rm -rf $_src && mkdir -p /usr/local/src && git clone --depth 1 https://github.com/muennich/physlock $_src" ||
+        { warn "could not clone physlock"; return 0; }
+    tchroot "cd $_src && make CC=clang && make install PREFIX=/usr/local" ||
+        { warn "physlock build failed (needs pam-devel and clang)"; return 0; }
+    tchroot "chmod u+s /usr/local/bin/physlock" || warn "could not set the setuid bit on physlock"
     mkdir -p "$TARGET/etc/pam.d"
-    cat >"$TARGET/etc/pam.d/swaylock" <<'PAM'
+    cat >"$TARGET/etc/pam.d/physlock" <<'PAM'
 # written by chimera-install
 auth       include      system-login
 account    include      system-login
 password   include      system-login
 session    include      system-login
 PAM
-    if tchroot "/usr/local/bin/swaylock --help 2>&1 | grep -q layer-shell"; then
-        info "swaylock: --layer-shell available"
-    else
-        warn "swaylock built but --layer-shell is not listed; super+l may not work"
-    fi
-    [ "$SEAT" = elogind ] || warn "SEAT=none: PAM's pam_elogind module has no session to report to"
+    info "physlock installed (super+l); -d detaches, useful in suspend hooks"
 }
 
 install_wallpaper() {
@@ -3727,9 +3773,9 @@ BASECONF
                 printf '# bind key f         logo        spawn librewolf   # BROWSER=none\n'
             fi
             if [ "$SCREENLOCK" = yes ]; then
-                printf 'bind key l         logo        spawn /usr/local/bin/swaylock --layer-shell -f -c 111111\n'
+                printf 'bind key l         logo        spawn /usr/local/bin/physlock -d\n'
             else
-                printf '# bind key l         logo        spawn swaylock --layer-shell -f   # SCREENLOCK=no\n'
+                printf '# bind key l         logo        spawn physlock -d   # SCREENLOCK=no\n'
             fi
             if tchroot "command -v rofi >/dev/null 2>&1"; then
                 printf 'bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
