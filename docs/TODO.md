@@ -1065,3 +1065,29 @@ senha por PAM, o que nenhum cliente consegue falsificar desenhando por cima
 - `ukify` 256 **só aceita** `--signtool=sbsign|pesign` (enum, não caminho);
   `systemd-sbsign` só existe do 257 em diante. O fluxo "gera sem assinatura e
   assina com sbctl" é o correto para o Chimera hoje, não um paliativo.
+
+### Ciclo completo validado sem intervenção (01/12/2026)
+
+`tools/qemu-test.py --answers local-test/answers-2f-sb.txt --phase2 --sb` rodou
+sozinho do começo ao fim, e o sistema resultante:
+
+```
+/boot/initrd.img-7.3.7-0-generic   12,2 MB   (booster; era 65 MB do initramfs-tools)
+/boot/EFI/Linux/chimera.efi        25,1 MB   (era 79 MB)
+/boot/EFI/Linux/chimera.efi.prev   79,1 MB   (a anterior, preservada)
+sbctl: Setup Mode ✓ Disabled · Secure Boot ✓ Enabled · chimera.efi ✓ signed
+
+boot: BdsDxe: starting Boot0004 "Chimera Linux" -> \EFI\Linux\chimera.efi
+      Enter passphrase for cryptroot: *** -> Unlocking... -> zram-device@zram0
+```
+
+Nenhuma linha `Begin: Loading essential drivers` — o initramfs é o booster.
+
+O caminho até aqui exigiu quatro correções que só o teste ponta a ponta
+revelaria: `sbctl` só assina `*.efi` (o temporário era `.chimera.efi.new`), o
+hook de refresh não escondia o `apk-dist` (módulos duplicados quebravam o
+`booster build`), a fase 2 não tinha retry de `apk` (um `DNS: transient error`
+derrubou a instalação inteira uma vez) e o `INITRAMFS_TYPE` chegou truncado numa
+das gerações — para esse último, que eu não consegui reproduzir, o instalador
+agora **verifica** cada valor substituído no helper e aborta se divergir, e o
+helper normaliza o valor em runtime.

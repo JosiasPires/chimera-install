@@ -605,6 +605,8 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
 | `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
 | `SEAT=none`/`SCREENLOCK`/cports | implemented, not exercised end to end |
+| full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
+| notifications | mako (dunst is X11-only here and could not start) |
 
 Known blockers and their workarounds are exactly the ones listed in
 [§13](#13-troubleshooting).
