@@ -2404,7 +2404,12 @@ install_extras() {
         fi
     fi
 
-    # screenshot scripts (swcsnap ships with neuswc)
+    # screenshot scripts (swcsnap ships with neuswc, chum is only needed for
+    # the area selection)
+    mkdir -p "$TARGET$_h/bin"
+    have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/bin/fullscreenshot.sh" \
+        "$EXTRAS_URL/scripts/fullscreenshot.sh" 2>/dev/null &&
+        chmod 755 "$TARGET$_h/bin/fullscreenshot.sh"
     if [ "$CHUM" = yes ]; then
         mkdir -p "$TARGET$_h/bin"
         have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/bin/selectscreenshot.sh" \
@@ -2452,46 +2457,52 @@ finish_wayland_stack() {
         # upstream does not parse: the parser rejects inline comments
         # ("invalid value for '5 # max of 10' for 'workspaces'")
         sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
-        # keybinds: Shift as the modifier, same layout as the reference
-        # dotfiles (Shift+Enter opens the terminal, Shift+p the launcher,
-        # Shift+j/k to move focus, Shift+h/l to resize the master area)
+        # keybinds mirror the river config from the reference dotfiles: Super is
+        # the modifier, Super+t terminal, Super+a launcher, Super+p area
+        # screenshot, Super+e file manager, Super+Ctrl arrows focus, Super+Shift
+        # arrows resize, Super+1..5 workspaces, Super+click move/resize/float.
+        # Actions bswc does not have (zoom, absolute move, fullscreen) are left
+        # out on purpose instead of mapped to something else.
         sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d' -e '/^bind /d'
         {
-            printf '\n# written by chimera-install\n'
-            printf 'bind key Return shift      spawn footclient\n'
+            printf '\n# written by chimera-install (Super = logo, like river)\n'
+            printf 'bind key t         logo        spawn footclient\n'
             if tchroot "command -v rofi >/dev/null 2>&1"; then
-                printf 'bind key p      shift      spawn rofi -show drun\n'
-                printf 'bind key d      shift      spawn rofi -show run\n'
+                printf 'bind key a         logo        spawn rofi -show drun\n'
+                printf 'bind key v         logo        spawn rofi -show run\n'
             else
-                printf '# bind key p    shift      spawn rofi -show drun\n'
+                printf '# bind key a        logo        spawn rofi -show drun\n'
             fi
             if tchroot "command -v thunar >/dev/null 2>&1"; then
-                printf 'bind key e      shift      spawn thunar\n'
+                printf 'bind key e         logo        spawn thunar\n'
             else
-                printf '# bind key e    shift      spawn thunar\n'
+                printf '# bind key e        logo        spawn thunar\n'
             fi
             if tchroot "command -v chum >/dev/null 2>&1"; then
-                printf 'bind key s      shift      spawn %s/bin/selectscreenshot.sh\n' "$_home"
+                printf 'bind key p         logo        spawn %s/bin/selectscreenshot.sh\n' "$_home"
             else
-                printf '# bind key s    shift      spawn ~/bin/selectscreenshot.sh\n'
+                printf '# bind key p        logo        spawn ~/bin/selectscreenshot.sh\n'
             fi
-            printf '# bind key f    shift      spawn firefox      # no browser installed\n'
-            printf '# bind key l    shift      spawn swaylock      # no wlroots lock for swc\n'
+            if tchroot "command -v swcsnap >/dev/null 2>&1"; then
+                printf 'bind key Print     none        spawn %s/bin/fullscreenshot.sh\n' "$_home"
+            fi
+            printf '# bind key f         logo        spawn librewolf   # no browser installed\n'
+            printf '# bind key l         logo        spawn hyprlock    # no swc-compatible locker\n'
+            printf '# bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
             printf '\n'
-            printf 'bind key e      shift,ctrl quit\n'
-            printf 'bind key q      shift,ctrl kill_sel\n'
-            printf 'bind key k      shift      focus_next\n'
-            printf 'bind key j      shift      focus_prev\n'
-            printf 'bind key k      shift,ctrl master_next\n'
-            printf 'bind key j      shift,ctrl master_prev\n'
-            printf 'bind key l      shift      master_resize  50\n'
-            printf 'bind key h      shift      master_resize -50\n'
-            printf 'bind key space  shift      toggle_float\n'
-            printf 'bind key space  shift,ctrl toggle_float_global\n'
-            printf '\nbind button left  ctrl mouse_move\nbind button right ctrl mouse_resize\n\n'
+            printf 'bind key q         logo        kill_sel\n'
+            printf 'bind key q         shift,logo  quit\n'
+            printf 'bind key w         logo        toggle_float\n'
+            printf 'bind key Right     logo,ctrl   focus_next\n'
+            printf 'bind key Left      logo,ctrl   focus_prev\n'
+            printf 'bind key k         shift,logo  master_next\n'
+            printf 'bind key j         shift,logo  master_prev\n'
+            printf 'bind key Right     shift,logo  master_resize  50\n'
+            printf 'bind key Left      shift,logo  master_resize -50\n'
+            printf '\nbind button left   logo mouse_move\nbind button right  logo mouse_resize\nbind button middle logo toggle_float\n\n'
             for _w in 1 2 3 4 5; do
-                printf 'bind key %s shift      workspace_goto %s\n' "$_w" "$_w"
-                printf 'bind key %s shift,ctrl workspace_moveto %s\n' "$_w" "$_w"
+                printf 'bind key %s         logo        workspace_goto %s\n' "$_w" "$_w"
+                printf 'bind key %s         shift,logo  workspace_moveto %s\n' "$_w" "$_w"
             done
         } >>"$TARGET$_conf"
         chmod 644 "$TARGET$_conf"
