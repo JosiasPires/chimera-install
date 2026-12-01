@@ -1,31 +1,23 @@
 [global]
-frame_width = 1
-frame_color = "#7DAEA3"
-separator_color= "#D4BE98"
-highlight = "#D3869B"
-background = "#24242480"
-foreground = "#D4BE98"
-corner_radius = 5
-corners = top-left,bottom
-offset = (15, 25)
-gap_size = 5
-format = "<b>󰁕 %a</b>\n%s\n<i>%b</i>"
-font = "SpaceMono Nerd Font"
+    font = SpaceMono Nerd Font 10
+    frame_width = 1
+    frame_color = "#7DAEA3"
+    corner_radius = 5
+    offset = 15x25
+    gap_size = 5
+    width = 320
+    origin = top-right
+    background = "#242424ee"
+    foreground = "#D4BE98"
+    format = "<b>%a</b>\n%s"
+    ignore_newline = no
 
 [urgency_low]
-background = "#242424ee"
-foreground = "#D4BE98"
-frame_color = "#7DAEA3"
-default_icon = "~/.config/dunst/icons/bell-badge-low.svg"
+    background = "#242424cc"
 
 [urgency_normal]
-background = "#242424ee"
-foreground = "#D4BE98"
-frame_color = "#89B482"
-default_icon = "~/.config/dunst/icons/bell-badge.svg"
+    frame_color = "#89B482"
 
 [urgency_critical]
-background = "#242424ee"
-foreground = "#D4BE98"
-frame_color = "#EA6962"
-default_icon = "~/.config/dunst/icons/alert-decagram.svg"
+    frame_color = "#EA6962"
+    timeout = 0

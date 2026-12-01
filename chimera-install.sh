@@ -2046,6 +2046,13 @@ error_symbol = "[❯](bold red)"
 STARS
     fi
 
+    cat >"$TARGET$_h/.blerc" <<'BLERC'
+# ble.sh tweaks (same idea as the reference dotfiles, but minimal)
+bleopt complete_auto_history=1
+bleopt highlight_syntax=1
+ble-bind -m emacs -f 'C-h' 'kill-region-or kill-backward-uword'
+BLERC
+
     cat >"$TARGET$_h/.bashrc" <<'BASHRC'
 # written by chimera-install
 [[ $- != *i* ]] && return
@@ -2102,7 +2109,8 @@ install_wallust() {
     [ -n "$_h" ] || _h=/root
 
     mkdir -p "$TARGET$_h/.config/wallust/templates" "$TARGET$_h/.config/foot" \
-             "$TARGET$_h/.config/gtk-3.0"
+             "$TARGET$_h/.config/gtk-3.0" "$TARGET$_h/.config/rofi" \
+             "$TARGET$_h/.config/dunst" "$TARGET$_h/.config/wallust"
 
     # foot: an include file with the [colors] section
     cat >"$TARGET$_h/.config/wallust/templates/foot.ini" <<'T'
@@ -2158,17 +2166,47 @@ export WALLUST_FG='{{foreground}}'
 export WALLUST_ACCENT='{{color4}}'
 T
 
+    cat >"$TARGET$_h/.config/wallust/templates/roficolors.rasi" <<'T'
+* {
+    background: #{{background}};
+    foreground: #{{foreground}};
+    accent:     #{{color4}};
+}
+T
+
+    cat >"$TARGET$_h/.config/wallust/templates/dunstrc" <<'T'
+[global]
+    font = SpaceMono Nerd Font 10
+    frame_width = 1
+    frame_color = "#{{color4}}"
+    corner_radius = 5
+    offset = 15x25
+    gap_size = 5
+    width = 320
+    origin = top-right
+    background = "#{{background}}ee"
+    foreground = "#{{foreground}}"
+    format = "<b>%a</b>\n%s"
+
+[urgency_normal]
+    frame_color = "#{{color2}}"
+
+[urgency_critical]
+    frame_color = "#{{color1}}"
+    timeout = 0
+T
+
     cat >"$TARGET$_h/.config/wallust/wallust.toml" <<'T'
-# written by chimera-install
-# run: wallust run ~/wallpaper.jpg
-# every [templates] entry is regenerated from the image in one go
+# written by chimera-install -- run: wallust run ~/wallpaper.jpg
 templates = "~/.config/wallust/templates"
 
 [templates]
-foot = { template = "foot.ini", target = "~/.config/foot/colors.ini" }
-starship = { template = "starship.toml", target = "~/.config/wallust/starship-palette.toml" }
-gtk = { template = "gtk.css", target = "~/.config/gtk-3.0/gtk.css" }
-sequences = { template = "sequences.sh", target = "~/.config/wallust/sequences.sh" }
+foot      = { template = "foot.ini",       target = "~/.config/foot/colors.ini" }
+rofi      = { template = "roficolors.rasi", target = "~/.config/rofi/colors.rasi" }
+dunst     = { template = "dunstrc",        target = "~/.config/dunst/dunstrc" }
+gtk       = { template = "gtk.css",        target = "~/.config/gtk-3.0/gtk.css" }
+starship  = { template = "starship.toml",  target = "~/.config/wallust/starship-palette.toml" }
+shell     = { template = "sequences.sh",   target = "~/.config/wallust/sequences.sh" }
 T
 
     # foot only reads it if the include is there
@@ -2414,40 +2452,47 @@ finish_wayland_stack() {
         # upstream does not parse: the parser rejects inline comments
         # ("invalid value for '5 # max of 10' for 'workspaces'")
         sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
-        # rewrite the keybinds: super = "logo" in bswc. A binding is only
-        # written when its program exists, otherwise it stays commented with
-        # the command that would go there.
+        # keybinds: Shift as the modifier, same layout as the reference
+        # dotfiles (Shift+Enter opens the terminal, Shift+p the launcher,
+        # Shift+j/k to move focus, Shift+h/l to resize the master area)
         sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d' -e '/^bind /d'
         {
-            printf '\n# written by chimera-install (super = logo)\n'
-            printf 'bind key t logo spawn footclient\n'
-            if tchroot "command -v thunar >/dev/null 2>&1"; then
-                printf 'bind key e logo spawn thunar\n'
-            else
-                printf '# bind key e logo spawn thunar          # thunar not installed\n'
-            fi
+            printf '\n# written by chimera-install\n'
+            printf 'bind key Return shift      spawn footclient\n'
             if tchroot "command -v rofi >/dev/null 2>&1"; then
-                printf 'bind key a logo spawn rofi -show drun\n'
-            elif tchroot "command -v neumenu_run >/dev/null 2>&1"; then
-                printf 'bind key a logo spawn neumenu_run\n'
+                printf 'bind key p      shift      spawn rofi -show drun\n'
+                printf 'bind key d      shift      spawn rofi -show run\n'
             else
-                printf '# bind key a logo spawn rofi -show drun # no app menu installed\n'
+                printf '# bind key p    shift      spawn rofi -show drun\n'
             fi
-            if tchroot "command -v firefox >/dev/null 2>&1"; then
-                printf 'bind key f logo spawn firefox\n'
+            if tchroot "command -v thunar >/dev/null 2>&1"; then
+                printf 'bind key e      shift      spawn thunar\n'
             else
-                printf '# bind key f logo spawn firefox         # no browser installed\n'
+                printf '# bind key e    shift      spawn thunar\n'
             fi
-            if tchroot "command -v chum >/dev/null 2>&1" && tchroot "command -v swcsnap >/dev/null 2>&1"; then
-                printf 'bind key p logo spawn %s/bin/selectscreenshot.sh\n' "$_home"
-            elif tchroot "command -v swcsnap >/dev/null 2>&1"; then
-                printf 'bind key p logo spawn swcsnap image ~/shot.ppm\n'
-            elif tchroot "command -v grim >/dev/null 2>&1" && tchroot "command -v slurp >/dev/null 2>&1"; then
-                printf 'bind key p logo spawn sh -c \'grim -g "$(slurp)" ~/screenshot-$(date +%%s).png\'\n'
+            if tchroot "command -v chum >/dev/null 2>&1"; then
+                printf 'bind key s      shift      spawn %s/bin/selectscreenshot.sh\n' "$_home"
             else
-                printf '# bind key p logo spawn swcsnap         # no screenshot tool (neuswc ships swcsnap)\n'
+                printf '# bind key s    shift      spawn ~/bin/selectscreenshot.sh\n'
             fi
-            printf '# bind key l logo spawn swaylock        # no screen locker for swc yet\n'
+            printf '# bind key f    shift      spawn firefox      # no browser installed\n'
+            printf '# bind key l    shift      spawn swaylock      # no wlroots lock for swc\n'
+            printf '\n'
+            printf 'bind key e      shift,ctrl quit\n'
+            printf 'bind key q      shift,ctrl kill_sel\n'
+            printf 'bind key k      shift      focus_next\n'
+            printf 'bind key j      shift      focus_prev\n'
+            printf 'bind key k      shift,ctrl master_next\n'
+            printf 'bind key j      shift,ctrl master_prev\n'
+            printf 'bind key l      shift      master_resize  50\n'
+            printf 'bind key h      shift      master_resize -50\n'
+            printf 'bind key space  shift      toggle_float\n'
+            printf 'bind key space  shift,ctrl toggle_float_global\n'
+            printf '\nbind button left  ctrl mouse_move\nbind button right ctrl mouse_resize\n\n'
+            for _w in 1 2 3 4 5; do
+                printf 'bind key %s shift      workspace_goto %s\n' "$_w" "$_w"
+                printf 'bind key %s shift,ctrl workspace_moveto %s\n' "$_w" "$_w"
+            done
         } >>"$TARGET$_conf"
         chmod 644 "$TARGET$_conf"
         info "bswc config: $_conf (user $_user)"
