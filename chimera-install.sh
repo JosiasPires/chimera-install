@@ -2035,12 +2035,15 @@ install_wayland_stack_prebuilt() {
         [ -f "$TARGET/tmp/prebuilt.json" ] && _idx=$(cat "$TARGET/tmp/prebuilt.json")
     fi
     _urls=""
+    # GitHub answers with compact, single-line JSON when it is not asked for
+    # pretty printing, so split on commas and tolerate any spacing after "name":
+    _names=$(tr ',' '\n' <"$TARGET/tmp/prebuilt.json" 2>/dev/null)
     for _p in $_pk; do
-        _f=$(printf '%s\n' "$_idx" |
-            grep -o "\"name\": \"$_p-[0-9][^\"]*\.apk\"" |
-            sed 's/.*name": "//; s/"$//' | sort -rV | head -1)
-        if [ -n "$_f" ]; then
-            _urls="$_urls $_base/$_f"
+        _v=$(printf '%s\n' "$_names" |
+            sed -n "s/.*\"name\": *\"$_p-\([0-9][^\"]*\)\.apk\".*/\1/p" |
+            sort -rV | head -1)
+        if [ -n "$_v" ]; then
+            _urls="$_urls $_base/$_p-$_v.apk"
         else
             warn "prebuilt package not found: $_p"
         fi
