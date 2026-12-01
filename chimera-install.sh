@@ -2024,13 +2024,16 @@ install_wayland_stack_cports() {
 # failed clone used to abort the whole install. Retry a few times before giving up.
 tclone() { # <cd dir> <dest name> <url> [branch]
     _tc=0
-    while [ "$_tc" -lt 4 ]; do
-        # $4 is optional (branch); with `set -u` a bare $4 aborts the install
-        tchroot "cd $1 && rm -rf $2 && git clone --depth 1 ${4:-} $3 $2" && return 0
+    while [ "$_tc" -lt 3 ]; do
+        # $4 is optional (branch); with `set -u` a bare $4 aborts the install.
+        # The low-speed settings make git give up on a stalled transfer instead
+        # of hanging forever: sr.ht accepts the connection and then says nothing,
+        # which is what made a retry loop look like an endless build.
+        tchroot "cd $1 && rm -rf $2 && git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=25 clone --depth 1 ${4:-} $3 $2" && return 0
         _tc=$((_tc + 1))
-        [ "$_tc" -ge 4 ] && return 1
-        warn "clone of $2 failed, retrying ($_tc/3)"
-        sleep 3
+        [ "$_tc" -ge 3 ] && return 1
+        warn "clone of $2 failed, retrying ($_tc/2)"
+        sleep 5
     done
     return 1
 }
