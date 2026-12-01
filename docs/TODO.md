@@ -903,3 +903,21 @@ módulos). O `linux-tiny` do chimera-suckless ataca exatamente isso: 1115
 `CONFIG_*=y`, zero módulos, sem áudio/debug embutido — e o "~110 MB idle" deles
 é medido **no tty**, sem compositor; com o desktop o número deles fica perto do
 nosso.
+
+### Lição: assinatura no `ukify` exige as chaves antes do build
+
+Com `SECUREBOOT=yes`, `install_uki`/`install_efistub` passavam
+`--secureboot-private-key=/var/lib/sbctl/keys/db/db.key` para o `ukify`, mas as
+chaves só nasciam dentro de `sign_efi_files()`, que roda **depois** do build. O
+resultado era só `[error] ukify failed`, sem nenhuma pista — o instalador
+chegava ao fim da cópia do sistema (4,8 GB escritos) e morria no último passo.
+
+Agora existe `sbctl_ensure_keys()`, chamada antes de `install_bootloader`: cria
+as chaves e, se o firmware estiver em setup mode, inscreve (`--microsoft` com
+`SBCTL_MS=yes`). Os argumentos de assinatura só são passados quando
+`db.key` existe de fato; caso contrário o build sai não assinado e
+`sign_efi_files()` assina depois.
+
+Regra geral que vale para o resto do script: **qualquer argumento que aponte
+para um arquivo gerado por outro passo tem que ser condicional** — o `die` de
+um `ukify`/`booster`/`apk` não diz qual arquivo faltou.
