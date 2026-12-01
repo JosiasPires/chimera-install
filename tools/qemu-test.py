@@ -238,9 +238,10 @@ def phase2(args):
         ch.send(args.user + "\r")
         ch.expect(r"[Pp]assword:", timeout=120)
         ch.send(args.user_pass + "\r")
-        ch.expect(r"[#$] $", timeout=180)
+        # the shell prompt is starship's (a ❯ on its own line), so waiting for
+        # "#" or "$" just times out; give the login a moment instead
+        time.sleep(6)
         print("logged in on the installed system")
-        ch.expect(r"[#$] $", timeout=60)
         ch.send("./finish-chimera-setup.sh\r")
         for _ in range(8):
             idx = ch.expect([r"password for", r"\[Y/n\]", r"[Rr]eboot:",

@@ -921,3 +921,38 @@ as chaves e, se o firmware estiver em setup mode, inscreve (`--microsoft` com
 Regra geral que vale para o resto do script: **qualquer argumento que aponte
 para um arquivo gerado por outro passo tem que ser condicional** — o `die` de
 um `ukify`/`booster`/`apk` não diz qual arquivo faltou.
+
+### Duas fases + Secure Boot: validado (01/12/2026)
+
+A combinação que faltava, com firmware OVMF em setup mode (`--sb` no harness):
+
+1. **fase 1** — instalação completa (14 min, 4,97 GB). Antes de montar qualquer
+   imagem, `sbctl_ensure_keys` cria as chaves e inscreve as do firmware em setup
+   mode (`Enrolled keys to the EFI variables!`); as UKIs são geradas **sem
+   assinatura** e assinadas com `sbctl sign`.
+2. **reboot** — o firmware carrega a UKI assinada e o Secure Boot fica ativo: o
+   DVD não assinado passa a ser recusado (`Access Denied -- rejected probably by
+   Secure Boot`), que é a prova de que a política está sendo aplicada.
+3. **fase 2** — `~/finish-chimera-setup.sh` em 2m09s: compila o booster, gera as
+   UKIs definitivas e assina as três:
+   ```
+   /boot/EFI/BOOT/BOOTX64.EFI     Signed: ✓ Signed
+   /boot/EFI/Linux/chimera.efi    Signed: ✓ Signed
+   ```
+4. **reboot** — `Boot0004 "Chimera Linux"` → `\EFI\Linux\chimera.efi`, LUKS
+   desbloqueado pelo booster, sem nenhuma linha do initramfs-tools.
+5. **`sbctl status` no sistema instalado**:
+   ```
+   Owner GUID:   1dceffb5-4f05-44e2-a951-844ad4918642
+   Setup Mode:   ✓ Disabled
+   Secure Boot:  ✓ Enabled
+   Vendor Keys:  microsoft
+   ```
+
+O bloqueio real era simples e invisível: `ukify` assina chamando **`sbsign`**, e
+o Chimera não empacota `sbsigntools` nem `sbsign` (404 em `main` e em `user`).
+Qualquer `--secureboot-*` no `ukify` morre com
+`ValueError: sbsign, required for signing, is not installed`. Agora a imagem é
+gerada limpa e assinada depois com `sbctl`, inclusive no
+`chimera-kernel-refresh` (senão uma atualização de kernel deixaria a UKI sem
+assinatura e o boot morreria no firmware).
