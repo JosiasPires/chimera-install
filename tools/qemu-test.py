@@ -251,12 +251,15 @@ def phase2(args):
         print("logged in on the installed system")
         ch.send("./finish-chimera-setup.sh\r")
         for _ in range(8):
-            # doas prints "doas (user@host) password:", not "password for"
-            idx = ch.expect([r"[Pp]assword:|\[Y/n\]", r"[Rr]eboot:",
+            # doas prints "doas (user@host) password:"; apk is run with
+            # --interactive=no, so a [Y/n] here means something else changed
+            idx = ch.expect([r"[Pp]assword:", r"\[Y/n\]", r"[Rr]eboot:",
                              r"Traceback|FAIL|\[x\]"], timeout=1800)
             if idx == 0:
                 ch.send(args.user_pass + "\r")
             elif idx == 1:
+                ch.send("y\r")
+            elif idx == 2:
                 # "Reboot: ..." is the last line the finish script prints
                 print("phase 2 finished")
                 if "Reboot:" not in log_text():

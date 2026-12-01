@@ -1891,7 +1891,7 @@ die() { printf '\033[1;31m==>[x]\033[0m %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || die "run as a normal user, not root"
 
 msg "1/5 installing the Go toolchain"
-doas apk add go git || die "could not install go/git"
+doas apk --interactive=no add go git || die "could not install go/git"
 
 msg "2/5 building booster 0.13"
 _tmp=$(mktemp -d)
@@ -1916,7 +1916,7 @@ doas /usr/local/sbin/chimera-kernel-refresh --force || die "kernel refresh faile
 
 msg "5/5 Secure Boot"
 if [ "@SECUREBOOT@" = yes ]; then
-    doas apk add sbctl || die "could not install sbctl"
+    doas apk --interactive=no add sbctl || die "could not install sbctl"
     doas sbctl create-keys >/dev/null 2>&1 || true
     # enrolling only works while the firmware is in setup mode; doing it after
     # the first boot is fine because that boot used the unsigned stub
