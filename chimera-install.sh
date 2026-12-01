@@ -1751,7 +1751,13 @@ finish_wayland_stack() {
     tchroot "mkdir -p /etc/bswc"
     if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
         cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET/etc/bswc/bswc.conf"
-        sed_inplace "$TARGET/etc/bswc/bswc.conf" 's/^\(terminal.*=\).*/\1 foot/' 2>/dev/null || true
+        # bswc refuses to start without a config file ("failed to load bswc
+        # config file"), and the example shipped upstream cannot be used as is:
+        # the parser rejects inline comments ("invalid value for '5 # max of 10'")
+        if [ -f "$TARGET/etc/bswc/bswc.conf" ]; then
+            sed_inplace "$TARGET/etc/bswc/bswc.conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
+            sed_inplace "$TARGET/etc/bswc/bswc.conf" 's/^\(terminal.*=\).*/\1 foot/' 2>/dev/null || true
+        fi
         info "installed /etc/bswc/bswc.conf"
     fi
 
@@ -1775,7 +1781,9 @@ export MOZ_ENABLE_WAYLAND=1
     [ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
         wbg /usr/share/backgrounds/bacher-erloest.jpg
 ) &
-exec bswc 2>&1 | logger -t bswc
+# bswc has to go through the setuid swc-launch wrapper: it owns the DRM
+# master and the VT, and the compositor connects to it over a socket
+exec swc-launch bswc 2>&1 | logger -t bswc
 EOS
         chmod 755 "$TARGET$_home/start-bswc.sh"
         tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
