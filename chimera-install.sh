@@ -2410,6 +2410,14 @@ install_extras() {
     have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/bin/fullscreenshot.sh" \
         "$EXTRAS_URL/scripts/fullscreenshot.sh" 2>/dev/null &&
         chmod 755 "$TARGET$_h/bin/fullscreenshot.sh"
+    # power menu (rofi + loginctl, works with elogind under dinit)
+    if [ "$ROFI" = yes ]; then
+        mkdir -p "$TARGET$_h/.local/bin"
+        have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/.local/bin/powermenu" \
+            "$EXTRAS_URL/scripts/powermenu" 2>/dev/null &&
+            chmod 755 "$TARGET$_h/.local/bin/powermenu"
+    fi
+
     if [ "$CHUM" = yes ]; then
         mkdir -p "$TARGET$_h/bin"
         have curl && curl -fsSL --max-time 20 -o "$TARGET$_h/bin/selectscreenshot.sh" \
@@ -2488,7 +2496,11 @@ finish_wayland_stack() {
             fi
             printf '# bind key f         logo        spawn librewolf   # no browser installed\n'
             printf '# bind key l         logo        spawn hyprlock    # no swc-compatible locker\n'
-            printf '# bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
+            if tchroot "command -v rofi >/dev/null 2>&1"; then
+                printf 'bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
+            else
+                printf '# bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
+            fi
             printf '\n'
             printf 'bind key q         logo        kill_sel\n'
             printf 'bind key q         shift,logo  quit\n'
