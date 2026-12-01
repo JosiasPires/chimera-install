@@ -96,6 +96,10 @@ PPD="no"                  # power-profiles-daemon (power-saver/balanced/performa
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
+# prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
+# the chimera-suckless overlay; override to use your own repository.
+PREBUILT_REPO="https://josiaspires.github.io/chimera-suckless/user/x86_64"
+PREBUILT_KEY="https://raw.githubusercontent.com/JosiasPires/chimera-suckless/main/keys/ci.rsa.pub"
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -544,6 +548,7 @@ wizard() {
         DRM_DRIVER=$MENU_RESULT
         menu "Wayland stack source" "How should the compositor stack be built?" git \
             "git|clone and build from source (git.sr.ht / codeberg)" \
+            "prebuilt|install .apk packages built in CI (no compiler, no sr.ht) " \
             "cports|use the cports templates from this repository"
         DESKTOP_SOURCE=$MENU_RESULT
         if [ "$DESKTOP_SOURCE" = cports ]; then
@@ -1923,6 +1928,10 @@ install_wayland_stack() {
         install_wayland_stack_cports
         return 0
     fi
+    if [ "$DESKTOP_SOURCE" = prebuilt ]; then
+        install_wayland_stack_prebuilt
+        return 0
+    fi
 
     msg "Building the bswc Wayland stack from source"
 
@@ -1996,6 +2005,30 @@ install_wayland_stack() {
         die "could not install bswc"
     # the config itself is written to ~/.config by finish_wayland_stack
 
+    finish_wayland_stack
+}
+
+# Prebuilt path: the bswc stack as .apk packages built in CI. Nothing is
+# compiled here, so it works when sr.ht is unreachable and takes seconds.
+install_wayland_stack_prebuilt() {
+    msg "Installing the bswc stack from prebuilt packages"
+    mkdir -p "$TARGET/etc/apk/keys" "$TARGET/etc/apk/repositories.d"
+    if have curl; then
+        curl -fsSL --max-time 60 -o "$TARGET/etc/apk/keys/ci.rsa.pub" "$PREBUILT_KEY" ||
+            die "could not fetch the package signing key from $PREBUILT_KEY"
+    else
+        die "curl is needed to fetch the prebuilt repository key"
+    fi
+    printf '%s\n' "$PREBUILT_REPO" >"$TARGET/etc/apk/repositories.d/10-prebuilt.list"
+    chmod 644 "$TARGET/etc/apk/keys/ci.rsa.pub" "$TARGET/etc/apk/repositories.d/10-prebuilt.list"
+    tchroot "apk update" || warn "apk update reported problems"
+    _pk="neuwld neuswc neuipc bswc"
+    [ "$MOJITO" = yes ] && _pk="$_pk mojito"
+    [ "$HST" = yes ] && _pk="$_pk hst"
+    [ "$WAWA" = yes ] && _pk="$_pk wawa"
+    [ "$NEUMENU" = yes ] && _pk="$_pk neumenu"
+    tchroot "apk add $_pk" || die "could not install the prebuilt stack ($_pk)"
+    info "installed: $_pk"
     finish_wayland_stack
 }
 
@@ -2570,13 +2603,26 @@ finish_wayland_stack() {
     _user=${USER_NAME:-root}
 
     _conf="$_home/.config/bswc/bswc.conf"
+    mkdir -p "$TARGET$(dirname "$_conf")"
     if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
-        mkdir -p "$TARGET$(dirname "$_conf")"
         cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET$_conf"
         # bswc refuses to start without a config file, and the example shipped
         # upstream does not parse: the parser rejects inline comments
         # ("invalid value for '5 # max of 10' for 'workspaces'")
         sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
+    else
+        # prebuilt packages: no source tree to copy the example from, so write
+        # the base settings by hand (the binds are appended below in both cases)
+        cat >"$TARGET$_conf" <<'BASECONF'
+set motion_throttle_hz 85
+set border_col_active 0x060a07
+set border_col_normal 0xe6e1dc
+set border_width 4
+set master_width 60
+set gaps 50
+set workspaces 5
+BASECONF
+    fi
         # keybinds mirror the river config from the reference dotfiles: Super is
         # the modifier, Super+t terminal, Super+a launcher, Super+p area
         # screenshot, Super+e file manager, Super+Ctrl arrows focus, Super+Shift
@@ -2631,9 +2677,6 @@ finish_wayland_stack() {
         } >>"$TARGET$_conf"
         chmod 644 "$TARGET$_conf"
         info "bswc config: $_conf (user $_user)"
-    else
-        warn "src/bswc.conf.example not found, bswc will not start without a config"
-    fi
 
     mkdir -p "$TARGET$_home"
     cat >"$TARGET$_home/start-bswc.sh" <<'EOS'
