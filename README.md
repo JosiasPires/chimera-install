@@ -600,10 +600,13 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | GRUB UEFI/BIOS install | verified up to the `efivars` caveat (§13) |
 | systemd-boot / UKI install | verified: firmware -> systemd-boot (removable path) -> UKI -> booster -> dinit -> login prompt on ttyS0 |
 | LUKS unlock with the chosen keymap | verified (br-abnt2, passphrase accepted) |
-| zram | unit written, `zram0` service still exits 1 (module not loaded); fix pending |
-| root login over the serial console | rejected with "Login incorrect" on the test VM, under investigation |
-| bswc stack build | implemented, not yet exercised end to end |
-| sbctl signing | implemented, not exercised (needs a firmware in setup mode) |
+| zram | verified: `zram-device@zram0` comes up on boot with the drop-in in `/etc/dinit-zram.d/` |
+| root login over the serial console | verified: the installer writes `agetty-serial` when the cmdline has `ttyS0` |
+| two-phase install (`TWO_PHASE=yes`) | verified end to end: phase 1, reboot, `~/finish-chimera-setup.sh` (2m09s), reboot into the booster UKI |
+| Secure Boot signing | verified with OVMF in setup mode: keys created and enrolled, UKIs signed (`Signed: ✓ Signed`), firmware then rejects unsigned media; `sbctl status` reports `Secure Boot: ✓ Enabled` |
+| bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
+| `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
+| `LEAN`/`SEAT=none`/`LIGHT`/`SCREENLOCK`/cports | implemented, not exercised end to end |
 
 Known blockers and their workarounds are exactly the ones listed in
 [§13](#13-troubleshooting).
