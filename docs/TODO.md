@@ -501,3 +501,20 @@ screenshot. Isso estava errado para esta stack:
 Ajustes aplicados no projeto: o launcher prefere `wawa` (com `wbg` como fallback),
 e o `fullscreenshot.sh` converte com `magick`, cai para `ffmpeg`, e se não houver
 nenhum dos dois salva `.ppm` em vez de um `.png` falso.
+
+### Fontes e emoji (dez/2026)
+
+* **SpaceMono Nerd Font** vem do release asset pinado
+  `nerd-fonts/v3.5.1/SpaceMono.zip` (16 MB), não do pacote `fonts-nerd` (que traz
+  a coleção inteira). Só as quatro faces planas são extraídas para
+  `/usr/share/fonts/SpaceMonoNerd` (`fc-match "SpaceMono Nerd Font"` →
+  `SpaceMonoNerdFont-Regular.ttf`). **Atenção:** o bloco antigo usava `curl` no
+  ambiente live (que não tem curl, só `fetch`) e `unzip` inexistente — corrigido.
+* **rofi-emoji não existe no Chimera** (`apk search emoji` só acha fontes e
+  python-emoji). O instalador entrega o modo: lista de 160 emojis +
+  `~/.local/bin/rofi-emoji` (script mode) + `wl-copy` para a área de transferência
+  + `fonts-noto-emoji-ttf` para desenhar os glifos coloridos.
+* **Pegadinha:** rofi aceita `nome:comando` **só** em `-modi` na linha de
+  comando. Colocar em `modes:`/`modi:` do `config.rasi` faz o rofi abortar com
+  "Mode emoji is not found". Por isso o `super+a` passa
+  `-modi "emoji:<home>/.local/bin/rofi-emoji"` e o config fica sem o modo.
