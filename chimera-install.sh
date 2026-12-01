@@ -969,11 +969,9 @@ package_list() {
     # ships clang, not `cc`, so the linker has to be pointed at clang explicitly
     [ "$WALLUST" = yes ] && _pkgs="$_pkgs rust cargo llvm-clang binutils"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
-    # wawa is the wallpaper tool of the wayland.fyi ecosystem (same author as
-    # neuswc): `wawa stretch <img>`, layer-shell + shm, and it does not trip on
-    # the missing wl_output.scale that breaks other background tools. wbg stays
-    # as the fallback because it is the one packaged in main.
-    [ "$DESKTOP" = yes ] && _pkgs="$_pkgs wbg"
+    # wawa (wallpaper) is not in main: it comes from the prebuilt overlay or
+    # from cports. wbg was dropped -- it needs wl_output.scale, which neuswc
+    # does not send, and had to be patched to show anything.
     _pkgs="$_pkgs syslog-ng chrony"
 
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
@@ -2038,7 +2036,7 @@ install_wayland_stack_prebuilt() {
     _pk="neuwld neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$HST" = yes ] && _pk="$_pk hst"
-    [ "$WAWA" = yes ] && _pk="$_pk wawa"
+    { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
     # The APKINDEX published on gh-pages is not a gzip stream (it starts with
     # "ADBd"), so `apk update` cannot parse that repository and installing by
     # name fails. List the directory through the GitHub API instead and install
@@ -3141,15 +3139,9 @@ while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
     _i=$((_i + 1))
 done
 
-# wawa first: it is the native tool of this stack (see the wayland.fyi guide);
-# wbg only as fallback
-if [ -f /usr/share/backgrounds/bacher-erloest.jpg ]; then
-    if command -v wawa >/dev/null 2>&1; then
-        wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
-    elif command -v wbg >/dev/null 2>&1; then
-        wbg /usr/share/backgrounds/bacher-erloest.jpg &
-    fi
-fi
+# wawa, the native wallpaper tool of this stack (see the wayland.fyi guide)
+[ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
+    wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
 
 wait
 EOS
