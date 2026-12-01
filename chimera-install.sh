@@ -87,7 +87,8 @@ WALLPAPER="yes"           # no = do not download a wallpaper at all
 WAYLAND_IMPL="libwayland" # libwayland|freeway
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
-DUNST="no"                # notifications (packaged)
+NOTIFIER="mako"           # mako|dunst|none (dunst is X11-only in Chimera)
+DUNST=""                  # legacy alias: DUNST=yes in an answer file -> dunst
 MOJITO="no"               # status bar, built from git with gmake
 CHUM="no"                 # screen area selection for screenshots (git)
 SWIV="no"                 # image viewer (git)
@@ -311,7 +312,7 @@ load_answers() {
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
-            WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
+            WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
             SEAT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
@@ -319,6 +320,12 @@ load_answers() {
             *) die "unknown key in answer file: $key" ;;
         esac
     done <"$ANSWERS"
+    # DUNST=yes/no is the old spelling; keep old answer files working
+    case ${DUNST:-} in
+        yes) NOTIFIER=dunst ;;
+        no)  [ "$NOTIFIER" = dunst ] && NOTIFIER=mako ;;
+        "")  : ;;
+    esac
     log "loaded answers from $ANSWERS"
 }
 
@@ -606,7 +613,11 @@ wizard() {
     if [ "$DESKTOP" = yes ]; then
         msg "Extra tools (every one is optional)"
         yesno "rofi (application menu, super+a)?" "$ROFI" && ROFI=yes || ROFI=no
-        yesno "dunst (notifications)?" "$DUNST" && DUNST=yes || DUNST=no
+        menu "Notifications" "Which notification daemon?" "$NOTIFIER" \
+            "mako|mako (Wayland-native, layer-shell, 112 KiB)" \
+            "dunst|dunst (X11 only here: aborts without an X display)" \
+            "none|none"
+        NOTIFIER=$MENU_RESULT
         yesno "mojito (status bar, built with gmake)?" "$MOJITO" && MOJITO=yes || MOJITO=no
         yesno "chum (drag to select a screen area, used by super+p)?" "$CHUM" && CHUM=yes || CHUM=no
         yesno "swiv (image viewer)?" "$SWIV" && SWIV=yes || SWIV=no
@@ -2544,9 +2555,31 @@ templates = "~/.config/wallust/templates"
 foot      = { template = "foot.ini",       target = "~/.config/foot/colors.ini" }
 rofi      = { template = "roficolors.rasi", target = "~/.config/rofi/colors.rasi" }
 dunst     = { template = "dunstrc",        target = "~/.config/dunst/dunstrc" }
+mako      = { template = "mako.conf",       target = "~/.config/mako/config" }
 gtk       = { template = "gtk.css",        target = "~/.config/gtk-3.0/gtk.css" }
 starship  = { template = "starship.toml",  target = "~/.config/wallust/starship-palette.toml" }
 shell     = { template = "sequences.sh",   target = "~/.config/wallust/sequences.sh" }
+T
+
+    # mako has no include, so its wallust template carries the whole file: the
+    # layout stays put and only the colours follow the wallpaper
+    cat >"$TARGET$_h/.config/wallust/templates/mako.conf" <<'T'
+font=SpaceMono Nerd Font 10
+background-color={{background}}
+text-color={{foreground}}
+border-color={{color4}}
+border-size=1
+border-radius=5
+width=320
+margin=25
+padding=10
+anchor=top-right
+default-timeout=5000
+max-visible=5
+
+[urgency=critical]
+border-color={{color1}}
+default-timeout=0
 T
 
     # foot only reads it if the include is there
@@ -3327,11 +3360,43 @@ EMOJIWRAP
 
     fi
 
-    if [ "$DUNST" = yes ]; then
-        msg "dunst"
-        tchroot "apk add dunst" || warn "could not install dunst"
-        mkdir -p "$TARGET$_h/.config/dunst"
-        cat >"$TARGET$_h/.config/dunst/dunstrc" <<'DUNST'
+    case $NOTIFIER in
+        mako)
+            # dunst 1.13 as packaged in Chimera is X11-only: it aborts with
+            # "Cannot open X11 display / Couldn't initialize X11 output" on a
+            # pure Wayland compositor. mako is Wayland-native (layer-shell),
+            # 112 KiB installed against dunst's 245 KiB, and the session no
+            # longer has to start a daemon nobody launched before.
+            msg "mako (notifications)"
+            tchroot "apk add mako" || warn "could not install mako"
+            mkdir -p "$TARGET$_h/.config/mako"
+            cat >"$TARGET$_h/.config/mako/config" <<'MAKO'
+# written by chimera-install -- same look as the dunstrc it replaces:
+# 320px wide, 1px border, 5px radius, top-right, SpaceMono 10, the same palette
+font=SpaceMono Nerd Font 10
+background-color=#242424ee
+text-color=#D4BE98
+border-color=#7DAEA3
+border-size=1
+border-radius=5
+width=320
+margin=25
+padding=10
+anchor=top-right
+default-timeout=5000
+max-visible=5
+
+[urgency=critical]
+border-color=#EA6962
+default-timeout=0
+MAKO
+            info "mako config written (super+... uses the same palette)"
+            ;;
+        dunst)
+            msg "dunst (X11 only: does not work without an X display)"
+            tchroot "apk add dunst" || warn "could not install dunst"
+            mkdir -p "$TARGET$_h/.config/dunst"
+            cat >"$TARGET$_h/.config/dunst/dunstrc" <<'DUNST'
 [global]
     font = SpaceMono Nerd Font 10
     frame_width = 1
@@ -3352,7 +3417,8 @@ EMOJIWRAP
     frame_color = "#EA6962"
     timeout = 0
 DUNST
-    fi
+            ;;
+    esac
 
     # --- built from git ---
     if [ "$MOJITO" = yes ]; then
@@ -3844,6 +3910,9 @@ while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
     sleep 0.1
     _i=$((_i + 1))
 done
+
+# notifications: mako draws with layer-shell, so it needs the compositor up
+command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
 
 # wawa, the native wallpaper tool of this stack (see the wayland.fyi guide)
 [ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
