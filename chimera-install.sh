@@ -3405,12 +3405,23 @@ install_wallpaper() {
     [ -n "$WALLPAPER_URL" ] || return 0
     msg "Installing the wallpaper"
     mkdir -p "$TARGET/usr/share/backgrounds"
-    if have curl && curl -fsSL --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$WALLPAPER_URL"; then
+    # One source is not enough: upload.wikimedia.org refuses requests from
+    # some networks, and the two-phase test came out with a black desktop
+    # because of it. Try the dotfiles photo afterwards.
+    _wgot=no
+    for _wu in "$WALLPAPER_URL" "$ROFI_IMAGE_URL"; do
+        [ -n "$_wu" ] || continue
+        if have curl && curl -fsSL --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$_wu"; then
+            _wgot=yes
+            break
+        fi
+    done
+    if [ "$_wgot" = yes ]; then
         chmod 644 "$TARGET$WALLPAPER_FILE"
         info "wallpaper: $WALLPAPER_FILE ($(du -h "$TARGET$WALLPAPER_FILE" | cut -f1))"
     else
         rm -f "$TARGET$WALLPAPER_FILE"
-        warn "could not download the wallpaper from $WALLPAPER_URL"
+        warn "could not download the wallpaper from any source; the desktop stays black until you set one"
     fi
 }
 
