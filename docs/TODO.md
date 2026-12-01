@@ -275,23 +275,46 @@ aconteceu com o `chpasswd`); sem verificação de que o boot funciona.
 
 ---
 
-## 8. Decisões que dependem de você
+## 8. Decisões já tomadas (2026-11-30, fim do dia)
 
-1. **`DRM_DRIVER` default**: hoje `amdgpu`. Faz sentido virar `auto` (funciona
-   em qualquer KMS) e deixar `amdgpu` só como escolha explícita?
-2. **UKI é o caminho principal** ou systemd-boot com entradas + booster? UKI
-   custa ~67 MB de Python no sistema (só para o `ukify`).
-3. **Fallback do initramfs-tools**: manter como default (65 MB por kernel) ou
-   trocar o default para `no` e oferecer como opção?
-4. **`SEAT`**: elogind por padrão (desktop normal) ou `none` (kiosk)?
-5. **`DESKTOP`**: hoje default `no`. Passar a default `yes`, já que o objetivo
-   do projeto é justamente a stack bswc?
-6. **`DESKTOP_SOURCE=cports`**: remover a opção até existir o fluxo em duas
-   fases (5.2), ou implementar o fluxo?
-7. **`/etc/bswc/bswc.conf`**: manter uma cópia de segurança lá ou só
-   `~/.config` (como está agora)?
+- **EFISTUB + UKI sem bootloader é o caminho principal** (`BOOTLOADER=efistub`,
+  agora o default). O firmware carrega a UKI assinada direto; a ESP só guarda
+  imagens assinadas, então a raiz pode ficar 100 % criptografada — não existe
+  mais o `/boot` não-cifrado que o GRUB exigia. É também o boot mais rápido.
+- **`uki` (UKI + menu do systemd-boot) continua existindo** para quem quiser
+  escolher kernel no menu.
+- **`SEAT`: elogind + polkit + turnstile por padrão.** A opção `SEAT=none`
+  continua no backlog (5.4), mas não é o default.
+- **Fallback do initramfs-tools continua ligado por default** (`BOOT_FALLBACK=yes`).
+  São 65 MB **de disco** por kernel, não de RAM (ver 2.5); só é carregado se
+  alguém escolher a entrada de resgate no menu da firmware.
+- **Instalação em duas fases: implementada** (`TWO_PHASE=yes`, forçada quando
+  `DESKTOP_SOURCE=cports`). A fase 1 instala a base com initramfs-tools; a fase 2
+  (`~/finish-chimera-setup.sh`, rodando como usuário) compila o booster, roda o
+  `chimera-kernel-refresh` e deixa a UKI definitiva no ar.
 
----
+## 8.1 Pendências que ainda dependem de você
+
+1. `DRM_DRIVER` default: hoje `amdgpu`. Vale virar `auto`?
+2. `DESKTOP` default: hoje `no`. Virar `yes`, já que é o objetivo do projeto?
+3. Remover de vez `DESKTOP_SOURCE=cports` ou manter (agora que a fase 2 existe)?
+
+## 8.2 Correção sobre o fallback (resposta à dúvida)
+
+O "65 MB" é **peso em disco** (a imagem `initrd.img-<kver>` do initramfs-tools
+na ESP), não consumo de RAM. Em RAM ele só custa algo quando é a entrada
+efetivamente bootada — e nesse caso o custo é o normal de um initramfs Debian
+(uns 20–40 MB durante o boot, liberados ao trocar para a raiz).
+
+Como o `chiTest.sh` faz: **não tem fallback**. Ele escreve uma única UKI em
+`/efi/EFI/Linux/chimera.efi`, apontada por uma entrada EFI fixa, e sobrescreve
+esse arquivo a cada versão de kernel — logo só existe a versão mais nova, sem
+resgate. Ele até pergunta se quer remover o `initramfs-tools`, mas não mantém
+uma segunda imagem.
+
+O nosso modelo com `BOOT_FALLBACK=yes` custa 65 MB por kernel na ESP e ganha uma
+segunda entrada ("Chimera Linux rescue") que abre o LUKS com o initramfs-tools
+se o booster quebrar.
 
 ## 9. Ordem sugerida de execução
 

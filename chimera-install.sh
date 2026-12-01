@@ -74,6 +74,7 @@ ANSWERS=""
 DKEEP=0                  # keep go/git after building booster
 DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
 BOOT_FALLBACK="yes"       # yes = keep an initramfs-tools entry as a rescue path
+TWO_PHASE="no"            # yes = base now, booster+UKI by ~/finish-chimera-setup.sh
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -269,7 +270,8 @@ load_answers() {
             PROFILE|KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
-            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK)
+            WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
+            TWO_PHASE)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -405,17 +407,18 @@ wizard() {
         fi
     fi
 
-    menu "Bootloader" "Which boot path do you want?" grub \
-        "grub|GRUB (UEFI or BIOS, most compatible)" \
+    menu "Bootloader" "Which boot path do you want?" "$BOOTLOADER" \
+        "efistub|EFI stub + UKI only, no bootloader (fastest, signable, fully encrypted root)" \
+        "uki|EFI stub + UKI, with a systemd-boot menu on top" \
         "systemd-boot|systemd-boot + kernel/initramfs entries (UEFI)" \
-        "uki|EFI stub + unified kernel image (UEFI, signable)"
+        "grub|GRUB (UEFI or BIOS, most compatible)"
     BOOTLOADER=$MENU_RESULT
     if [ "$BOOTLOADER" != grub ] && [ "$FIRMWARE" != uefi ]; then
         warn "that option needs UEFI; switching the layout to UEFI"
         FIRMWARE=uefi
     fi
 
-    if [ "$BOOTLOADER" = uki ]; then
+    if [ "$BOOTLOADER" = uki ] || [ "$BOOTLOADER" = efistub ]; then
         SECUREBOOT=no
         yesno "Sign the boot files with sbctl (Secure Boot)?" no && SECUREBOOT=yes
         if [ "$SECUREBOOT" = yes ]; then
@@ -522,9 +525,19 @@ wizard() {
         DESKTOP_SOURCE=$MENU_RESULT
         if [ "$DESKTOP_SOURCE" = cports ]; then
             ask CPORTS "Path to your cports checkout" "${CPORTS:-/home/user/cports}"
+            # cbuild refuses to run as root, so cports only works from the
+            # second phase, after the first boot
+            TWO_PHASE=yes
+            info "cports needs the two-phase install; phase 2 is written to ~/finish-chimera-setup.sh"
         fi
     else
         DESKTOP=no
+    fi
+
+    if [ "$TWO_PHASE" = no ]; then
+        if yesno "Install in two phases (base now, booster + UKI after the first boot)?" "$TWO_PHASE"; then
+            TWO_PHASE=yes
+        fi
     fi
 }
 
@@ -537,7 +550,8 @@ summary() {
     [ "$ZRAM" = yes ] && _zram="yes (ram/$ZRAM_FRAC, zstd)"
     _user="${USER_NAME:-<none>}"
     _layer="$BOOTLOADER"
-    [ "$BOOTLOADER" = uki ] && _layer="EFI stub + UKI"
+    [ "$BOOTLOADER" = uki ] && _layer="EFI stub + UKI (systemd-boot menu)"
+    [ "$BOOTLOADER" = efistub ] && _layer="EFI stub + UKI, no bootloader"
     [ "$SECUREBOOT" = yes ] && _layer="$_layer, signed with sbctl"
 
     TEXT="target disk      : $DISK
@@ -1469,6 +1483,67 @@ EOF
     fi
 }
 
+# Pure EFI stub: the firmware loads the unified kernel image itself, with no
+# bootloader and no menu in between. The ESP holds nothing but signed images, so
+# the root can stay 100% encrypted -- there is no unencrypted /boot to protect.
+# Fixed file names (chimera.efi / chimera-rescue.efi) keep the NVRAM entry
+# stable across kernel updates: the image is replaced in place.
+install_efistub() {
+    msg "Installing EFI stub + unified kernel image (no bootloader)"
+    mkdir -p "$TARGET/boot/EFI/Linux" "$TARGET/boot/EFI/BOOT"
+
+    _cmdline=$(kernel_cmdline)
+    _uc_arg=""
+    [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
+    _sb_arg=""
+    if [ "$SECUREBOOT" = yes ]; then
+        _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+    fi
+
+    _primary=/boot/EFI/Linux/chimera.efi
+    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_primary" ||
+        die "ukify failed"
+    [ -f "$TARGET$_primary" ] || die "no UKI was produced"
+    info "UKI: $_primary ($(du -h "$TARGET$_primary" | cut -f1))"
+
+    if [ "$BOOT_FALLBACK" = yes ]; then
+        _rescue=/boot/EFI/Linux/chimera-rescue.efi
+        tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_rescue" ||
+            warn "could not build the rescue UKI"
+        [ -f "$TARGET$_rescue" ] &&
+            info "rescue UKI: $_rescue ($(du -h "$TARGET$_rescue" | cut -f1))"
+    fi
+
+    # The removable-media path is what the firmware tries when there is no NVRAM
+    # entry (or after a CMOS reset). It has to be the same signed image.
+    cp "$TARGET$_primary" "$TARGET/boot/EFI/BOOT/BOOTX64.EFI" ||
+        warn "could not write the removable fallback path"
+
+    if [ "$HAVE_EFIVARS" = 1 ]; then
+        _espnum=$(printf '%s' "$ESP_PART" | sed 's/.*[^0-9]//')
+        for _pair in "Chimera Linux|/boot/EFI/Linux/chimera.efi" \
+                     "Chimera Linux rescue|/boot/EFI/Linux/chimera-rescue.efi"; do
+            _label=${_pair%%|*}
+            _path=${_pair#*|}
+            [ -f "$TARGET$_path" ] || continue
+            # one backslash per separator, as the EFI load option requires
+            _entry=$(printf '%s' "${_path#/boot}" | tr '/' '\\')
+            tchroot "efibootmgr -q -c -d '$DISK' -p '$_espnum' -L '$_label' -l '$_entry'" ||
+                warn "could not create the firmware entry for $_label"
+            info "firmware entry: $_label -> $_entry"
+        done
+        tchroot "efibootmgr" 2>/dev/null | sed 's/^/    /' || true
+    else
+        warn "no EFI variables: the firmware will only find EFI/BOOT/BOOTX64.EFI"
+        warn "boot the ESP through the firmware menu once, or add the entry later with efibootmgr"
+    fi
+
+    if [ "$SECUREBOOT" = yes ]; then
+        # ukify signs the image itself; this covers the removable copy
+        sign_efi_files "$_primary" "/boot/EFI/BOOT/BOOTX64.EFI"
+    fi
+}
+
 sign_efi_files() {
     [ "$SECUREBOOT" = yes ] || return 0
     msg "Signing EFI binaries with sbctl"
@@ -1499,8 +1574,64 @@ sign_efi_files() {
 # commit hooks), so nothing regenerates the booster image or the UKI when the
 # kernel package is upgraded. This helper does it, and a dinit oneshot runs it
 # at boot when the image for the installed kernel is missing.
+# Two-phase install: everything that needs a compiler (booster, and cports when
+# DESKTOP_SOURCE=cports) is deferred to a script the user runs after the first
+# boot. It exists because cbuild refuses to run as root and because the base
+# install does not need Go.
+write_finish_script() {
+    _fh=""
+    if [ -n "$USER_NAME" ]; then
+        _fh=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
+    fi
+    [ -n "$_fh" ] || _fh=/root
+    mkdir -p "$TARGET$_fh"
+    cat >"$TARGET$_fh/finish-chimera-setup.sh" <<'FSEOF'
+#!/bin/sh
+# Second phase of the install: build booster, generate the final signed UKI and
+# make it the primary boot path. Run as your normal user (it uses doas).
+set -eu
+msg() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31m==>[x]\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" != 0 ] || die "run as a normal user, not root"
+
+msg "1/5 installing the Go toolchain"
+doas apk add go git || die "could not install go/git"
+
+msg "2/5 building booster 0.13"
+_tmp=$(mktemp -d)
+trap 'rm -rf "$_tmp"' EXIT
+git clone --depth 1 --branch 0.13 https://github.com/anatol/booster "$_tmp/booster" ||
+    die "clone failed"
+( cd "$_tmp/booster" &&
+  CGO_ENABLED=0 go build -trimpath -tags libkmod -o "$_tmp/b" ./generator &&
+  CGO_ENABLED=0 go build -trimpath -o "$_tmp/i" ./init ) || die "build failed"
+doas install -Dm755 "$_tmp/b" /usr/bin/booster
+doas install -Dm755 "$_tmp/i" /usr/lib/booster/init
+
+msg "3/5 writing /etc/booster.yaml"
+doas tee /etc/booster.yaml >/dev/null <<'YAML'
+compression: zstd
+modules_force_load: ext4
+vconsole: true
+YAML
+
+msg "4/5 building the booster image and the UKI"
+doas /usr/local/sbin/chimera-kernel-refresh --force || die "kernel refresh failed"
+
+msg "5/5 done"
+echo
+echo "Reboot: the firmware entry 'Chimera Linux' now boots the signed UKI,"
+echo "which runs booster instead of initramfs-tools."
+echo "Check with: sudo efibootmgr -v | grep Chimera"
+FSEOF
+    chmod 755 "$TARGET$_fh/finish-chimera-setup.sh"
+    tchroot "chown -R '$USER_NAME' '$_fh'" 2>/dev/null || true
+    info "second phase: $_fh/finish-chimera-setup.sh (run it after the first boot)"
+}
+
 install_kernel_refresh() {
-    [ "$INITRAMFS" = booster ] || return 0
+    [ "$INITRAMFS" = booster ] || [ "$TWO_PHASE" = yes ] || return 0
     msg "Installing the kernel refresh helper"
     # the script body is a quoted heredoc so nothing is expanded while it is
     # written; the values it needs are substituted afterwards
@@ -1622,6 +1753,25 @@ build_boot() {
                     --cmdline "$CMDLINE" --uname "$kv" \
                     --output "/boot/EFI/Linux/chimera-fallback-$kv.efi" ||
                     echo "chimera-kernel-refresh: warning: fallback UKI failed" >&2
+            fi
+            ;;
+        efistub)
+            # fixed names: the NVRAM entry never has to change, the image is
+            # replaced in place on every kernel update
+            mkdir -p /boot/EFI/Linux /boot/EFI/BOOT
+            uc=""
+            [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
+            ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
+                --cmdline "$CMDLINE" --uname "$kv" --output /boot/EFI/Linux/chimera.efi ||
+                return 1
+            cp /boot/EFI/Linux/chimera.efi /boot/EFI/BOOT/BOOTX64.EFI
+            echo "chimera-kernel-refresh: UKI /boot/EFI/Linux/chimera.efi"
+            if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
+                ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
+                    --cmdline "$CMDLINE" --uname "$kv" \
+                    --output /boot/EFI/Linux/chimera-rescue.efi ||
+                    echo "chimera-kernel-refresh: warning: rescue UKI failed" >&2
+                echo "chimera-kernel-refresh: rescue UKI"
             fi
             ;;
         systemd-boot)
@@ -1985,7 +2135,12 @@ main() {
     write_fstab
     setup_zram
 
-    if [ "$INITRAMFS" = booster ]; then
+    if [ "$TWO_PHASE" = yes ]; then
+        # phase 1 has no Go toolchain by design; the initramfs-tools image is
+        # what boots this kernel, and the booster image plus the final UKI are
+        # built by ~/finish-chimera-setup.sh after the first reboot
+        build_initramfs_tools
+    elif [ "$INITRAMFS" = booster ]; then
         build_booster
     else
         build_initramfs_tools
@@ -1995,6 +2150,7 @@ main() {
     install_wallpaper
     install_kernel_refresh
     install_bootloader
+    [ "$TWO_PHASE" = yes ] && write_finish_script
     install_wayland_stack
     finalize
 }
