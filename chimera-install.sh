@@ -2440,6 +2440,21 @@ depends-on = login.target
 restart = true
 EOF
     info "agetty autologin for $USER_NAME on tty1"
+
+    # A getty on the serial console too. Without it a headless install (or a VM
+    # with no display) ends with no way to log in at all: tty1 has the autologin
+    # and the kernel console goes to the last console= argument.
+    if kernel_cmdline | grep -q 'ttyS0'; then
+        cat >"$TARGET/etc/dinit.d/agetty-serial" <<'AGSER'
+# written by chimera-install: serial getty, so a headless machine is reachable
+type = process
+command = /usr/bin/agetty --noclear ttyS0 115200 vt100
+depends-on = login.target
+restart = true
+AGSER
+        ln -sf /etc/dinit.d/agetty-serial "$TARGET/etc/dinit.d/boot.d/agetty-serial"
+        info "serial getty on ttyS0"
+    fi
 }
 
 # fastfetch with the Glenda (Plan 9 bunny) ASCII art, taken from
