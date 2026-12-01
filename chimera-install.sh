@@ -1951,8 +1951,8 @@ install_wayland_stack() {
     # and notjustamdgpu, which is main + amdgpu -- the one to use on AMD
     _nw_branch=""
     [ "$DRM_DRIVER" = amdgpu ] && _nw_branch="--branch notjustamdgpu"
-    tchroot "cd $_src && rm -rf neuwld && git clone $_nw_branch https://git.sr.ht/~shrub900/neuwld" ||
-        die "could not clone neuwld"
+    tclone "$_src" neuwld https://git.sr.ht/~shrub900/neuwld "$_nw_branch" ||
+        die "could not clone neuwld (sr.ht refused 4 times)"
     # The Alpine-era guide tells AMD users to switch to the `amdgpu` branch, but
     # that guide is old: try `main` first and only fall back to the branch when
     # main does not know the driver (it is a frozen fork, main keeps moving).
@@ -1972,21 +1972,21 @@ install_wayland_stack() {
         die "neuwld build failed"
 
     msg "  -> neuswc"
-    tchroot "cd $_src && rm -rf neuswc && git clone --depth 1 https://git.sr.ht/~shrub900/neuswc" ||
-        die "could not clone neuswc"
+    tclone "$_src" neuswc https://git.sr.ht/~shrub900/neuswc ||
+        die "could not clone neuswc (sr.ht refused 4 times)"
     # xwayland defaults to "auto" and would be enabled if xwayland.pc exists;
     # this stack is Wayland only by design
     tchroot "cd $_src/neuswc && meson setup build --prefix=/usr -Dxwayland=disabled && ninja -C build && meson install -C build" ||
         die "neuswc build failed"
 
     msg "  -> neuipc"
-    tchroot "cd $_src && rm -rf neuipc && git clone --depth 1 https://codeberg.org/binkd/neuipc" ||
+    tclone "$_src" neuipc https://codeberg.org/binkd/neuipc ||
         die "could not clone neuipc"
     tchroot "cd $_src/neuipc && meson setup build --prefix=/usr && ninja -C build && meson install -C build" ||
         die "neuipc build failed"
 
     msg "  -> bswc"
-    tchroot "cd $_src && rm -rf bswc && git clone --depth 1 https://codeberg.org/binkd/bswc" ||
+    tclone "$_src" bswc https://codeberg.org/binkd/bswc ||
         die "could not clone bswc"
     # DERIVE=1 both drops the X11 packages and adds -static, and Chimera ships
     # no static libs; clearing PKGS_X11 gives a dynamic build with no X11 bridge.
@@ -2020,11 +2020,25 @@ install_wayland_stack_cports() {
 
 # wallpaper: fetched at install time so the target does not need a browser
 # libwayland replacement, built from source (https://git.sr.ht/~shrub900/freeway)
+# sr.ht and codeberg occasionally refuse connections (HTTP 418 / reset); a single
+# failed clone used to abort the whole install. Retry a few times before giving up.
+tclone() { # <cd dir> <dest name> <url> [branch]
+    _tc=0
+    while [ "$_tc" -lt 4 ]; do
+        tchroot "cd $1 && rm -rf $2 && git clone --depth 1 $4 $3 $2" && return 0
+        _tc=$((_tc + 1))
+        [ "$_tc" -ge 4 ] && return 1
+        warn "clone of $2 failed, retrying ($_tc/3)"
+        sleep 3
+    done
+    return 1
+}
+
 install_wayland_impl() {
     [ "$WAYLAND_IMPL" = freeway ] || return 0
     msg "Building freeway (libwayland replacement)"
-    tchroot "cd /usr/local/src && rm -rf freeway && git clone --depth 1 https://git.sr.ht/~shrub900/freeway" ||
-        die "could not clone freeway"
+    tclone /usr/local/src freeway https://git.sr.ht/~shrub900/freeway ||
+        warn "could not clone freeway, keeping libwayland"; return 0
     tchroot "cd /usr/local/src/freeway && bmake && bmake install" ||
         die "freeway build failed"
     info "freeway installed (wayland-client/server provided by it)"
@@ -2415,7 +2429,7 @@ DUNST
     if [ "$MOJITO" = yes ]; then
         msg "mojito (status bar)"
         tchroot "apk add gmake fontconfig-devel pixman-devel wayland-protocols" 2>/dev/null || true
-        tchroot "cd $_x && rm -rf mojito && git clone --depth 1 https://git.sr.ht/~dlm/mojito" ||
+        tclone "$_x" mojito https://git.sr.ht/~dlm/mojito ||
             warn "could not clone mojito"
         tchroot "cd $_x/mojito && gmake && gmake install" || warn "mojito build failed"
         # the bar script mirrors the waybar layout from the reference dotfiles
@@ -2433,7 +2447,7 @@ DUNST
         else
             warn "swc_select-client-protocol.h not found (neuswc was not built here)"
         fi
-        tchroot "cd $_x && rm -rf chum && git clone --depth 1 https://git.sr.ht/~dlm/chum" ||
+        tclone "$_x" chum https://git.sr.ht/~dlm/chum ||
             warn "could not clone chum"
         tchroot "cd $_x/chum && bmake CC=clang && bmake install" || warn "chum build failed"
         tchroot "apk add imagemagick" 2>/dev/null || warn "imagemagick missing (needed by the screenshot script)"
@@ -2441,7 +2455,7 @@ DUNST
 
     if [ "$SWIV" = yes ]; then
         msg "swiv (image viewer)"
-        tchroot "cd $_x && rm -rf swiv && git clone --depth 1 https://git.sr.ht/~pfr/swiv" ||
+        tclone "$_x" swiv https://git.sr.ht/~pfr/swiv ||
             warn "could not clone swiv"
         tchroot "cd $_x/swiv && bmake CC=clang && bmake install" || warn "swiv build failed"
     fi
