@@ -57,7 +57,7 @@ ROOT_PASS=""
 USER_NAME=""
 USER_PASS=""
 USER_GROUPS="wheel,video,input,render,audio,network"
-USER_SHELL="/bin/mksh"
+USER_SHELL="/bin/bash"
 NETSTACK="iwd"           # iwd|networkmanager|none
 GRUB_SERIAL="yes"
 DESKTOP="yes"
@@ -76,6 +76,13 @@ DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
 BOOT_FALLBACK="yes"       # yes = keep an initramfs-tools entry as a rescue path
 TWO_PHASE="no"            # yes = base now, booster+UKI by ~/finish-chimera-setup.sh
 FASTFETCH="yes"           # yes = install fastfetch with the Glenda ASCII art
+BLE="yes"                 # yes = install ble.sh (bash line editor)
+STARSHIP="yes"            # yes = install starship prompt
+FILEMANAGER="none"        # none|thunar
+WALLUST="no"              # yes = build wallust and wire it to foot/thunar/blesh/starship
+WALLPAPER="yes"           # no = do not download a wallpaper at all
+WAYLAND_IMPL="libwayland" # libwayland|freeway
+AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -272,7 +279,8 @@ load_answers() {
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
-            TWO_PHASE|FASTFETCH)
+            TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
+            WAYLAND_IMPL|AUTOLOGIN)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -546,6 +554,25 @@ wizard() {
     else
         FASTFETCH=no
     fi
+
+    msg "Shell: bash, with ble.sh (line editor) and starship (prompt)"
+    yesno "Install ble.sh (bash line editor)?" "$BLE" && BLE=yes || BLE=no
+    yesno "Install starship (prompt)?" "$STARSHIP" && STARSHIP=yes || STARSHIP=no
+
+    menu "File manager" "Install a graphical file manager?" "$FILEMANAGER" \
+        "thunar|Thunar (GTK3)" \
+        "none|none"
+    FILEMANAGER=$MENU_RESULT
+
+    yesno "Install wallust (colours generated from the wallpaper)?" "$WALLUST" && WALLUST=yes || WALLUST=no
+    if [ "$WALLUST" = yes ] && ! yesno "Download a default wallpaper (the wallust source image)?" "$WALLPAPER"; then
+        WALLPAPER=no
+    fi
+
+    menu "Wayland library" "Which libwayland implementation?" "$WAYLAND_IMPL" \
+        "libwayland|libwayland (freedesktop, packaged)" \
+        "freeway|freeway (shrub900, built from source)"
+    WAYLAND_IMPL=$MENU_RESULT
 }
 
 summary() {
@@ -894,7 +921,11 @@ package_list() {
     [ "$SECUREBOOT" = yes ] && _pkgs="$_pkgs sbctl"
 
     # shell, admin tools, terminal
-    _pkgs="$_pkgs mksh opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
+    _pkgs="$_pkgs bash opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
+    [ "$STARSHIP" = yes ] && _pkgs="$_pkgs starship"
+    [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar gvfs"
+    # wallust is not packaged: it is a Rust program built from source
+    [ "$WALLUST" = yes ] && _pkgs="$_pkgs rust"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # wbg is Michael Forney's wallpaper tool: layer-shell, tiny, same author as
     # swc/wld, so it fits the bswc stack
@@ -1865,6 +1896,8 @@ install_wayland_stack() {
     fonts-dejavu llvm-clang binutils bmake meson ninja pkgconf git \
     wayland-devel libinput-devel libxkbcommon-devel pixman-devel libdrm-devel \
     zlib-ng-compat-devel"
+    # freeway replaces libwayland and is built with BSD make
+    [ "$WAYLAND_IMPL" = freeway ] && _deps="$_deps libexpat-devel bmake wayland-protocols"
     for _d in $_deps; do
         tchroot "apk add '$_d'" && info "dep ok: $_d" ||
             warn "could not install build dependency '$_d'"
@@ -1949,6 +1982,196 @@ install_wayland_stack_cports() {
 }
 
 # wallpaper: fetched at install time so the target does not need a browser
+# libwayland replacement, built from source (https://git.sr.ht/~shrub900/freeway)
+install_wayland_impl() {
+    [ "$WAYLAND_IMPL" = freeway ] || return 0
+    msg "Building freeway (libwayland replacement)"
+    tchroot "cd /usr/local/src && rm -rf freeway && git clone --depth 1 https://git.sr.ht/~shrub900/freeway" ||
+        die "could not clone freeway"
+    tchroot "cd /usr/local/src/freeway && bmake && bmake install" ||
+        die "freeway build failed"
+    info "freeway installed (wayland-client/server provided by it)"
+}
+
+# bash + ble.sh + starship
+install_shell_extras() {
+    if [ "$BLE" = yes ]; then
+        msg "Installing ble.sh"
+        tchroot "cd /usr/local/src && rm -rf ble.sh && git clone --depth 1 --recursive https://github.com/akinomyoga/ble.sh" ||
+            warn "could not clone ble.sh"
+        tchroot "cd /usr/local/src/ble.sh && make install PREFIX=/usr" ||
+            warn "ble.sh install failed (the .bashrc still sources it if present)"
+    fi
+
+    _h=""
+    if [ -n "$USER_NAME" ]; then
+        _h=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
+    fi
+    [ -n "$_h" ] || _h=/root
+
+    if [ "$STARSHIP" = yes ]; then
+        mkdir -p "$TARGET$_h/.config"
+        cat >"$TARGET$_h/.config/starship.toml" <<'STARS'
+# written by chimera-install
+format = """
+$username$hostname$directory$git_branch$git_status$cmd_duration
+$character"""
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"
+STARS
+    fi
+
+    cat >"$TARGET$_h/.bashrc" <<'BASHRC'
+# written by chimera-install
+[[ $- != *i* ]] && return
+
+# ble.sh: line editor with syntax highlighting and autosuggestions
+if [ -f /usr/share/blesh/ble.sh ]; then
+    . /usr/share/blesh/ble.sh --noattach
+    bleopt complete_auto_history=1
+    bleopt highlight_syntax=1
+    ble-attach
+fi
+
+command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
+
+alias ls='ls --color=auto'
+alias ll='ls -lah'
+alias grep='grep --color=auto'
+
+# wallust writes these when it runs; they are optional
+[ -f "$HOME/.config/wallust/sequences.sh" ] && . "$HOME/.config/wallust/sequences.sh"
+BASHRC
+
+    # autologin on tty1 jumps straight into the compositor
+    if [ "$AUTOLOGIN" = yes ]; then
+        cat >"$TARGET$_h/.bash_profile" <<'BASHP'
+# written by chimera-install: no display manager, start the compositor on tty1
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/start-bswc.sh" ]; then
+    exec "$HOME/start-bswc.sh"
+fi
+BASHP
+        chmod 644 "$TARGET$_h/.bash_profile"
+    fi
+    tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
+    info "shell config written to $_h/.bashrc"
+}
+
+# wallust: generate colour schemes from the wallpaper and push them into the
+# programs that read a generated file
+install_wallust() {
+    [ "$WALLUST" = yes ] || return 0
+    msg "Building wallust"
+    tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" ||
+        die "could not clone wallust"
+    tchroot "cd /usr/local/src/wallust && cargo build --release --locked" ||
+        die "wallust build failed (cargo)"
+    tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" ||
+        die "could not install wallust"
+
+    _h=""
+    if [ -n "$USER_NAME" ]; then
+        _h=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
+    fi
+    [ -n "$_h" ] || _h=/root
+
+    mkdir -p "$TARGET$_h/.config/wallust/templates" "$TARGET$_h/.config/foot" \
+             "$TARGET$_h/.config/gtk-3.0"
+
+    # foot: an include file with the [colors] section
+    cat >"$TARGET$_h/.config/wallust/templates/foot.ini" <<'T'
+[colors]
+background={{background}}
+foreground={{foreground}}
+regular0={{color0}}
+regular1={{color1}}
+regular2={{color2}}
+regular3={{color3}}
+regular4={{color4}}
+regular5={{color5}}
+regular6={{color6}}
+regular7={{color7}}
+bright0={{color8}}
+bright1={{color9}}
+bright2={{color10}}
+bright3={{color11}}
+bright4={{color12}}
+bright5={{color13}}
+bright6={{color14}}
+bright7={{color15}}
+T
+
+    # starship: a palette block the prompt reads
+    cat >"$TARGET$_h/.config/wallust/templates/starship.toml" <<'T'
+[palettes.wallust]
+bg = "{{background}}"
+fg = "{{foreground}}"
+red = "{{color1}}"
+green = "{{color2}}"
+yellow = "{{color3}}"
+blue = "{{color4}}"
+magenta = "{{color5}}"
+cyan = "{{color6}}"
+T
+
+    # GTK3 (Thunar): override the theme colours
+    cat >"$TARGET$_h/.config/wallust/templates/gtk.css" <<'T'
+@define-color theme_bg_color {{background}};
+@define-color theme_fg_color {{foreground}};
+@define-color theme_base_color {{background}};
+@define-color theme_text_color {{foreground}};
+@define-color theme_selected_bg_color {{color4}};
+@define-color theme_selected_fg_color {{background}};
+T
+
+    # bash/ble.sh: a snippet that .bashrc sources
+    cat >"$TARGET$_h/.config/wallust/templates/sequences.sh" <<'T'
+# generated by wallust, sourced from .bashrc
+export WALLUST_BG='{{background}}'
+export WALLUST_FG='{{foreground}}'
+export WALLUST_ACCENT='{{color4}}'
+T
+
+    cat >"$TARGET$_h/.config/wallust/wallust.toml" <<'T'
+# written by chimera-install
+# run: wallust run ~/wallpaper.jpg
+# every [templates] entry is regenerated from the image in one go
+templates = "~/.config/wallust/templates"
+
+[templates]
+foot = { template = "foot.ini", target = "~/.config/foot/colors.ini" }
+starship = { template = "starship.toml", target = "~/.config/wallust/starship-palette.toml" }
+gtk = { template = "gtk.css", target = "~/.config/gtk-3.0/gtk.css" }
+sequences = { template = "sequences.sh", target = "~/.config/wallust/sequences.sh" }
+T
+
+    # foot only reads it if the include is there
+    if [ ! -f "$TARGET$_h/.config/foot/foot.ini" ]; then
+        printf 'include=%s/.config/foot/colors.ini\n' "$_h" >"$TARGET$_h/.config/foot/foot.ini"
+    fi
+    tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
+    info "wallust: run 'wallust run <wallpaper>' to recolour foot, thunar, bash and starship"
+}
+
+# FDE + autologin: no display manager, getty logs the user in on tty1 and the
+# shell starts the compositor
+setup_autologin() {
+    [ "$AUTOLOGIN" = yes ] && [ -n "$USER_NAME" ] || return 0
+    msg "Configuring autologin on tty1"
+    mkdir -p "$TARGET/etc/dinit.d"
+    # /etc/dinit.d shadows /usr/lib/dinit.d, so this replaces the default agetty
+    cat >"$TARGET/etc/dinit.d/agetty" <<EOF
+# written by chimera-install: log $USER_NAME in on the first console
+type = process
+command = /usr/bin/agetty --autologin $USER_NAME --noclear tty1 linux
+depends-on = login.target
+restart = true
+EOF
+    info "agetty autologin for $USER_NAME on tty1"
+}
+
 # fastfetch with the Glenda (Plan 9 bunny) ASCII art, taken from
 # https://git.sr.ht/~fkinos/rfetch.sh
 install_fastfetch() {
@@ -2010,6 +2233,7 @@ GLENDA
 }
 
 install_wallpaper() {
+    [ "$WALLPAPER" != no ] || return 0
     [ "$DESKTOP" = yes ] || return 0
     [ -n "$WALLPAPER_URL" ] || return 0
     msg "Installing the wallpaper"
@@ -2044,11 +2268,37 @@ finish_wayland_stack() {
         # upstream does not parse: the parser rejects inline comments
         # ("invalid value for '5 # max of 10' for 'workspaces'")
         sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
-        # footclient needs a running `foot --server`; plain foot does not
-        sed_inplace "$TARGET$_conf" -e 's/spawn footclient/spawn foot/'
-        # neumenu is not part of this install, keep the binding but inert
-        sed_inplace "$TARGET$_conf" \
-            -e 's|^\(bind key p .*\)$|# \1   # needs neumenu|' 2>/dev/null || true
+        # rewrite the keybinds: super = "logo" in bswc. A binding is only
+        # written when its program exists, otherwise it stays commented with
+        # the command that would go there.
+        sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d' -e '/^bind /d'
+        {
+            printf '\n# written by chimera-install (super = logo)\n'
+            printf 'bind key t logo spawn footclient\n'
+            if tchroot "command -v thunar >/dev/null 2>&1"; then
+                printf 'bind key e logo spawn thunar\n'
+            else
+                printf '# bind key e logo spawn thunar          # thunar not installed\n'
+            fi
+            if tchroot "command -v neumenu_run >/dev/null 2>&1"; then
+                printf 'bind key a logo spawn neumenu_run\n'
+            else
+                printf '# bind key a logo spawn neumenu_run     # no app menu installed\n'
+            fi
+            if tchroot "command -v firefox >/dev/null 2>&1"; then
+                printf 'bind key f logo spawn firefox\n'
+            else
+                printf '# bind key f logo spawn firefox         # no browser installed\n'
+            fi
+            if tchroot "command -v swcsnap >/dev/null 2>&1"; then
+                printf 'bind key p logo spawn swcsnap\n'
+            elif tchroot "command -v grim >/dev/null 2>&1" && tchroot "command -v slurp >/dev/null 2>&1"; then
+                printf 'bind key p logo spawn sh -c \'grim -g "$(slurp)" ~/screenshot-$(date +%%s).png\'\n'
+            else
+                printf '# bind key p logo spawn swcsnap         # no screenshot tool (neuswc ships swcsnap)\n'
+            fi
+            printf '# bind key l logo spawn swaylock        # no screen locker for swc yet\n'
+        } >>"$TARGET$_conf"
         chmod 644 "$TARGET$_conf"
         info "bswc config: $_conf (user $_user)"
     else
@@ -2077,6 +2327,9 @@ export XDG_RUNTIME_DIR
 export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
+
+# footclient (super+t) talks to a foot server, so start one first
+command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
 
 swc-launch bswc 2>&1 | logger -t bswc &
 
@@ -2224,6 +2477,10 @@ main() {
     fi
 
     setup_microcode
+    install_wayland_impl
+    install_shell_extras
+    install_wallust
+    setup_autologin
     install_wallpaper
     install_fastfetch
     install_kernel_refresh
