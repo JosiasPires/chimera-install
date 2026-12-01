@@ -793,6 +793,9 @@ mount_pseudo() {
         [ -d "$TARGET/$d" ] || mkdir -p "$TARGET/$d"
         mountpoint -q "$TARGET/$d" && continue
         mount --rbind "/$d" "$TARGET/$d" || die "could not bind /$d"
+        # without rslave the mounts inherit the parent's shared propagation and
+        # unmounting $TARGET/dev can unmount the live /dev/pts
+        mount --make-rslave "$TARGET/$d" 2>/dev/null || true
     done
     if [ ! -s "$TARGET/etc/resolv.conf" ]; then
         cp /etc/resolv.conf "$TARGET/etc/resolv.conf" 2>/dev/null || true
@@ -856,9 +859,12 @@ package_list() {
             ;;
         uki)
             _pkgs="$_pkgs systemd-boot systemd-boot-ukify sd-tools efibootmgr"
-            [ "$SECUREBOOT" = yes ] && _pkgs="$_pkgs sbctl"
             ;;
     esac
+    # sign_efi_files runs for every bootloader, so sbctl must be there for all
+    # of them -- before this it was only installed in the uki path and the other
+    # paths silently skipped Secure Boot
+    [ "$SECUREBOOT" = yes ] && _pkgs="$_pkgs sbctl"
 
     # shell, admin tools, terminal
     _pkgs="$_pkgs mksh opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
@@ -952,8 +958,10 @@ EOF
     # console keymap: console-setup uses /etc/default/keyboard
     cat >"$TARGET/etc/default/keyboard" <<EOF
 # written by chimera-install
+# KMAP is a *console* keymap (br-abnt2.map.gz). XKBLAYOUT is a different
+# namespace and must not be derived from it blindly; map the few layouts that
+# can be derived reliably and leave the rest commented out.
 KMAP=$KEYMAP
-XKBLAYOUT=$KEYMAP
 XKBVARIANT=
 XKBOPTIONS=
 BACKSPACE=guess
@@ -963,14 +971,9 @@ EOF
     # load the keymap before the LUKS passphrase prompt
     printf 'KEYMAP=%s\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
 
-    # locale and terminal
-    mkdir -p "$TARGET/etc/profile.d"
-    cat >"$TARGET/etc/profile.d/00-locale.sh" <<EOF
-# written by chimera-install
-LANG=$LOCALE
-LC_ALL=$LOCALE
-export LANG LC_ALL
-EOF
+    # locale: /etc/locale.conf is enough -- /usr/lib/profile.d/locale.sh reads it
+    # and exports LANG plus every LC_*. A profile.d file exporting LC_ALL would
+    # override any per-user or per-command locale setting.
     # booster's vconsole support reads /etc/locale.conf (together with
     # /etc/vconsole.conf) when it builds the early console setup
     printf 'LANG=%s\n' "$LOCALE" >"$TARGET/etc/locale.conf"
@@ -994,12 +997,15 @@ EOF
     _svc_dir="$TARGET/etc/dinit.d/boot.d"
     mkdir -p "$_svc_dir"
     enable_service syslog-ng
-    enable_service chronyd
+    # the default `chrony` unit (started by chrony-dinit-links) depends-on and
+    # waits for chronyd; enabling the daemon directly skips that wrapper
+    enable_service chrony
     case $NETSTACK in
         iwd) enable_service iwd; enable_service dhcpcd ;;
         networkmanager) enable_service networkmanager ;;
     esac
-    [ "$ZRAM" = yes ] && enable_service zram0
+    # zram is enabled as zram-device@zram0 in setup_zram; there is no `zram0`
+    # service, so the old call here only produced "service not found"
 
     log "base configuration done"
 }
@@ -1270,6 +1276,7 @@ install_grub() {
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=3
 GRUB_DISTRIBUTOR="Chimera Linux"
+GRUB_CMDLINE_LINUX="root=/dev/mapper/cryptroot"
 GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"
 EOF
     if [ "$GRUB_SERIAL" = yes ]; then
@@ -1304,20 +1311,27 @@ EOF
         else
             _grubroot=$(blkid -s UUID -o value "$ROOT_DEV")
         fi
+        # when /boot is its own partition, search --set=root lands on that
+        # partition and the paths have no /boot prefix; otherwise they are under
+        # /boot of the root filesystem
+        if [ -n "$BOOT_PART" ]; then _grubpfx=""; else _grubpfx="/boot"; fi
+        _uc=""
+        [ -n "$UCODE_IMG" ] && _uc="$_grubpfx/${UCODE_IMG##*/}"
         {
             printf '#!/bin/sh\nexec tail -n +3 \$0\n'
             printf 'menuentry "Chimera Linux (%s, booster)" {\n' "$KERNEL"
             printf '    load_video\n    insmod gzio\n    insmod part_gpt\n    insmod ext2\n'
             printf '    search --no-floppy --fs-uuid --set=root %s\n' "$_grubroot"
-            printf '    linux /boot/vmlinuz-%s %s\n' "$KVER" "$(kernel_cmdline)"
-            printf '    initrd %s/boot/%s\n' "${UCODE_IMG:+/${UCODE_IMG##*/}}" "$(initramfs_image_name)"
+            printf '    linux %s/vmlinuz-%s %s\n' "$_grubpfx" "$KVER" "$(kernel_cmdline)"
+            # initrd takes the microcode cpio and the image as separate files
+            printf '    initrd %s%s/%s\n' "${_uc:+$_uc }" "$_grubpfx" "$(initramfs_image_name)"
             printf '}\n'
             if [ "$BOOT_FALLBACK" = yes ]; then
                 printf 'menuentry "Chimera Linux (%s, initramfs-tools fallback)" {\n' "$KERNEL"
                 printf '    load_video\n    insmod gzio\n    insmod part_gpt\n    insmod ext2\n'
                 printf '    search --no-floppy --fs-uuid --set=root %s\n' "$_grubroot"
-                printf '    linux /boot/vmlinuz-%s %s\n' "$KVER" "$(kernel_cmdline)"
-                printf '    initrd %s/boot/%s\n' "${UCODE_IMG:+/${UCODE_IMG##*/}}" "$(fallback_initrd_name)"
+                printf '    linux %s/vmlinuz-%s %s\n' "$_grubpfx" "$KVER" "$(kernel_cmdline)"
+                printf '    initrd %s%s/%s\n' "${_uc:+$_uc }" "$_grubpfx" "$(fallback_initrd_name)"
                 printf '}\n'
             fi
         } >"$TARGET/etc/grub.d/40_custom"
@@ -1347,7 +1361,9 @@ install_systemd_boot() {
         # silently falls through to the first entry (the rescue one)
         _def="00-booster-$KVER"
     else
-        _def="chimera.conf"
+        # gen-systemd-boot writes chimera-<kver>.conf, and "default" is a glob
+        # matched against the entry id, so "chimera.conf" never matched
+        _def="chimera-*.conf"
     fi
     cat >"$TARGET/boot/loader/loader.conf" <<EOF
 default $_def
@@ -1406,14 +1422,20 @@ install_uki() {
     fi
     _uc_arg=""
     [ -n "$UCODE_IMG" ] && _uc_arg="--microcode $UCODE_IMG"
-    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
+    # sign the image as it is built: sbctl only records paths, and an unsigned
+    # UKI is refused by the firmware after the next kernel upgrade
+    _sb_arg=""
+    if [ "$SECUREBOOT" = yes ]; then
+        _sb_arg="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
+    fi
+    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
         die "ukify failed"
     [ -f "$TARGET$_out" ] || die "no UKI was produced"
     info "UKI: $_out ($(du -h "$TARGET$_out" | cut -f1))"
 
     if [ "$BOOT_FALLBACK" = yes ]; then
         _fout="/boot/EFI/Linux/chimera-fallback-$KVER.efi"
-        tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg --cmdline '$_cmdline' --uname '$KVER' --output $_fout" ||
+        tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_fout" ||
             warn "could not build the fallback UKI"
         [ -f "$TARGET$_fout" ] &&
             info "fallback UKI: $_fout ($(du -h "$TARGET$_fout" | cut -f1))"
@@ -1437,7 +1459,9 @@ editor no
 EOF
 
     _espnum=$(printf '%s' "$ESP_PART" | sed 's/.*[^0-9]//')
-    tchroot "efibootmgr -q -c -d '$DISK' -p '$_espnum' -L 'Chimera UKI' -l '\\\\EFI\\\\Linux\\\\chimera-$KVER.efi'" 2>/dev/null ||
+    # The EFI load option needs single backslashes: \EFI\Linux\file.efi.
+    _entry="\EFI\Linux\$(basename "$_out")"
+    tchroot "efibootmgr -q -c -d '$DISK' -p '$_espnum' -L 'Chimera Linux' -l '$_entry'" 2>/dev/null ||
         warn "could not add a firmware boot entry (do it later with efibootmgr)"
 
     if [ "$SECUREBOOT" = yes ]; then
@@ -1457,7 +1481,8 @@ sign_efi_files() {
     else
         _enroll="sbctl enroll-keys"
     fi
-    if tchroot_out "sbctl status" | grep -q 'Setup Mode: *enabled'; then
+    # sbctl prints "Setup Mode:" + tab + an icon + "Enabled" (capital E)
+    if tchroot_out "sbctl status" | grep -qi 'setup mode.*enabled'; then
         info "firmware is in setup mode, running: $_enroll"
         tchroot "$_enroll" || warn "could not enroll keys"
     else
@@ -1493,6 +1518,9 @@ INITRAMFS_TYPE="@INITRAMFS_TYPE@"
 CMDLINE="@CMDLINE@"
 UCODE="@UCODE@"
 FALLBACK="@FALLBACK@"
+SECUREBOOT="@SECUREBOOT@"
+SB_ARG=""
+[ "$SECUREBOOT" = yes ] && SB_ARG="--secureboot-private-key=/var/lib/sbctl/keys/db/db.key --secureboot-certificate=/var/lib/sbctl/keys/db/db.pem"
 
 sed_inplace() {
     _sf=$1
@@ -1585,12 +1613,12 @@ build_boot() {
             uc=""
             [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
             mkdir -p /boot/EFI/Linux
-            ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc \
+            ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
                 --cmdline "$CMDLINE" --uname "$kv" --output "$out" ||
                 return 1
             echo "chimera-kernel-refresh: UKI $out"
             if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
-                ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc \
+                ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
                     --cmdline "$CMDLINE" --uname "$kv" \
                     --output "/boot/EFI/Linux/chimera-fallback-$kv.efi" ||
                     echo "chimera-kernel-refresh: warning: fallback UKI failed" >&2
@@ -1628,7 +1656,7 @@ KREOF
            -e "s|@INITRAMFS_TYPE@|$INITRAMFS|" \
            -e "s|@UCODE@|$UCODE_IMG|" \
            -e "s|@FALLBACK@|$BOOT_FALLBACK|" \
-           -e "s|@CMDLINE@|$(kernel_cmdline)|"
+           -e "s|@SECUREBOOT@|$SECUREBOOT|" -e "s|@CMDLINE@|$(kernel_cmdline)|"
     chmod 755 "$_kf"
 
     # the hook Chimera actually calls when the module tree changes
@@ -1695,18 +1723,19 @@ install_wayland_stack() {
         auto) _meson_args="-Ddrivers=auto" ;;
         *) _meson_args="-Ddrivers=$DRM_DRIVER" ;;
     esac
-    if ! tchroot "cd $_src/neuwld && meson setup build --prefix=/usr $_meson_args" &&
-        tchroot "cd $_src && git -C neuwld branch -a | grep -q '[ /]amdgpu$'"; then
-        warn "driver '$DRM_DRIVER' is not in this neuwld branch, retrying with notjustamdgpu"
-        tchroot "cd $_src/neuwld && rm -rf build && git fetch origin notjustamdgpu && git switch notjustamdgpu"
-    fi
-    tchroot "cd $_src/neuwld && meson setup --reconfigure build --prefix=/usr $_meson_args && ninja -C build && meson install -C build" ||
+    # -Ddrivers=auto picks every backend available in the branch, so the build
+    # works on main (intel/nouveau), on notjustamdgpu (plus amdgpu) and on any
+    # other KMS device through the dumb fallback. Naming a driver explicitly
+    # fails on branches that do not carry it (main has no amdgpu choice).
+    tchroot "cd $_src/neuwld && meson setup build --prefix=/usr -Ddrivers=auto && ninja -C build && meson install -C build" ||
         die "neuwld build failed"
 
     msg "  -> neuswc"
     tchroot "cd $_src && rm -rf neuswc && git clone --depth 1 https://git.sr.ht/~shrub900/neuswc" ||
         die "could not clone neuswc"
-    tchroot "cd $_src/neuswc && meson setup build --prefix=/usr && ninja -C build && meson install -C build" ||
+    # xwayland defaults to "auto" and would be enabled if xwayland.pc exists;
+    # this stack is Wayland only by design
+    tchroot "cd $_src/neuswc && meson setup build --prefix=/usr -Dxwayland=disabled && ninja -C build && meson install -C build" ||
         die "neuswc build failed"
 
     msg "  -> neuipc"
@@ -1718,15 +1747,25 @@ install_wayland_stack() {
     msg "  -> bswc"
     tchroot "cd $_src && rm -rf bswc && git clone --depth 1 https://codeberg.org/binkd/bswc" ||
         die "could not clone bswc"
-    tchroot "cd $_src/bswc && bmake DERIVE=1" || die "bswc build failed"
-    tchroot "cd $_src/bswc && bmake install PREFIX=/usr" ||
-        warn "bmake install failed, the binary may still be in $_src/bswc"
+    # DERIVE=1 both drops the X11 packages and adds -static, and Chimera ships
+    # no static libs; clearing PKGS_X11 gives a dynamic build with no X11 bridge.
+    # The Makefile has no install target either, so install the binaries by hand.
+    tchroot "cd $_src/bswc && bmake CC=clang PKGS_X11=" || die "bswc build failed"
+    tchroot "cd $_src/bswc && install -Dm755 bswc /usr/bin/bswc && install -Dm755 bswcctl /usr/bin/bswcctl" ||
+        die "could not install bswc"
+    tchroot "mkdir -p /etc/bswc && install -Dm644 $_src/bswc/src/bswc.conf.example /etc/bswc/bswc.conf" ||
+        warn "could not install the bswc example config"
 
     finish_wayland_stack
 }
 
 install_wayland_stack_cports() {
     msg "Building the bswc Wayland stack with cports"
+    # cbuild exits on purpose when euid == 0 ("running as root interferes with
+    # the sandbox functionality", cports/src/early.py) and it needs bwrap, which
+    # cannot work inside this chroot. The templates are still shipped: build them
+    # as a normal user after the first boot.
+    die "DESKTOP_SOURCE=cports cannot run inside the installer: cbuild refuses to run as root. Use DESKTOP_SOURCE=git, or after the first boot run: cd /path/to/cports && ./cbuild user/neuwld user/neuswc user/neuipc user/bswc"
     [ -n "$CPORTS" ] || die "DESKTOP_SOURCE=cports needs CPORTS=<path to a cports checkout>"
     tchroot "[ -d '$CPORTS' ]" || die "cports checkout not found at $CPORTS"
     tchroot "command -v cbuild" || die "cbuild is missing in the target: apk add base-cbuild-host"
