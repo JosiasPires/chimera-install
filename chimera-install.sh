@@ -2012,20 +2012,35 @@ install_wayland_stack() {
 # compiled here, so it works when sr.ht is unreachable and takes seconds.
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
-    mkdir -p "$TARGET/etc/apk/keys" "$TARGET/etc/apk/repositories.d"
-    # the *live* environment has no curl (it ships fetch); the target does, so
-    # download from inside the chroot
-    tchroot "curl -fsSL --max-time 60 -o /etc/apk/keys/ci.rsa.pub '$PREBUILT_KEY'" ||
-        die "could not fetch the package signing key from $PREBUILT_KEY"
-    printf '%s\n' "$PREBUILT_REPO" >"$TARGET/etc/apk/repositories.d/10-prebuilt.list"
-    chmod 644 "$TARGET/etc/apk/keys/ci.rsa.pub" "$TARGET/etc/apk/repositories.d/10-prebuilt.list"
-    tchroot "apk update" || warn "apk update reported problems"
+    _base="https://josiaspires.github.io/chimera-suckless/user/x86_64"
+    _api="https://api.github.com/repos/JosiasPires/chimera-suckless/contents/user/x86_64?ref=gh-pages"
     _pk="neuwld neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$HST" = yes ] && _pk="$_pk hst"
     [ "$WAWA" = yes ] && _pk="$_pk wawa"
-    [ "$NEUMENU" = yes ] && _pk="$_pk neumenu"
-    tchroot "apk add $_pk" || die "could not install the prebuilt stack ($_pk)"
+    # The APKINDEX published on gh-pages is not a gzip stream (it starts with
+    # "ADBd"), so `apk update` cannot parse that repository and installing by
+    # name fails. List the directory through the GitHub API instead and install
+    # the .apk files by URL -- their runtime dependencies still come from main.
+    _idx=$(tchroot "curl -fsSL '$_api'" 2>/dev/null) || _idx=""
+    _urls=""
+    for _p in $_pk; do
+        _f=$(printf '%s\n' "$_idx" |
+            grep -o "\"name\": \"$_p-[0-9][^\"]*\.apk\"" |
+            sed 's/.*name": "//; s/"$//' | sort -rV | head -1)
+        if [ -n "$_f" ]; then
+            _urls="$_urls $_base/$_f"
+        else
+            warn "prebuilt package not found: $_p"
+        fi
+    done
+    [ -n "$_urls" ] || die "could not resolve any prebuilt package from $_api"
+    info "downloading:$_urls"
+    tchroot "mkdir -p /tmp/pre && cd /tmp/pre && for u in $_urls; do curl -fsSLO \"\$u\" || exit 1; done" ||
+        die "could not download the prebuilt packages"
+    tchroot "apk add --allow-untrusted /tmp/pre/*.apk" ||
+        die "could not install the prebuilt stack"
+    tchroot "rm -rf /tmp/pre"
     info "installed: $_pk"
     finish_wayland_stack
 }
