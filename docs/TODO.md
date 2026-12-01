@@ -763,3 +763,24 @@ Detalhe que custou tempo: `sbctl sign` via `doas sh -c "..."` falha com
 `sbctl requires root to run: open /: permission denied` (ele checa o cwd);
 rodando `doas sbctl sign -s <arquivo>` direto funciona. E arquivo já assinado
 responde `File has already been signed` — não é erro.
+
+### Duas fases: tentativa de teste (dez/2026)
+
+O ISO **bootou** no firmware comum (a VM pegou IP 192.168.122.12), mas o shell
+do live não apareceu no console serial nas tentativas seguintes, e a VM acabou
+caindo no disco instalado. Sem console interativo não há como rodar o instalador
+nem a fase 2.
+
+O que ficou pronto para o teste:
+
+* `local-test/answers-2f.txt` — `TWO_PHASE=yes`, `SECUREBOOT=no`, prebuilt,
+  librewolf, hostname `chimera-2f`;
+* fase 2 (`~/finish-chimera-setup.sh`) agora assina as UKIs e inscreve chaves
+  quando o firmware está em setup mode (commit anterior);
+* o wizard avisa quando duas fases e Secure Boot se combinam.
+
+Para rodar: bootar o ISO com console serial funcionando (`console=tty0
+console=ttyS0` na cmdline do live), executar o instalador com esse answer file,
+reiniciar, entrar como usuário e rodar `~/finish-chimera-setup.sh`.
+
+A VM foi devolvida com **Secure Boot: Enabled** (chaves inscritas, UKI assinada).
