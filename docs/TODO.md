@@ -668,3 +668,39 @@ O `sign_efi_files()` do instalador faz exatamente isso (detecta setup mode,
 recebe `--secureboot-private-key/--secureboot-certificate`. O script da fase 2
 ganhou a mesma etapa (`sbctl create-keys`, enroll se estiver em setup mode,
 `sign -s` nas três imagens), com aviso quando o firmware não está em setup mode.
+
+### kmscon: não era bug (dez/2026)
+
+`dinitctl status kmscon` como usuário responde `service not loaded`; com root:
+
+```
+$ doas dinitctl status kmscon
+Service: kmscon
+    File: /etc/dinit.d/kmscon
+    State: STARTED
+    Process ID: 838
+838 /usr/bin/kmscon --vt tty2 --seats seat0
+```
+
+Ou seja, o serviço é supervisionado normalmente e `type = process` está certo
+(kmscon fica em foreground). A conclusão anterior vinha de rodar `dinitctl` sem
+privilégio — o socket de controle do dinit exige root.
+
+### Itens 1 e 2 (duas fases / instalação com SECUREBOOT=yes): bloqueio
+
+Os dois dependem de uma instalação nova a partir do ISO, e o ISO não bootou:
+
+* a ISO é **limine** (`EFI/BOOT/BOOTX64.EFI` + `limine-bios-cd.bin` + `efi.img`);
+* com `<boot dev='cdrom'/>` o firmware foi direto para o disco instalado — o CD
+  não foi honrado nesta combinação secboot + SMM;
+* o `sudo` do host passou a recusar autenticação no meio da sessão, então não deu
+  para **apagar o NVRAM** (pré-requisito para voltar ao Setup Mode) antes de
+  reinstalar.
+
+Próximo passo definido: `virsh undefine chimera-bswc --nvram` (não precisa de
+sudo, usa polkit) para zerar o NVRAM, subir com `-boot order=d`/cdrom primeiro e
+conferir se o limine aceita OVMF secboot; se não aceitar, usar uma ISO com GRUB
+ou instalar por PXE.
+
+A VM segue com **Secure Boot: Enabled** (chaves inscritas, UKI assinada), que é o
+estado provado da sessão anterior.

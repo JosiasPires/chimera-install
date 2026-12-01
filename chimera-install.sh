@@ -2399,6 +2399,9 @@ install_kmscon() {
 #     combination is untested here.
 #
 # Flags: check "kmscon --help" on the installed system; --vt is stable.
+# kmscon stays in the foreground, so `process` is right. Note that dinitctl
+# needs root to talk to the control socket: run as user it answers
+# "service not loaded", which looks like the service is not supervised at all.
 type = process
 command = /usr/bin/kmscon --vt tty2 --seats seat0
 depends-on = login.target
