@@ -67,6 +67,10 @@ CPORTS=""                # path to a cports checkout (for DESKTOP_SOURCE=cports)
 EXTRA_PKGS=""
 TERMINAL_EMU="foot"
 WALLPAPER_URL="https://upload.wikimedia.org/wikipedia/commons/2/27/Rudolf_Bacher_-_Erl%C3%B6st_-_222_-_%C3%96sterreichische_Galerie_Belvedere.jpg"
+# photo used by the rofi theme (dotfiles); optional, the theme copes without it
+ROFI_IMAGE_URL="https://raw.githubusercontent.com/JosiasPires/dotfiles/main/.config/rofi/images/brejo.jpg"
+# pinned: the font is a release asset, not an apk
+SPACEMONO_URL="https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/SpaceMono.zip"
 WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.jpg"
 
 YES=0
