@@ -730,3 +730,36 @@ doas sbctl sign -s /boot/EFI/Linux/chimera-rescue.efi
 doas sbctl sign -s /boot/EFI/BOOT/BOOTX64.EFI
 sudo reboot
 ```
+
+### Secure Boot: fluxo que funciona na prática (dez/2026)
+
+O ISO do Chimera **não boota com o firmware secboot**: o GRUB para em
+`Loading module 'boot'...` e não sai disso (com e sem SMM; o mesmo ISO boota
+normalmente no OVMF comum). Ou seja, não é possível *instalar* já com
+`SECUREBOOT=yes` nesta VM — mas dá para ativar o Secure Boot depois, e o
+resultado é idêntico:
+
+1. instalar normalmente (firmware OVMF comum);
+2. trocar o firmware da VM para secboot em **setup mode**:
+   `<feature enabled='no' name='enrolled-keys'/>` + `<feature enabled='yes'
+   name='secure-boot'/>` (+ `<smm state='on'/>`);
+3. entrar no sistema e rodar
+
+```sh
+doas sbctl enroll-keys --microsoft
+doas sbctl sign -s /boot/EFI/Linux/chimera.efi
+doas sbctl sign -s /boot/EFI/Linux/chimera-rescue.efi
+doas sbctl sign -s /boot/EFI/BOOT/BOOTX64.EFI
+```
+
+4. reiniciar.
+
+Verificado duas vezes nesta sessão: o firmware imprime
+`BdsDxe: starting Boot0002 "UEFI Misc Device"` e chega ao
+`Enter passphrase for cryptroot:`; depois do login, `Setup Mode: Disabled`,
+**`Secure Boot: Enabled`**, `Vendor Keys: microsoft`.
+
+Detalhe que custou tempo: `sbctl sign` via `doas sh -c "..."` falha com
+`sbctl requires root to run: open /: permission denied` (ele checa o cwd);
+rodando `doas sbctl sign -s <arquivo>` direto funciona. E arquivo já assinado
+responde `File has already been signed` — não é erro.
