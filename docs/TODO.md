@@ -579,7 +579,8 @@ Receita para o teste completo, na próxima:
 #    cria as chaves, faz enroll e assina as UKIs (código verificado, não rodado)
 ```
 
-**Duas fases (`TWO_PHASE=yes`)** continua sem teste — os ciclos de VM deste lote
+**Duas fases (`TWO_PHASE=yes`)** validada em 01/12/2026 (ver o apêndice no fim deste
+arquivo). O parágrafo abaixo é o estado anterior a esse teste. Ciclos de VM deste lote
 foram para o Secure Boot. Achado de leitura: o script da fase 2 não chama
 `sbctl`, então `TWO_PHASE=yes` + `SECUREBOOT=yes` deixaria a fase 1 com uma UKI
 não assinada, que o firmware recusaria assim que as chaves estivessem inscritas.
@@ -784,3 +785,68 @@ console=ttyS0` na cmdline do live), executar o instalador com esse answer file,
 reiniciar, entrar como usuário e rodar `~/finish-chimera-setup.sh`.
 
 A VM foi devolvida com **Secure Boot: Enabled** (chaves inscritas, UKI assinada).
+
+### Duas fases: validado de ponta a ponta (01/12/2026)
+
+O ciclo completo rodou numa VM libvirt (6 GB, 12 vCPU, firmware OVMF comum,
+vídeo virtio, `TWO_PHASE=yes` em `local-test/answers-2f.txt`):
+
+1. **fase 1** — instalação inteira a partir do ISO live, ~35 min com
+   `librewolf` e `linux-stable` no `apk add`. Terminou com
+   `Installed size: 4.3G`, `boot: /dev/vda (uefi, efistub, initramfs: booster)`,
+   `hostname: chimera-2f`. A UKI gravada nesta fase usa o
+   `initrd.img-7.3.7-0-generic` do initramfs-tools.
+2. **reboot** — o firmware carrega `\EFI\Linux\chimera.efi` (nenhum
+   bootloader), pede a passphrase do cryptroot no console serial, sobe o
+   sistema (`Chimera 7.3.7-0-generic (chimera-2f) (ttyS0)`).
+3. **fase 2** — `~/finish-chimera-setup.sh` como `alucard`: instala o Go
+   (46,7 MiB), compila o booster, grava `/etc/booster.yaml` e regenera as UKIs.
+   Levou **2m07s**:
+   ```
+   ==> 4/5 building the booster image and the UKI
+   chimera-kernel-refresh: booster image /boot/booster-7.3.7-0-generic.img
+   Wrote unsigned /boot/EFI/Linux/chimera.efi
+   chimera-kernel-refresh: UKI /boot/EFI/Linux/chimera.efi
+   Wrote unsigned /boot/EFI/Linux/chimera-rescue.efi
+   ==> 5/5 Secure Boot
+   Secure Boot not requested; nothing to sign.
+   ```
+4. **reboot** — boot pela UKI com booster, confirmado no serial: o segmento do
+   boot tem `BdsDxe: starting Boot0008 "Chimera Linux"` apontando para
+   `\EFI\Linux\chimera.efi`, `Enter passphrase for cryptroot:` (o booster
+   desbloqueia o LUKS) e **nenhuma** linha `Begin: Loading essential drivers`
+   ou `/scripts/init-premount` do initramfs-tools — no lugar aparecem
+   `Unlocking...`, `zram-device@zram0` e `Checking root file system`.
+
+Três defeitos reais apareceram só porque o teste rodou:
+
+* `ROFI_IMAGE_URL` e `SPACEMONO_URL` eram usadas e nunca definidas; com
+  `set -u` o instalador morria no passo do rofi **depois** de instalar o sistema
+  base (`0c50809`);
+* a fase 1 chamava `ukify` com `booster-<kver>.img`, que só existe na fase 2
+  (`FileNotFoundError`, `ukify failed`); agora a fase 1 monta a UKI temporária
+  sobre `initrd.img-<kver>` (`8a8fa74`);
+* instalação headless terminava sem getty serial — tty1 tem autologin e o
+  console do kernel não é getty, então não havia como entrar. Agora o
+  instalador escreve `/etc/dinit.d/agetty-serial` quando a cmdline tem `ttyS0`
+  (`b1663ce`).
+
+**bswc precisa de um render node.** Nesta VM o vídeo estava em `vga` (driver
+`bochs`) para os screenshots: `/dev/dri` só tinha `card0`, e o compositor
+morria com
+
+```
+bswc: ERROR: Could not determine render node path
+bswc: ERROR: Could not initialize video backend
+wsxwm: swc_initialize failed
+```
+
+o que fazia o autologin do tty1 entrar em laço (getty reinicia a sessão a cada
+saída). Com `<model type='virtio'/>` aparecem `card0` e `renderD128`, e o
+`bswc` sobe normalmente (`pgrep -a bswc` → `627 bswc`). Em hardware real é o
+mesmo requisito: GPU com driver DRM que exponha render node (AMD, Intel,
+NVIDIA com nvk).
+
+Observação: `virsh screenshot` sai **preto** com vídeo virtio — a captura só
+funciona com `vga`, que por sua vez não serve para o bswc. Para foto do desktop
+é preciso `swcsnap` dentro do guest ou um cliente VNC.

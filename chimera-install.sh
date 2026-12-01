@@ -2455,6 +2455,16 @@ AGSER
         ln -sf /etc/dinit.d/agetty-serial "$TARGET/etc/dinit.d/boot.d/agetty-serial"
         info "serial getty on ttyS0"
     fi
+
+    # bswc needs a DRM render node; without one it dies with "Could not
+    # determine render node path" and the tty1 autologin loops (getty restarts
+    # the session each time it exits). Warn instead of shipping a desktop that
+    # cannot start.
+    if [ -n "$(find /dev/dri -name 'renderD*' 2>/dev/null | head -1)" ]; then
+        info "DRM render node found"
+    else
+        warn "no /dev/dri/renderD* on this machine: bswc cannot start (it needs a DRM render node)"
+    fi
 }
 
 # fastfetch with the Glenda (Plan 9 bunny) ASCII art, taken from
