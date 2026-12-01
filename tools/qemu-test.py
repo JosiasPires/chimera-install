@@ -244,7 +244,8 @@ def phase2(args):
         print("logged in on the installed system")
         ch.send("./finish-chimera-setup.sh\r")
         for _ in range(8):
-            idx = ch.expect([r"password for", r"\[Y/n\]", r"[Rr]eboot:",
+            # doas prints "doas (user@host) password:", not "password for"
+            idx = ch.expect([r"[Pp]assword:|\[Y/n\]", r"[Rr]eboot:",
                              r"Traceback|FAIL|\[x\]"], timeout=1800)
             if idx == 0:
                 ch.send(args.user_pass + "\r")

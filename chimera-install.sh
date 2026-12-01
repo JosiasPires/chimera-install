@@ -1908,9 +1908,13 @@ if [ "@SECUREBOOT@" = yes ]; then
         else
             doas sbctl enroll-keys || die "enroll-keys failed"
         fi
+    elif doas sbctl status 2>/dev/null | grep -qi 'secure boot.*enabled'; then
+        # the usual case when phase 1 enrolled the keys already: setup mode is
+        # off *because* our keys are in, and Secure Boot is enforcing
+        echo "Secure Boot is already enabled with enrolled keys; nothing to enroll."
     else
-        echo "firmware is not in setup mode: enroll the keys manually with"
-        echo "  sudo sbctl enroll-keys --microsoft"
+        echo "firmware is neither in setup mode nor booting with Secure Boot:"
+        echo "  enter setup mode and run: sudo sbctl enroll-keys --microsoft"
     fi
     for f in /boot/EFI/Linux/chimera.efi /boot/EFI/Linux/chimera-rescue.efi \
              /boot/EFI/BOOT/BOOTX64.EFI; do
