@@ -1671,7 +1671,11 @@ install_wayland_stack() {
     tchroot "mkdir -p $_src"
 
     msg "  -> neuwld"
-    tchroot "cd $_src && rm -rf neuwld && git clone https://git.sr.ht/~shrub900/neuwld" ||
+    # neuwld has three branches: main (intel, nouveau), amdgpu (unmaintained now)
+    # and notjustamdgpu, which is main + amdgpu -- the one to use on AMD
+    _nw_branch=""
+    [ "$DRM_DRIVER" = amdgpu ] && _nw_branch="--branch notjustamdgpu"
+    tchroot "cd $_src && rm -rf neuwld && git clone $_nw_branch https://git.sr.ht/~shrub900/neuwld" ||
         die "could not clone neuwld"
     # The Alpine-era guide tells AMD users to switch to the `amdgpu` branch, but
     # that guide is old: try `main` first and only fall back to the branch when
@@ -1686,8 +1690,8 @@ install_wayland_stack() {
     esac
     if ! tchroot "cd $_src/neuwld && meson setup build --prefix=/usr $_meson_args" &&
         tchroot "cd $_src && git -C neuwld branch -a | grep -q '[ /]amdgpu$'"; then
-        warn "driver '$DRM_DRIVER' not supported by neuwld main, trying the amdgpu branch"
-        tchroot "cd $_src/neuwld && rm -rf build && git switch amdgpu"
+        warn "driver '$DRM_DRIVER' is not in this neuwld branch, retrying with notjustamdgpu"
+        tchroot "cd $_src/neuwld && rm -rf build && git fetch origin notjustamdgpu && git switch notjustamdgpu"
     fi
     tchroot "cd $_src/neuwld && meson setup --reconfigure build --prefix=/usr $_meson_args && ninja -C build && meson install -C build" ||
         die "neuwld build failed"
