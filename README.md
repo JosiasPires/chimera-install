@@ -638,6 +638,8 @@ used systemd-boot.
 
 ## 14. Repository layout
 
+> Pendências, backlog e decisões abertas: **[docs/TODO.md](docs/TODO.md)**
+
 ```
 chimera-install.sh          the installer (single file, POSIX sh)
 README.md                   this document

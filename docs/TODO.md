@@ -1,0 +1,303 @@
+# TODO e backlog — chimera-install
+
+Revisão completa feita em 2026-11-30 (fim do dia), depois de:
+
+- 6 auditorias independentes (instalação base, booster, bootloaders/Secure Boot,
+  stack Wayland, templates cports, zram/rede/serviços) confrontando o código com
+  a ISO `chimera-linux-x86_64-LIVE-20261103-base`, os índices do
+  `pkgs.chimera-linux.org` e as fontes upstream;
+- duas instalações completas na VM libvirt (booster+UKI e booster+fallback),
+  com boots reais dos dois caminhos;
+- build e execução de **bswc** e **luwm** dentro da VM;
+- comparação com dois scripts de referência do usuário (`Downloads/teste.sh` e
+  `Documents/suckless/chiTest.sh`).
+
+Legenda: **P0** quebra instalação/boot · **P1** bug provável em cenário comum ·
+**P2** robustez/manutenção · **P3** funcionalidade a decidir.
+
+---
+
+## 1. O que está verificado com execução real
+
+Não é estimativa — cada linha abaixo foi exercitada.
+
+| item | evidência |
+| --- | --- |
+| instalação base completa | `E2E_RC=0`, sistema boota e loga |
+| LUKS2 + ext4 + crypttab | passphrase aceita no boot |
+| booster + UKI | firmware → systemd-boot → UKI → booster → dinit → login |
+| fallback initramfs-tools | boot com **só** a entrada de resgate → `Please unlock disk cryptroot` → login |
+| ESP no `/etc/fstab` | `/dev/vda1 on /boot type vfat` depois de reiniciar |
+| zram | `swapon --show` → `/dev/zram0 1024M PRIO 100` |
+| senha (root/usuário) | login real com a senha definida |
+| bswc compilado e rodando | RSS 13.796 kB, 1 thread, 0,2 % CPU em idle (dumb) |
+| luwm compilado e rodando | RSS 9.176 kB, 1 thread, 0 % CPU (dumb) |
+| 77/82 nomes de pacote | conferidos com `cmd:`/`pc:` no índice |
+| `sed -i` do Chimera é BSD | `sed -i '' ...` obrigatório; corrigido |
+
+**Nada** da stack bswc foi testado com GPU real (a VM só tem virtio-gpu). O
+caminho EGL/GLES do `notjustamdgpu` nunca rodou.
+
+---
+
+## 2. P0 — precisa fazer antes de qualquer release
+
+### 2.1 Teste ponta a ponta com `DESKTOP=yes`
+O instalador agora compila a stack (o `bmake install` inexistente foi
+substituído por `install -Dm755`, `PKGS_X11=` no lugar de `DERIVE=1`,
+`-Ddrivers=auto`, `-Dxwayland=disabled`), mas **esse caminho nunca foi
+executado**. É o único item que transforma o resto deste documento em fato.
+Tempo estimado: 20 min de VM.
+
+### 2.2 Poda de artefatos de kernels removidos
+`booster-<kver>.img`, `00-booster-<kver>.conf` e `EFI/Linux/*-<kver>.efi` ficam
+para sempre. Os hooks do Chimera só varrem `/boot/initrd.img-*`
+(`50-initramfs.sh`) e `/usr/lib/modules` (`05-prune-kernels.sh`). Numa ESP de
+1 GB isso enche.
+→ implementar no `chimera-kernel-refresh`: para cada kver ausente de
+`/usr/lib/modules`, apagar imagem, entrada e UKI.
+
+### 2.3 Refresh para `BOOTLOADER=uki` + `INITRAMFS=initramfs-tools`
+`install_kernel_refresh` começa com `[ "$INITRAMFS" = booster ] || return 0`.
+Nesse combo, kernel novo = UKI velha (o `systemd-boot-ukify` só instala
+`/usr/bin/ukify`; não há hook `kernel.d`, e o Chimera não tem `kernel-install`).
+
+### 2.4 `bswc` sem config = não sobe
+Resolvido em parte: o config agora vai para `~/.config/bswc/bswc.conf`. Falta
+(i) gerar config também quando `USER_NAME` está vazio de forma explícita,
+(ii) mensagem no resumo final dizendo onde ele está.
+
+### 2.5 Bindings mortas na config do bswc
+`spawn footclient` foi trocado por `spawn foot`; a binding do `neumenu_run`
+ficou comentada. Ou instalar `neumenu` (ver 5.3) ou remover de vez.
+
+---
+
+## 3. P1 — bugs prováveis
+
+### 3.1 `chimera-bootstrap -f` incondicional
+O script sempre passa `-f`, anulando a proteção contra destino não vazio
+(documentado como "verifique que é o destino certo"). → rodar sem `-f`, e só
+repetir com `-f` após confirmação.
+
+### 3.2 Instalação local (`-l`) ignorada
+O `chimera-bootstrap` do ISO suporta `-l` (copia `/run/live/rootfs`),
+`-L PATH`, `-C DIR` (cache de pacotes) e `-r REPO`. Hoje o instalador sempre
+baixa tudo pela rede, mesmo bootado do live. → oferecer `BOOTSTRAP=local|net`
+no wizard, com `-C` para cachear.
+
+### 3.3 Perfil minimal depende de `install_if`
+`base-bootstrap` traz só apk-tools + chimerautils + chimera-repo-main. Getty,
+syslog, chrony e udevd chegam por `*-dinit`/`*-dinit-links` implícitos. Se um
+split não vier, `enable_service` emite "not found, skipping" e o sistema sobe
+sem getty. → listar explicitamente `nyagetty-dinit-links`, `syslog-ng-dinit`,
+`chrony-dinit-links`, `dhcpcd-dinit`, `dinit-chimera-udev` e tratar
+syslog/agetty ausentes como fatais.
+
+### 3.4 `resolv.conf` do live fica no destino
+O `chimera-chroot` oficial substitui durante a sessão e restaura no fim. Nós
+copiamos e deixamos. → remover no `finalize` (ou deixar vazio quando
+`NETSTACK=none`).
+
+### 3.5 `partprobe` não existe no Chimera
+`partprobe "$DISK" 2>/dev/null || true` é no-op permanente. → `udevadm settle` +
+`blockdev --rereadpt` (com `have` antes) ou simplesmente remover.
+
+### 3.6 GRUB com FDE: entradas automáticas sem `root=`
+Resolvido em parte (`GRUB_CMDLINE_LINUX="root=/dev/mapper/cryptroot"`), mas o
+`10_linux` continua gerando entradas com `root=UUID=<ext4 dentro do LUKS>`, que
+não bootam. → avaliar remover essas entradas do menu (`GRUB_DISABLE_...`) ou
+marcá-las.
+
+### 3.7 `systemd-boot`: fixar o ESP
+`gen-systemd-boot` autodetecta; já falhou com "Couldn't find EFI system
+partition" dentro de chroot. → gravar `SD_BOOT_ESP_PATH=/boot` e
+`SD_BOOT_BOOT_PATH=/boot` em `/etc/default/systemd-boot`.
+
+### 3.8 booster clonado do master
+`git clone --depth 1` sem tag = build não reprodutível (a 0.13 foi a versão
+auditada). → `--branch 0.13` (ou SHA) e gravar a versão em `/etc/booster.version`.
+
+### 3.9 workaround do `apk-dist` é um hack
+Hoje o instalador move `apk-dist` para fora, builda e devolve. O
+`chiTest.sh` faz o certo: **patch no gerador** (`generator/kmod.go`) para pular
+`apk-dist` e tolerar módulo não resolvido. → adotar o patch (cports ou sed
+aplicado ao fonte antes do build) e, idealmente, mandar upstream.
+
+### 3.10 `apk add` um por um
+~35 transações apk separadas. → uma chamada com todos os nomes, separando apenas
+os opcionais que podem falhar.
+
+### 3.11 microcode
+`--microcode` do `ukify` e o encadeamento no GRUB existem, mas nunca foram
+testados com `ucode-amd` real no boot (só o arquivo `.img` aparece em `/boot`).
+
+### 3.12 Secure Boot de verdade
+O fluxo `sbctl create-keys`/`enroll-keys --microsoft`/`sign` nunca rodou com
+firmware em setup mode. O teste de setup mode foi corrigido
+(`grep -qi 'setup mode.*enabled'`), mas o caminho completo (incluindo
+`sbctl sign` em arquivos que o `ukify` não assinou) merece um teste em VM com
+OVMF + secure boot ligado.
+
+---
+
+## 4. P2 — robustez e manutenção
+
+- **Restaurar `apk-dist` em qualquer saída**: hoje só é devolvido no caminho
+  feliz; um `die` no meio deixa a árvore de módulos sem a cópia pristine. O
+  `trap cleanup` cobre mounts, não isso.
+- **Segredos na linha de comando**: `openssl passwd -6 -salt S "$_pw"` expõe a
+  senha em `ps`. → `openssl passwd -6 -stdin` (ou `usermod -p` com o hash).
+- **Log**: `chmod 600` já é feito; falta garantir que nenhum echo de senha entre
+  no log (o `ask_secret` loga `<hidden>`, ok) e apagar o arquivo de answers
+  temporário.
+- **Idempotência**: rodar o instalador duas vezes no mesmo alvo deve falhar
+  limpo, não pela metade. O `-f` do bootstrap atrapalha (3.1).
+- **`check_only` (`-c`)**: hoje só valida pré-requisitos; poderia validar
+  conectividade, espaço, existência dos pacotes e o layout escolhido.
+- **Testes automatizados no repo**: um harness que roda o instalador em QEMU com
+  answer file e verifica os artefatos (entradas, imagens, fstab, serviços). Hoje
+  o "teste" é manual via console serial.
+- **`sh -n`/`mksh -n` no CI** + `shellcheck` (com supressões para mksh) para não
+  voltar a introduzir `sed -i` GNU ou `local`.
+- **`mount /run` no chroot**: o `mount_pseudo` faz `--rbind /run`, o que vaza
+  `/run/live` para o sistema instalado; o `chimera-chroot` oficial usa `/tmp`.
+  → usar `tmp` e manter `/run` vazio.
+
+---
+
+## 5. P3 — funcionalidades a decidir
+
+### 5.1 EFISTUB puro (sem bootloader)
+O `chiTest.sh` faz assim: copia `vmlinuz` e `initrd.img` para
+`/efi/EFI/Linux/` e registra com `efibootmgr --unicode "root=UUID=... rw
+initrd=\\EFI\\Linux\\initrd.img"`. Zero bootloader, zero menu, boot direto.
+→ oferecer como `BOOTLOADER=efistub` (é o mais leve e combina com o objetivo
+<100 MB), com o custo de não ter menu de seleção nem fallback automático.
+
+### 5.2 Instalação em duas fases (base → reboot → finish)
+O `chiTest.sh` separa: instalação base + entrada EFI temporária, reinicia, e o
+`finish-chimera-setup.sh` (rodando como usuário) monta a UKI definitiva.
+É o único jeito honesto de suportar **cports**, porque o `cbuild` se recusa a
+rodar como root e precisa de bwrap. → avaliar adotar como opção
+(`TWO_PHASE=yes`), o que resolve 2.3 e o caminho cports de uma vez.
+
+### 5.3 Extras Wayland (do `teste.sh`)
+`neumenu` (launcher), `mojito` (barra), `wawa` (wallpaper), `chum`
+(screenshot), `swiv` (visualizador de imagens). Hoje o bswc sobe sem launcher e
+com a binding de menu morta. → checkboxes no wizard, com `apk` quando existir e
+build do fonte quando não.
+
+### 5.4 `SEAT=elogind|none`
+Para kiosk single-user: `elogind` + `polkitd` + `turnstiled` custam ~14 MB de
+RAM e não são necessários ao bswc (o `swc-launch` setuid abre os devices e cria
+`/tmp/XDG_RUNTIME_DIR_<uid>`). → opção no wizard, com aviso do que se perde
+(`/run/user`, polkit para o NetworkManager, áudio via pipewire).
+
+### 5.5 Perfil `lighter=yes` (números medidos)
+- `/var/cache/apk`: **1,2 GB** → apagar no finalize;
+- `/usr/lib/modules/*/apk-dist`: **183 MB** (o `kernel/` real tem 4,8 MB) →
+  apagar, com o custo de `apk fix` reinstalar;
+- `/usr/share/fonts/noto`: **197 MB** → fonte bitmap (~1 MB);
+- `/usr/lib/python3.14`: **67 MB** → só existe por causa do `ukify`; sem UKI não
+  precisa;
+- `/usr/share/locale`: **63 MB**, `/usr/share/man`: **36 MB** → cortar.
+
+### 5.6 zram: caminho documentado e swappiness
+O `chiTest.sh` usa `/etc/dinit-zram.d/zram0.conf` (`[zram0]`, `size`, `algorithm
+= zstd`, `format = mkswap -U clear %0`) e `vm.swappiness=100` em
+`/etc/sysctl.d/`. Nós gravamos `/etc/dinit-zram.conf`. Ambos funcionam (o helper
+lê `*.conf` do `dinit-zram.d` e depois o arquivo único), mas o caminho `d`
+permite várias instâncias → migrar e adicionar o sysctl.
+
+### 5.7 Opções de instalação que faltam (vistas nos dois scripts)
+`sshd` (habilitar/não), backend Wi-Fi do NetworkManager
+(`wpa_supplicant|iwd`), `EDITOR`, `PKG_CONFIG_PATH` para `/usr/local` (só se
+alguém quiser instalar stack fora do `apk`).
+
+### 5.8 Templates cports
+Se o caminho cports for para frente: `build_style` não existe (`custom`/`meson`
+errados para neuwld/bswc), neuwld é BSD make com `DRM_DRIVERS=`, bswc não tem
+`install`, falta `options=["etcfiles"]`, `LICENCE`→`COPYING`, `pkgdesc` com
+parênteses, listas fora de ordem, `-devel` não é automático. O `cbuild lint`
+passa depois dessas correções (validado por auditoria em scratch).
+
+---
+
+## 6. Comparação com os scripts de referência
+
+### `Downloads/teste.sh` (pós-instalação, roda como usuário com `doas`)
+
+**Acerta (e nós já adotamos):** `swc-launch bswc`; `notjustamdgpu` +
+`-Ddrivers=amdgpu`; `mesa-devel`; `bmake` + `cp` (sem `install`); config em
+`$XDG_CONFIG_HOME`; `sed -i ''`; espera do socket `wayland-0` antes de subir
+barra/terminal/wallpaper; `PKGS = ${PKGS_CORE}` para tirar X11.
+
+**Erra:** `-Ddriver=intel`/`-Ddriver=nouveau` (a opção é `drivers`, array — só o
+caminho AMD funciona); `bmake` sem `CC=clang` (o `config.mk` usa `CC ?= cc` e o
+Chimera não tem `cc`); instala em `/usr/local` e resolve com `PKG_CONFIG_PATH`
+no `~/.profile`; roda como root mas escreve no `$HOME` do usuário; sem
+`set -u`; todo erro de build vira `warn`.
+
+### `Documents/suckless/chiTest.sh` (instalador em duas fases + cports)
+
+**Idéias boas:** EFISTUB puro como boot temporário; patch no `kmod.go` do
+booster para ignorar `apk-dist`; cports rodando como **usuário** (correto); UKI
+gerada por trigger apk do próprio pacote; `@/etc/kernel/cmdline` no `ukify`;
+`swappiness=100`; `dinit-zram.d`; `genfstab`; `ask_password` com `stty -echo` e
+`trap` de restauração (nós temos os dois).
+
+**Problemas:** instala `python-flake8`/`python-black`/`base-cbuild-host` no
+sistema final (só para formatar um `template.py`); `apk upgrade --available`
+numa rolling no meio da instalação; UKI escrita sempre em
+`/efi/EFI/Linux/chimera.efi` (um kernel sobrescreve o outro, sem fallback);
+`booster.trigger` é criado no diretório do template mas não é instalado por
+`install()` — o trigger provavelmente nunca roda; `apk del --force-broken-world
+initramfs-tools`; `passwd` via stdin (PAM — verificar antes de confiar, como já
+aconteceu com o `chpasswd`); sem verificação de que o boot funciona.
+
+---
+
+## 7. Matriz de testes que falta cobrir
+
+| # | FDE | initramfs | bootloader | fallback | perfil | desktop | status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | sim | booster | uki | — | standard | não | ✔ testado |
+| 2 | sim | booster | systemd-boot | sim | standard | não | ✔ testado |
+| 3 | sim | booster | uki | sim | standard | não | ✗ |
+| 4 | sim | booster | grub | sim | standard | não | ✗ |
+| 5 | não | booster | systemd-boot | sim | standard | não | ✗ |
+| 6 | sim | initramfs-tools | systemd-boot | — | standard | não | ✗ |
+| 7 | sim | booster | uki | — | minimal | não | ✗ |
+| 8 | sim | booster | uki | — | standard | **sim** | ✗ (P0) |
+| 9 | não | booster | efistub | — | minimal | sim | ✗ (5.1) |
+| 10 | sim | booster | uki | — | standard | sim | ✗ (Secure Boot real) |
+
+---
+
+## 8. Decisões que dependem de você
+
+1. **`DRM_DRIVER` default**: hoje `amdgpu`. Faz sentido virar `auto` (funciona
+   em qualquer KMS) e deixar `amdgpu` só como escolha explícita?
+2. **UKI é o caminho principal** ou systemd-boot com entradas + booster? UKI
+   custa ~67 MB de Python no sistema (só para o `ukify`).
+3. **Fallback do initramfs-tools**: manter como default (65 MB por kernel) ou
+   trocar o default para `no` e oferecer como opção?
+4. **`SEAT`**: elogind por padrão (desktop normal) ou `none` (kiosk)?
+5. **`DESKTOP`**: hoje default `no`. Passar a default `yes`, já que o objetivo
+   do projeto é justamente a stack bswc?
+6. **`DESKTOP_SOURCE=cports`**: remover a opção até existir o fluxo em duas
+   fases (5.2), ou implementar o fluxo?
+7. **`/etc/bswc/bswc.conf`**: manter uma cópia de segurança lá ou só
+   `~/.config` (como está agora)?
+
+---
+
+## 9. Ordem sugerida de execução
+
+1. 2.1 teste com `DESKTOP=yes` (valida o que acabou de mudar);
+2. 2.2 poda + 2.3 refresh do UKI (evita sistema que enche/fica sem boot);
+3. 3.1 / 3.2 (`-f`, `-l`) + 3.3 (perfil minimal) — estabilidade da base;
+4. 3.8 / 3.9 (pin do booster + patch do `apk-dist`) — reprodutibilidade;
+5. 5.3 extras + 5.5 `lighter` — os objetivos do projeto (<100 MB);
+6. 5.1 EFISTUB e 5.2 duas fases — simplificação estrutural.
