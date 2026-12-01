@@ -1003,14 +1003,33 @@ install_packages() {
     info "packages: $_list"
     tchroot "apk update" || die "apk update failed inside the target"
 
-    for _p in $_list; do
-        if ! tchroot "apk add '$_p'"; then
-            warn "could not install '$_p'"
-            case $_p in
-                "$KERNEL"|grub*|systemd-boot*|cryptsetup*|mksh|iwd*|dinit*)
-                    die "essential package '$_p' could not be installed" ;;
-            esac
+    # One transaction instead of ~30 invocations: every `apk add` re-reads the
+    # index over the network, and a single stalled mirror connection used to
+    # hang the installer for tens of minutes (apk 2.x has no fetch timeout).
+    # So: bounded attempts, each under `timeout` when the target has it. apk
+    # keeps downloaded packages cached, so a retry resumes almost instantly.
+    _have_timeout=no
+    tchroot "command -v timeout >/dev/null 2>&1" && _have_timeout=yes
+    _ok=no
+    _try=0
+    while [ "$_try" -lt 3 ] && [ "$_ok" = no ]; do
+        _try=$((_try + 1))
+        info "apk add (attempt $_try)"
+        if [ "$_have_timeout" = yes ]; then
+            tchroot "timeout ${APK_TIMEOUT:-900} apk add $_list" && _ok=yes
+        else
+            tchroot "apk add $_list" && _ok=yes
         fi
+        [ "$_ok" = no ] && warn "apk add attempt $_try failed; retrying"
+    done
+    # report what is missing, and abort only for packages the boot needs
+    for _p in $_list; do
+        tchroot "apk info -e '$_p' >/dev/null 2>&1" && continue
+        warn "could not install '$_p'"
+        case $_p in
+            "$KERNEL"|grub*|systemd-boot*|cryptsetup*|mksh|iwd*|dinit*)
+                die "essential package '$_p' could not be installed" ;;
+        esac
     done
 
     # With booster, initramfs-tools only produces a duplicate 64 MiB image that
