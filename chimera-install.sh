@@ -1747,8 +1747,9 @@ install_efistub() {
     # Build to a temporary name, sign it, then move it into place: without a
     # bootloader there is no menu to catch a half-written image, and ukify
     # writing straight to the path the NVRAM points at means a power cut leaves
-    # an unbootable machine. The previous image is kept as .prev.
-    _tmp=/boot/EFI/Linux/.chimera.efi.new
+    # an unbootable machine. The previous image is kept as .prev. The temporary
+    # keeps the .efi suffix because sbctl only signs *.efi.
+    _tmp=/boot/EFI/Linux/chimera.tmp.efi
     rm -f "$TARGET$_tmp"
     tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_tmp" ||
         die "ukify failed"
@@ -1756,16 +1757,22 @@ install_efistub() {
     if [ "$SECUREBOOT" = yes ]; then
         # sign the temporary file, and add it to sbctl's database (-s) so
         # "sbctl verify"/"sign-all" can see it later
-        tchroot "sbctl sign -s '$_tmp'" || { rm -f "$TARGET$_tmp"; die "could not sign the UKI"; }
-        if tchroot_out "sbctl verify --json '$_tmp'" | grep -q '"is_signed": *1'; then
+        # -s records the path in sbctl's database; recording the temporary name
+        # makes "sbctl list-files" fail later, so sign here and record the final
+        # path after the move
+        tchroot "sbctl sign '$_tmp'" || { rm -f "$TARGET$_tmp"; die "could not sign the UKI"; }
+    fi
+    [ -f "$TARGET$_primary" ] && cp -f "$TARGET$_primary" "$TARGET$_primary.prev" 2>/dev/null
+    mv -f "$TARGET$_tmp" "$TARGET$_primary" || die "could not move the UKI into place"
+    sync
+    if [ "$SECUREBOOT" = yes ]; then
+        tchroot "sbctl sign -s '$_primary'" >/dev/null 2>&1 || true
+        if tchroot_out "sbctl verify --json '$_primary'" | grep -q '"is_signed": *1'; then
             info "UKI signed and verified"
         else
             warn "sbctl verify did not confirm the signature on the UKI"
         fi
     fi
-    [ -f "$TARGET$_primary" ] && cp -f "$TARGET$_primary" "$TARGET$_primary.prev" 2>/dev/null
-    mv -f "$TARGET$_tmp" "$TARGET$_primary" || die "could not move the UKI into place"
-    sync
     info "UKI: $_primary ($(du -h "$TARGET$_primary" | cut -f1))"
     [ -f "$TARGET$_primary.prev" ] && info "previous UKI kept as chimera.efi.prev"
 
@@ -2094,13 +2101,17 @@ build_boot() {
             uc=""
             [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
             # temp + sign + move: a crash between here and the copy must not
-            # leave the path the firmware boots pointing at a partial file
-            _new=/boot/EFI/Linux/.chimera.efi.new
+            # leave the path the firmware boots pointing at a partial file.
+            # The suffix has to stay .efi -- sbctl refuses to sign anything else.
+            _new=/boot/EFI/Linux/chimera.tmp.efi
             rm -f "$_new"
             ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
                 --cmdline "$CMDLINE" --uname "$kv" --output "$_new" || return 1
+            # sign in place, WITHOUT -s: sbctl records the path it signs, and
+            # recording a temporary name leaves "sbctl list-files" complaining
+            # about a file that no longer exists after the move
             if [ "$SECUREBOOT" = yes ] && command -v sbctl >/dev/null 2>&1; then
-                sbctl sign -s "$_new" >/dev/null 2>&1 || { rm -f "$_new"; return 1; }
+                sbctl sign "$_new" >/dev/null 2>&1 || { rm -f "$_new"; return 1; }
             fi
             [ -f /boot/EFI/Linux/chimera.efi ] &&
                 cp -f /boot/EFI/Linux/chimera.efi /boot/EFI/Linux/chimera.efi.prev

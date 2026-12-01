@@ -100,3 +100,51 @@ O `tools/check.sh` agora afirma que a chamada de `main` aparece exatamente uma
 vez. Também vale registrar que a checagem de função duplicada é inútil aqui:
 `die`, `msg` e `sed_inplace` são legitimamente redefinidos dentro do heredoc do
 script de fase 2.
+
+## Dois bugs que só o teste de ponta a ponta pegou (01/12/2026)
+
+O run `chimera-final` terminou a fase 1 e a fase 2 "passou" — mas o sistema
+continuava bootando pelo **initramfs-tools**. Investigando:
+
+### 1. `sbctl sign` só assina arquivos com extensão `.efi`
+
+A UKI atômica era gerada como `.chimera.efi.new`, e o `sbctl` recusava:
+
+```
+/boot/EFI/Linux/.chimera.efi.new: open ...: no such file or directory
+```
+
+O `ukify` gravava o arquivo (verificado à mão: `Wrote unsigned .t.new`, rc=0),
+mas o `sbctl sign -s` falhava e o `return 1` abortava antes do `mv` — a UKI
+antiga ficava no lugar e ninguém percebia. Corrigido: o temporário agora é
+`chimera.tmp.efi` (mantém o sufixo), é assinado **sem `-s`** (registrar um nome
+temporário deixava o `sbctl list-files` reclamando de arquivo inexistente
+depois do `mv`) e o caminho final é registrado com `-s` após a movimentação.
+
+### 2. O helper de refresh não escondia o `apk-dist`
+
+`booster build` indexa `/usr/lib/modules/<kver>` inteiro; o `apk-dist` mantém uma
+cópia pristine dos módulos, e os nomes duplicados fazem o build falhar:
+
+```
+key snd_usb_audio maps to multiple values (apk-dist/kernel/... , kernel/...)
+modules.dep: unable to resolve module name for kernel/arch/x86/events/amd/power.ko.zst
+```
+
+O instalador já movia o diretório de lado em `build_booster`, mas o hook
+`chimera-kernel-refresh` não fazia o mesmo — então, na fase 2, o booster falhava
+e a UKI nunca era regenerada. O hook ganhou o mesmo tratamento (mover, buildar,
+restaurar).
+
+Depois das duas correções, na mesma VM:
+
+```
+booster  -> /boot/initrd.img-7.3.7-0-generic = 12,2 MB (era 65 MB do initramfs-tools)
+UKI      -> /boot/EFI/Linux/chimera.efi = 25 MB (era 79 MB), ✓ signed
+boot     -> BdsDxe: starting Boot0004 ... chimera.efi  (booster pedindo a passphrase)
+```
+
+### 3. O harness mentia no código de saída
+
+`phase 2` imprimia "finished" e retornava 0 mesmo quando o script morria em
+`==>[x]`. Agora ele só retorna 0 quando encontra a linha final `Reboot:` no log.

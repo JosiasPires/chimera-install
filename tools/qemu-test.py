@@ -227,7 +227,14 @@ def phase2(args):
     run(LV + ["destroy", args.name], check=False)
     time.sleep(3)
     run(LV + ["start", args.name])
-    log = open(os.path.join(args.workdir, "phase2.log"), "w")
+    logpath = os.path.join(args.workdir, "phase2.log")
+    log = open(logpath, "w")
+
+    def log_text():
+        try:
+            return open(logpath, errors="replace").read()
+        except OSError:
+            return ""
     ch = pexpect.spawn("virsh", ["-c", "qemu:///system", "console", args.name],
                        encoding="utf-8", timeout=60, codec_errors="replace")
     ch.logfile_read = log
@@ -250,9 +257,11 @@ def phase2(args):
             if idx == 0:
                 ch.send(args.user_pass + "\r")
             elif idx == 1:
-                ch.send("y\r")
-            elif idx == 2:
+                # "Reboot: ..." is the last line the finish script prints
                 print("phase 2 finished")
+                if "Reboot:" not in log_text():
+                    print("phase 2: end marker seen but the log has no success line")
+                    return 1
                 return 0
             else:
                 print("phase 2 reported an error")
