@@ -287,8 +287,12 @@ preflight() {
     [ "$(id -u)" = 0 ] || die "this installer must run as root"
     [ -x /usr/bin/chimera-bootstrap ] ||
         die "chimera-bootstrap not found -- boot the Chimera live ISO (base image)"
-    for c in apk blkid sfdisk mkfs.ext4 mount umount chroot; do
-        have "$c" || die "required command missing: $c"
+    # every command the installer itself calls, with the Chimera package that
+    # provides it (verified through https://pkgs.chimera-linux.org cmd: search)
+    _need="apk blkid sfdisk mkfs.ext4 mkfs.vfat mkswap wipefs uuidgen mount
+umount chroot cryptsetup openssl fsck.fat"
+    for c in $_need; do
+        have "$c" || die "required command missing: $c (apk add dosfstools util-linux-mkfs util-linux-uuid-progs openssl3 cryptsetup)"
     done
 
     if [ -d /run/live ]; then
@@ -308,7 +312,9 @@ preflight() {
         warn "the bootloader will be installed to the removable fallback path instead"
     fi
 
-    if have ping && ping -c1 -W3 -q repo.chimera-linux.org >/dev/null 2>&1; then
+    # a plain TCP connect: ICMP is often filtered and would look like "no network"
+    if (have curl && curl -fsS -m 8 -o /dev/null https://repo.chimera-linux.org/) ||
+        (have ping && ping -c1 -W3 -q repo.chimera-linux.org >/dev/null 2>&1); then
         info "network is up and the Chimera repository is reachable"
     else
         warn "no connectivity to repo.chimera-linux.org"
@@ -872,7 +878,7 @@ package_list() {
     if [ "$PROFILE" = minimal ]; then
         _pkgs="$_pkgs dinit-chimera udev udev-libs kmod util-linux-mount \
         util-linux-fdisk util-linux-blkid-libs chimerautils chimerautils-extra \
-        musl console-setup kbd nyagetty shadow elogind turnstile doas \
+        musl console-setup kbd nyagetty shadow elogind turnstile \
         dialog curl-libs curl tzdb hwdata-pci pciutils usbutils procps \
         libarchive-progs"
     else
@@ -1658,7 +1664,8 @@ install_wayland_stack() {
     msg "Building the bswc Wayland stack from source"
 
     _deps="wayland wayland-protocols libinput libxkbcommon pixman libdrm \
-    udev-libs mesa mesa-dri mesa-libgallium fontconfig freetype \
+    udev-libs udev-devel mesa mesa-dri mesa-libgallium fontconfig freetype \
+    fontconfig-devel freetype-devel \
     fonts-dejavu llvm-clang binutils bmake meson ninja pkgconf git \
     wayland-devel libinput-devel libxkbcommon-devel pixman-devel libdrm-devel \
     zlib-ng-compat-devel"

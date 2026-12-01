@@ -644,7 +644,36 @@ docs/                       design notes (packaging research, sizes)
 
 ---
 
-## 15. Package research
+## 15. Pesquisa de pacotes
+
+O índice em `https://pkgs.chimera-linux.org/packages` casa por **exato**; `*` e
+`?` viram curinga e dá para buscar pelo que o pacote *fornece*:
+
+| consulta | encontra |
+| --- | --- |
+| `name=*base*` | qualquer pacote com "base" no nome |
+| `name=cmd:chpasswd` | pacote que instala esse executável (`shadow`) |
+| `name=so:libupower-glib.so.3` | quem fornece a biblioteca |
+| `name=pc:libudev` | quem fornece o `.pc` do pkg-config (`udev-devel`) |
+
+Isso é o que responde "esse comando existe no Chimera?" sem chutar pacote:
+
+```
+cmd:chpasswd     -> shadow        cmd:fsck.fat   -> dosfstools
+cmd:sfdisk       -> util-linux-fdisk    cmd:mkfs.vfat -> dosfstools
+cmd:mkswap       -> util-linux-mkfs     cmd:uuidgen   -> util-linux-uuid-progs
+cmd:bootctl      -> systemd-boot        cmd:ukify     -> systemd-boot-ukify
+cmd:openssl      -> openssl3            cmd:fetch     -> chimerautils-extra
+pc:libudev       -> udev-devel   (udev-libs só traz o .so, não o .pc)
+pc:freetype2     -> freetype-devel
+```
+
+Lição aprendida na marra: `udev-libs` **não** serve para compilar (falta
+`libudev.pc`, que vem em `udev-devel`), `doas` não existe (o pacote é
+`opendoas`) e `booster`, `wld` e `swc` não existem como pacote — são compilados
+do fonte por este instalador.
+
+## 16. Package research
 
 Handy for extending the package lists:
 
@@ -659,7 +688,7 @@ Handy for extending the package lists:
 
 ---
 
-## 16. Credits
+## 17. Credits
 
 * [Chimera Linux](https://chimera-linux.org) — distribution, `chimera-bootstrap`,
   `dinit-chimera`, `console-setup`, docs.
