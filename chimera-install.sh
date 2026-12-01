@@ -628,6 +628,10 @@ summary() {
     [ "$BOOTLOADER" = uki ] && _layer="EFI stub + UKI (systemd-boot menu)"
     [ "$BOOTLOADER" = efistub ] && _layer="EFI stub + UKI, no bootloader"
     [ "$SECUREBOOT" = yes ] && _layer="$_layer, signed with sbctl"
+    if [ "$SECUREBOOT" = yes ] && [ "$TWO_PHASE" = yes ]; then
+        info "two-phase + Secure Boot: phase 1 boots an unsigned UKI, so the"
+        info "firmware must stay in setup mode until phase 2 enrolls the keys"
+    fi
 
     TEXT="target disk      : $DISK
 firmware         : $FIRMWARE
@@ -1734,12 +1738,40 @@ YAML
 msg "4/5 building the booster image and the UKI"
 doas /usr/local/sbin/chimera-kernel-refresh --force || die "kernel refresh failed"
 
-msg "5/5 done"
+msg "5/5 Secure Boot"
+if [ "@SECUREBOOT@" = yes ]; then
+    doas apk add sbctl || die "could not install sbctl"
+    doas sbctl create-keys >/dev/null 2>&1 || true
+    # enrolling only works while the firmware is in setup mode; doing it after
+    # the first boot is fine because that boot used the unsigned stub
+    if doas sbctl status 2>/dev/null | grep -qi 'setup mode.*enabled'; then
+        if [ "@SBCTL_MS@" = yes ]; then
+            doas sbctl enroll-keys --microsoft || die "enroll-keys failed"
+        else
+            doas sbctl enroll-keys || die "enroll-keys failed"
+        fi
+    else
+        echo "firmware is not in setup mode: enroll the keys manually with"
+        echo "  sudo sbctl enroll-keys --microsoft"
+    fi
+    for f in /boot/EFI/Linux/chimera.efi /boot/EFI/Linux/chimera-rescue.efi \
+             /boot/EFI/BOOT/BOOTX64.EFI; do
+        [ -e "$f" ] && { doas sbctl sign -s "$f" || die "could not sign $f"; }
+    done
+    doas sbctl list-files || true
+else
+    echo "Secure Boot not requested; nothing to sign."
+fi
+
 echo
-echo "Reboot: the firmware entry 'Chimera Linux' now boots the signed UKI,"
+echo "Reboot: the firmware entry 'Chimera Linux' now boots the UKI,"
 echo "which runs booster instead of initramfs-tools."
 echo "Check with: sudo efibootmgr -v | grep Chimera"
 FSEOF
+    # the heredoc is quoted, so the two values it needs are patched in here
+    sed_inplace "$TARGET$_fh/finish-chimera-setup.sh" \
+        -e "s|@SECUREBOOT@|$SECUREBOOT|" \
+        -e "s|@SBCTL_MS@|$SBCTL_MS|"
     chmod 755 "$TARGET$_fh/finish-chimera-setup.sh"
     tchroot "chown -R '$USER_NAME' '$_fh'" 2>/dev/null || true
     info "second phase: $_fh/finish-chimera-setup.sh (run it after the first boot)"

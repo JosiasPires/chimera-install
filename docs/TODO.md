@@ -626,3 +626,45 @@ Duas ferramentas que resolveram o "não vejo nada":
 A VM foi devolvida à configuração que funciona (OVMF sem secboot, egl-headless).
 O caminho do instalador (`sbctl` detecta Setup Mode, cria chaves, faz enroll e
 assina as UKIs) segue **não exercitado**.
+
+### Secure Boot: funciona (dez/2026) — a receita
+
+Provado na VM: UKI assinada, firmware em User Mode, raiz 100% LUKS, boot normal.
+
+```xml
+<os firmware='efi'>
+  <type arch='x86_64' machine='q35'>hvm</type>
+  <firmware>
+    <feature enabled='no'  name='enrolled-keys'/>   <!-- setup mode -->
+    <feature enabled='yes' name='secure-boot'/>
+  </firmware>
+</os>
+<features><smm state='on'/></features>
+```
+
+`enrolled-keys='yes'` é o erro: faz o libvirt usar um template de NVRAM com as
+chaves já inscritas (User Mode) e o firmware **para no splash do TianoCore**.
+Com `no`, o libvirt escolhe `OVMF_CODE.secboot.4m.fd` (dumpxml confirma
+`secure='yes'`) e o firmware sobe em **Setup Mode**.
+
+Sequência verificada, na ordem:
+
+```
+sbctl status                  -> Setup Mode: Enabled / Secure Boot: Disabled
+sbctl create-keys
+sbctl enroll-keys --microsoft
+sbctl sign -s /boot/EFI/Linux/chimera.efi
+sbctl sign -s /boot/EFI/Linux/chimera-rescue.efi
+sbctl sign -s /boot/EFI/BOOT/BOOTX64.EFI
+reboot
+```
+
+No boot, o firmware agora escreve no serial e passa:
+`BdsDxe: starting Boot0002 "UEFI Misc Device"` → `Enter passphrase for cryptroot`.
+Depois do login: `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`.
+
+O `sign_efi_files()` do instalador faz exatamente isso (detecta setup mode,
+`create-keys`, `enroll-keys [--microsoft]`, assina cada arquivo), e o `ukify`
+recebe `--secureboot-private-key/--secureboot-certificate`. O script da fase 2
+ganhou a mesma etapa (`sbctl create-keys`, enroll se estiver em setup mode,
+`sign -s` nas três imagens), com aviso quando o firmware não está em setup mode.
