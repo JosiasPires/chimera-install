@@ -3050,11 +3050,15 @@ EMOJISCRIPT
             chmod 755 "$TARGET$_h/.local/bin/rofi-emoji"
             # put the mode back: it was stripped because rofi refuses to start
             # when a configured mode is missing
-            # BSD sed: no \s, and the lines carry a trailing comment
-            sed_inplace "$TARGET$_h/.config/rofi/config.rasi" \
-                -e 's/^[[:space:]]*modes: *"window,drun,run,ssh";.*$/    modes: "window,drun,run,ssh,emoji";/'
-            sed_inplace "$TARGET$_h/.config/rofi/theme.rasi" \
-                -e 's/^[[:space:]]*modi: *"drun,run,filebrowser,window";.*$/    modi:                       "drun,run,filebrowser,window,emoji";/'
+            # no config edit: rofi silently ignores "name:command" in modes:
+            # from config and then refuses to start, so the mode is passed with
+            # -modi at launch time (see the bswc binding below)
+            cat >"$TARGET$_h/.local/bin/emoji" <<'EMOJIWRAP'
+#!/bin/sh
+# open the emoji picker directly
+exec rofi -modi "emoji:$HOME/.local/bin/rofi-emoji" -show emoji
+EMOJIWRAP
+            chmod 755 "$TARGET$_h/.local/bin/emoji"
             tchroot "chown -R $USER_NAME: '$TARGET$_h/.local/share/rofi-emoji' '$TARGET$_h/.local/bin/rofi-emoji'" || true
             info "rofi emoji mode: super+a opens rofi, the emoji tab copies to the clipboard"
         fi
@@ -3263,7 +3267,14 @@ BASECONF
             printf '\n# written by chimera-install (Super = logo, like river)\n'
             printf 'bind key t         logo        spawn footclient\n'
             if tchroot "command -v rofi >/dev/null 2>&1"; then
-                printf 'bind key a         logo        spawn rofi -show drun\n'
+                # with the picker enabled the emoji mode has to come from the
+                # command line: rofi ignores "name:command" inside modes: and
+                # then fails to start at all
+                if [ "$ROFI_EMOJI" = yes ]; then
+                    printf 'bind key a         logo        spawn rofi -modi "emoji:%s/.local/bin/rofi-emoji" -show drun\n' "$_home"
+                else
+                    printf 'bind key a         logo        spawn rofi -show drun\n'
+                fi
                 printf 'bind key v         logo        spawn rofi -show run\n'
             else
                 printf '# bind key a        logo        spawn rofi -show drun\n'
