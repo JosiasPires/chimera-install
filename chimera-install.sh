@@ -2254,7 +2254,9 @@ install_kmscon() {
     msg "Configuring kmscon on tty2"
     tchroot "apk add kmscon" || { warn "could not install kmscon"; return 0; }
     mkdir -p "$TARGET/etc/dinit.d"
-    cat >"$TARGET/etc/dinit.d/kmscon" <<EOF
+    # no expansion needed, so a quoted heredoc: backticks in the comments would
+    # otherwise be treated as command substitution
+    cat >"$TARGET/etc/dinit.d/kmscon" <<'KMS'
 # written by chimera-install
 #
 # kmscon is the console Fedora 45 ships instead of fbcon: freetype fonts,
@@ -2264,17 +2266,17 @@ install_kmscon() {
 # Two ways to use it:
 #   * console on a spare VT (this service, tty2): the GPU stays free for bswc
 #     on tty1;
-#   * on tty1, but then the session has to be started through
-#     `kmscon-launch-gui <script>`, which releases DRM before exec. Note that
-#     kmscon gives you /dev/pts/N instead of /dev/ttyN, and swc-launch looks for
-#     a real VT -- that combination is untested here.
+#   * on tty1, but then the session must be started through kmscon-launch-gui,
+#     which releases DRM before exec. Note that kmscon gives you /dev/pts/N
+#     instead of /dev/ttyN, and swc-launch looks for a real VT -- that
+#     combination is untested here.
 #
 # Flags: check "kmscon --help" on the installed system; --vt is stable.
 type = process
 command = /usr/bin/kmscon --vt tty2 --seats seat0
 depends-on = login.target
 restart = false
-EOF
+KMS
     enable_service kmscon
     info "kmscon on tty2 (switch with Ctrl+Alt+F2)"
 }
