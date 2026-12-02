@@ -126,7 +126,7 @@ DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
 ROFI NOTIFIER DUNST MOJITO CHUM SWIV NEUMENU HST WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR KMSCON SCREENLOCK SEAT SSHD
+PPD WLR_RANDR KMSCON SCREENLOCK SSHD SYSLOG
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -502,57 +502,62 @@ Then either install the built `.apk`s or re-run the installer with
 
 ---
 
-## 10.1 Services, memory and disk
+## 10.1 Services, logging and memory
 
-Three independent defaults, all of them about what runs and what is written:
+**Logging is opt-in.** `syslog-ng` ships with `base-full` but is left disabled;
+`SYSLOG=yes` enables it and daemons write to `/var/log/messages`. Off is the
+default because nothing here needs a log daemon, but note the cost of that
+choice: anything that logs through `/dev/log` (swc-launch, for one) loses its
+messages, which is exactly how a compositor failure went unexplained for a whole
+session. `SYSLOG=yes` is the switch when debugging.
 
-**Services off by default.** `syslog-ng` and `chrony` are installed but not
-enabled: nothing in this stack needs a log daemon (the bswc launcher writes to
-`/tmp/bswc.log` when `/dev/log` does not exist) and the clock is not worth 7 MB
-of RSS. `dinitctl enable syslog-ng|chrony` brings them back. `devmon` (udevil's
-automounter) is masked outright: plug a stick in and thunar mounts it on demand,
-or mount it by hand.
+**chrony** stays disabled (`dinitctl enable chrony` to change that); the clock is
+not worth 7 MB of RSS on a machine that syncs at boot anyway.
 
 **Audio keeps the distribution default.** pipewire, wireplumber and
-pipewire-pulse autostart at login. `~/bin/audio on|off|status` is there only as a
-switch for when you want them gone.
+pipewire-pulse autostart at login. `~/bin/audio on|off|status` is only a switch
+for when you want them gone.
 
-**`SEAT=none`** masks `elogind`, `polkitd`, `dbus-daemon`, `dinit-dbus` and
-`turnstiled`. `swc-launch` is setuid and opens the DRM and input devices itself,
-so the compositor does not need a seat manager — but anything expecting
-`/run/user/<uid>`, polkit or a session bus will complain.
+**No automount daemon.** `devmon` on Chimera is *not* an automounter: it is
+`/usr/lib/dinit.d/early/helpers/devmon`, the device monitor behind
+`early-devmon` that dinit uses for device dependencies, and masking it breaks
+services that wait on devices. thunar mounts removable media through gvfs on
+click, or you mount by hand.
 
-### kmscon and the desktop on the same tty
+**The seat is always elogind + turnstiled.** A `SEAT=none` mode existed (masking
+`elogind`, `polkitd`, `dbus-daemon`, `dinit-dbus` and `turnstiled` to save ~16 MB)
+and was removed: `swc-launch` can indeed open the DRM without a seat manager, but
+everything that expects a session — audio, notifications, screenshots, gvfs —
+degrades quietly. The default is the supported path.
 
-`KMSCON=yes` puts kmscon on tty1 as the console and **disables the tty1
-autologin**, because kmscon needs DRM master even when its VT is not the active
-one — it cannot coexist with the compositor:
+### kmscon and the desktop
 
-```
-$ kmscon --vt tty2            # while bswc runs
-Error: drm_shared: Cannot set drm master for /dev/dri/card0 (Error -1)
-```
+`KMSCON=yes` puts kmscon on tty1 as the console and disables the tty1 autologin.
+The two do not fight over the GPU the way it looks like they should:
 
-The desktop is started from inside the console instead, and this works: run
-`~/start-gui.sh`, which is
+* `swc-launch` picks a free VT (measured: `running on /dev/tty7`), switches to it
+  and takes the DRM itself. bswc then starts and draws **while kmscon keeps
+  tty1** — verified with a `foot` window on screen.
+* `kmscon-launch-gui` (the OSC `setBackground` handshake) exists for compositors
+  that grab the *current* VT, like sway through libseat. For this stack it works
+  too, but the compositor still lands on the VT `swc-launch` chose, not on
+  kmscon's tty1, so the screen switches when the GUI comes up and returns to the
+  console when it exits.
 
-```sh
-exec kmscon-launch-gui "$HOME/start-bswc.sh"
-```
+Two details that cost time:
 
-Measured on kmscon v10.1.2: after `kmscon-launch-gui`, `bswc` is running and
-`/run/user/<uid>/wayland-0` exists on that same VT. Two details that cost time:
-
-* `--seats` does not exist in v10; the flag is `--libseat` and passing it
+* `--seats` does not exist in kmscon v10; the flag is `--libseat`, and passing it
   explicitly fails here (`libseat: cannot open device /dev/dri/card0: not
   connected to seat manager`), so the unit passes no flags at all.
 * `tty0` is not a valid target — it is an alias for the current VT, not a VT of
   its own (`cannot enter VT 0: No such device or address`).
 
-Measured, to keep expectations honest: stopping the audio stack, gvfs,
-syslog-ng and chrony moved `MemAvailable` from 5487 to 5500 MB — **13 MB**, not
-the ~70 MB their RSS suggests, because RSS counts every shared page once per
-process. The idle breakdown of a 6 GiB VM is:
+### What actually costs memory
+
+Measured, to keep expectations honest: stopping the audio stack, gvfs, syslog-ng
+and chrony moved `MemAvailable` from 5487 to 5500 MB — **13 MB**, not the ~70 MB
+their RSS suggests, because RSS counts every shared page once per process. The
+idle breakdown of a 6 GiB VM is:
 
 ```
 AnonPages    32 MB   the processes themselves (bswc is 17 MB of RSS)
@@ -563,8 +568,8 @@ modules      16 MB   in 128 loaded modules
 ```
 
 The userspace floor of this stack is roughly 30 MB; the rest is the kernel. That
-is why a custom kernel (like `linux-tiny`) is the lever for RAM, and why the
-service diet only buys a handful of megabytes.
+is why a custom kernel is the lever for RAM, and why the service diet only buys
+a handful of megabytes.
 
 ---
 
@@ -604,12 +609,17 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | Secure Boot signing | verified with OVMF in setup mode: keys created and enrolled, UKIs signed (`Signed: ✓ Signed`), firmware then rejects unsigned media; `sbctl status` reports `Secure Boot: ✓ Enabled` |
 | bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
 | `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
-| `SEAT=none`/`SCREENLOCK`/cports | implemented, not exercised end to end |
+| `SCREENLOCK=yes` (physlock) | verified: builds against elogind (`HAVE_SYSTEMD=0 HAVE_ELOGIND=1`), setuid bit set, PAM service in `/usr/lib/pam.d/physlock`, `super+l` bound; locking a VT shows `root: Password:` and it unlocks through `system-login` |
+| `KMSCON=yes` | verified: kmscon v10.1.2 on tty1 serving a login, session registered by elogind, and bswc starts and draws while kmscon keeps tty1 (swc-launch takes a free VT) |
+| `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports` and `/usr/local/bin/cports-build`; the real build needs `apk add base-cbuild-host` (not bundled) |
+| `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
+| kernel pruning | implemented in `chimera-kernel-refresh` (removes images, loader entries and per-kernel UKIs of kernels no longer in `/usr/lib/modules`); not yet exercised on a real kernel upgrade |
+| `NEUMENU=yes` | implemented: builds neumenu and binds `super+a` to `~/bin/appmenu.sh` (app list + choice); not exercised end to end |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
 | notifications | mako (dunst is X11-only here and could not start) |
 
 Known blockers and their workarounds are exactly the ones listed in
-[§13](#13-troubleshooting).
+[Troubleshooting](#troubleshooting).
 
 ---
 

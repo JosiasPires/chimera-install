@@ -101,7 +101,6 @@ BROWSER="none"            # none|librewolf (super+f)
 PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
 WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
-SEAT="elogind"               # elogind|none (none = no elogind/polkit/turnstile/dbus)
 SSHD="no"                    # yes = enable sshd
 SYSLOG="no"                  # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
@@ -315,7 +314,7 @@ load_answers() {
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
-            SEAT|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
+            SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -635,12 +634,6 @@ wizard() {
         yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
         yesno "screenlock (super+l; builds swaylock 1.7 with --layer-shell)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
     fi
-
-    msg "Memory and disk profile"
-    menu "Seat" "How should the session get its seat?" "$SEAT" \
-        "elogind|elogind + polkit + turnstile (dbus, /run/user, ~16 MB RSS)" \
-        "none|no seat manager (swc-launch is setuid; saves ~16 MB)"
-    SEAT=$MENU_RESULT
 
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
@@ -1235,27 +1228,12 @@ EOF
     # you click, or you mount by hand.
     info "no automount daemon: thunar mounts on click, or mount by hand"
     [ "$SSHD" = yes ] && enable_service sshd
-    if [ "$SEAT" = elogind ]; then
-        enable_service elogind
-    else
-        # mask, do not just "not enable": they arrive as dependencies (dbus and
-        # polkit through librewolf/thunar) and would still be started
-        # dinit has no mask: an empty file still loads as an "internal service"
-        # that reports STARTED. Shadow the package description with an explicit
-        # one instead, so dinitctl status tells the truth about what happened.
-        for _s in elogind polkitd dbus-daemon dinit-dbus turnstiled; do
-            [ -e "$TARGET/etc/dinit.d/$_s" ] || [ -e "$TARGET/usr/lib/dinit.d/$_s" ] || continue
-            mkdir -p "$TARGET/etc/dinit.d"
-            cat >"$TARGET/etc/dinit.d/$_s" <<SEATOFF
-# written by chimera-install: SEAT=none
-# Deliberately neutralised: swc-launch (setuid) opens the DRM and input devices
-# itself, so no seat manager is needed. Delete this file (or switch to
-# SEAT=elogind) to bring $_s back.
-type = internal
-SEATOFF
-            info "seat none: $_s neutralised"
-        done
-    fi
+    # elogind + turnstiled are always part of the system: they give the session
+    # its seat, /run/user/<uid>, loginctl and polkit. A kiosk mode without them
+    # existed once (SEAT=none) and was removed -- swc-launch can open the DRM
+    # without a seat manager, but everything else that expects a session
+    # (audio, screenshots, notifications, gvfs) quietly degrades.
+    enable_service elogind
     case $NETSTACK in
         iwd) enable_service iwd; enable_service dhcpcd ;;
         networkmanager) enable_service networkmanager ;;
@@ -2181,6 +2159,40 @@ build_boot() {
 }
 
 RC=0
+prune_kernels() {
+    # Nothing in Chimera removes boot artifacts when a kernel package goes
+    # away: the hooks only sweep /boot/initrd.img-* and /usr/lib/modules, so
+    # stale booster images, UKIs and loader entries stay forever. On a 1 GiB
+    # ESP a handful of 25 MB UKIs is enough to make the next build fail.
+    _mods=$(ls -1 /usr/lib/modules 2>/dev/null)
+    [ -n "$_mods" ] || return 0          # never prune if the module tree is unreadable
+    _run=$(uname -r)
+    for _f in /boot/initrd.img-* /boot/booster-*.img; do
+        [ -e "$_f" ] || continue
+        _k=${_f##*/}
+        case $_k in
+            initrd.img-*) _k=${_k#initrd.img-} ;;
+            booster-*)    _k=${_k#booster-}; _k=${_k%.img} ;;
+        esac
+        printf '%s\n' "$_mods" | grep -qx "$_k" && continue
+        [ "$_k" = "$_run" ] && continue   # never touch the running kernel
+        echo "chimera-kernel-refresh: pruning $_k (no /usr/lib/modules/$_k)"
+        rm -f "/boot/initrd.img-$_k" "/boot/booster-$_k.img"
+        rm -f "/boot/loader/entries/00-booster-$_k.conf" \
+              "/boot/loader/entries/chimera-$_k.conf"
+        # per-kernel UKIs are named *-<kver>.efi; the plain chimera.efi is the
+        # running kernel and does not match this pattern
+        for _e in /boot/EFI/Linux/*-"$_k".efi; do
+            [ -e "$_e" ] || continue
+            rm -f "$_e"
+            command -v sbctl >/dev/null 2>&1 && sbctl remove-file "$_e" >/dev/null 2>&1
+            echo "chimera-kernel-refresh: pruned $_e"
+        done
+    done
+    return 0
+}
+
+prune_kernels
 for kv in $KVER_LIST; do
     build_image "$kv" || RC=1
     build_boot "$kv" || RC=1
@@ -3753,7 +3765,7 @@ cd "$_ROOT" || exit 1
 export CPORTS_ROOT=$_ROOT
 export CBUILD_DISTFILES=$HOME/.cache/cports/distfiles
 export CBUILD_PKGDEST=$HOME/.cache/cports/packages
-command -v cbuild >/dev/null 2>&1 || { echo "cbuild not installed: apk add cports" >&2; exit 1; }
+command -v cbuild >/dev/null 2>&1 || { echo "cbuild not installed: apk add base-cbuild-host (see cports Usage.md)" >&2; exit 1; }
 cbuild --clean --disable-clean-pkg "$1"
 echo "package written to $CBUILD_PKGDEST; install with: doas apk add --allow-untrusted $CBUILD_PKGDEST/$1-*.apk"
 EOCB
@@ -3768,8 +3780,11 @@ neuswc, neuipc (the compositor), mojito (bar), wawa (wallpaper), hst
 
 cbuild must run as a normal user (it uses bubblewrap), never as root:
 
+    doas apk add base-cbuild-host     # python3, apk-tools, bwrap, git
     cports-build bswc
     doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
+
+(starting cbuild, see "Using cports" -> Usage.md in the cports repository)
 
 The already-built versions of the compositor stack are available from the
 prebuilt overlay (PREBUILT_REPO in the installer), which needs no compiling.
@@ -3854,6 +3869,39 @@ finish_wayland_stack() {
     [ -n "$_home" ] || _home=/root
     _user=${USER_NAME:-root}
 
+    # neumenu is a dmenu fork for wld/swc: it reads entries on stdin and prints
+    # the chosen one, so the launcher is this script, not a bare binary. Without
+    # it NEUMENU=yes built the menu and bound it nowhere.
+    if [ "$NEUMENU" = yes ]; then
+        mkdir -p "$TARGET$_home/bin"
+        cat >"$TARGET$_home/bin/appmenu.sh" <<'APPEOF'
+#!/bin/sh
+# List the applications and let neumenu pick one.
+# neumenu only draws the list: generating entries and executing the choice is
+# left to the caller (dmenu works the same way).
+set -u
+_dirs=""
+for _d in $(printf '%s' "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" | tr ':' ' '); do
+    [ -d "$_d/applications" ] && _dirs="$_dirs $_d/applications"
+done
+[ -n "$_dirs" ] || exit 0
+_sel=$(awk -F= '
+    /^\[/ { name = "" }
+    /^Name=/ && name == "" { name = $2 }
+    /^Exec=/ {
+        exec = $2
+        gsub(/ ?%[fFuUdDnNickvm]/, "", exec)
+        if (name == "") name = exec
+        printf "%s\t%s\n", name, exec
+    }' $_dirs/*.desktop 2>/dev/null | sort -u | neumenu) || exit 0
+[ -n "$_sel" ] || exit 0
+exec sh -c "$(printf '%s' "$_sel" | cut -f2-)"
+APPEOF
+        chmod 755 "$TARGET$_home/bin/appmenu.sh"
+        _uid=$(tchroot_out "id -u $_user" | tr -d '\r')
+        [ -n "$_uid" ] && chown "$_uid" "$TARGET$_home/bin/appmenu.sh" 2>/dev/null || :
+    fi
+
     _conf="$_home/.config/bswc/bswc.conf"
     mkdir -p "$TARGET$(dirname "$_conf")"
     if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
@@ -3885,7 +3933,11 @@ BASECONF
         {
             printf '\n# written by chimera-install (Super = logo, like river)\n'
             printf 'bind key t         logo        spawn footclient\n'
-            if tchroot "command -v rofi >/dev/null 2>&1"; then
+            if tchroot "command -v neumenu >/dev/null 2>&1"; then
+                # NEUMENU=yes: the menus are neumenu (dmenu fork), driven by
+                # the app list script written above
+                printf 'bind key a         logo        spawn %s/bin/appmenu.sh\n' "$_home"
+            elif tchroot "command -v rofi >/dev/null 2>&1"; then
                 # with the picker enabled the emoji mode has to come from the
                 # command line: rofi ignores "name:command" inside modes: and
                 # then fails to start at all
