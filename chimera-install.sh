@@ -1049,7 +1049,10 @@ package_list() {
     # cports Usage.md: cbuild needs python3, apk-tools, git and bwrap, and the
     # metapackage for a Chimera build host is base-cbuild-host. Without it
     # cports-build can do nothing, so CPORTS_TEMPLATES=yes brings it along.
-    [ "$CPORTS_TEMPLATES" = yes ] && _pkgs="$_pkgs base-cbuild-host"
+    # cbuild needs the host tools (base-cbuild-host) and a template linter
+    # (ruff); cbuild itself is a script inside a cports checkout, cloned on the
+    # first `cports-build` run.
+    [ "$CPORTS_TEMPLATES" = yes ] && _pkgs="$_pkgs base-cbuild-host ruff"
     case $EDITOR_BIN in
         nano) : ;;
         *) _pkgs="$_pkgs $EDITOR_BIN" ;;
@@ -1374,7 +1377,15 @@ setup_microcode() {
             grep -q 'AuthenticAMD' /proc/cpuinfo && _uc=ucode-amd-full
             grep -q 'GenuineIntel' /proc/cpuinfo && _uc=ucode-intel-full
             [ -n "$_uc" ] || return 0
-            tchroot "apk add $_uc" || { warn "could not install $_uc"; return 0; }
+            _try=1
+            while [ "$_try" -le 3 ]; do
+                tchroot "apk add $_uc" && break
+                warn "$_uc did not install (attempt $_try/3)"
+                sleep 10
+                _try=$((_try + 1))
+            done
+            tchroot "apk info -e $_uc" >/dev/null 2>&1 ||
+                { warn "microcode package $_uc is NOT installed; run apk add $_uc later"; return 0; }
             UCODE_IMG=$(tchroot_out "ls -1 /boot/*ucode*.img 2>/dev/null | head -1" | tr -d '\r')
             if [ -n "$UCODE_IMG" ]; then
                 info "microcode: $UCODE_IMG (chained before the initramfs)"
@@ -2016,6 +2027,10 @@ case $INITRAMFS_TYPE in
 esac
 CMDLINE="@CMDLINE@"
 UCODE="@UCODE@"
+# The microcode image can appear after the install (the package may have failed
+# to download, or been added later), so look for it again instead of trusting the
+# path baked in at install time.
+[ -n "$UCODE" ] && [ -f "$UCODE" ] || UCODE=$(ls -1 /boot/*ucode*.img 2>/dev/null | head -1)
 FALLBACK="@FALLBACK@"
 SECUREBOOT="@SECUREBOOT@"
 # ukify cannot sign on Chimera: it needs sbsign, and neither sbsigntools nor
@@ -3819,39 +3834,88 @@ write_cports_templates() {
         { warn "could not copy cports"; return 0; }
     cat >"$TARGET/usr/local/bin/cports-build" <<'EOCB'
 #!/bin/sh
-# Build one package from the templates with cbuild (as a normal user: cbuild
-# refuses to run as root, and needs bubblewrap).
-#   cports-build bswc
+# Build one package from the templates with cbuild.
+#
+# cbuild is not a package: it is a script inside a cports checkout, so the first
+# run clones the official tree, drops our templates into user/ and bootstraps a
+# build container. Everything runs as you, never root (cbuild refuses root, and
+# the sandbox needs unprivileged user namespaces).
+#   cports-build pfetch
 set -u
-[ "$(id -u)" != 0 ] || { echo "run as your user, not root (use doas for the install step)" >&2; exit 1; }
-[ -n "$1" ] || { echo "usage: cports-build <package>" >&2; exit 1; }
-_ROOT=/usr/local/src/chimera-cports
-mkdir -p "$HOME/.cache/cports/distfiles" "$HOME/.cache/cports/packages"
-cd "$_ROOT" || exit 1
-export CPORTS_ROOT=$_ROOT
-export CBUILD_DISTFILES=$HOME/.cache/cports/distfiles
-export CBUILD_PKGDEST=$HOME/.cache/cports/packages
-command -v cbuild >/dev/null 2>&1 || { echo "cbuild not installed: apk add base-cbuild-host (see cports Usage.md)" >&2; exit 1; }
-cbuild --clean --disable-clean-pkg "$1"
-echo "package written to $CBUILD_PKGDEST; install with: doas apk add --allow-untrusted $CBUILD_PKGDEST/$1-*.apk"
+[ "$(id -u)" != 0 ] || { echo "run as your user, not root (use doas only for the apk step)" >&2; exit 1; }
+[ -n "${1:-}" ] || { echo "usage: cports-build <package>" >&2; exit 1; }
+_pkg=$1
+
+_tpl=/usr/local/src/chimera-cports
+[ -d "$_tpl" ] || { echo "no templates in $_tpl (CPORTS_TEMPLATES=no at install time)" >&2; exit 1; }
+
+_root=${CPORTS_ROOT:-$HOME/.cache/cports/tree}
+if [ ! -x "$_root/cbuild" ]; then
+    echo "==> cloning cports into $_root"
+    mkdir -p "$(dirname "$_root")"
+    git clone --depth 1 https://github.com/chimera-linux/cports "$_root" || exit 1
+fi
+
+# our templates live next to the official ones in user/
+for _d in "$_tpl"/*/; do
+    [ -f "$_d/template.py" ] || continue
+    cp -r "$_d" "$_root/user/"
+done
+
+cd "$_root" || exit 1
+export CPORTS_ROOT=$_root
+export CBUILD_DISTFILES=${CBUILD_DISTFILES:-$HOME/.cache/cports/distfiles}
+export CBUILD_PKGDEST=${CBUILD_PKGDEST:-$HOME/.cache/cports/packages}
+mkdir -p "$CBUILD_DISTFILES" "$CBUILD_PKGDEST"
+
+command -v apk      >/dev/null 2>&1 || { echo "apk missing: doas apk add base-cbuild-host" >&2; exit 1; }
+command -v bwrap    >/dev/null 2>&1 || { echo "bubblewrap missing: doas apk add base-cbuild-host" >&2; exit 1; }
+command -v ruff     >/dev/null 2>&1 || command -v flake8 >/dev/null 2>&1 ||
+    { echo "cbuild needs a template linter: doas apk add ruff" >&2; exit 1; }
+
+# a signing key is required even for a local build
+if [ ! -f etc/config.ini ] || ! grep -q '^key *=' etc/config.ini; then
+    echo "==> generating a local signing key"
+    ./cbuild keygen || exit 1
+fi
+
+# the build container is bootstrapped once
+if [ ! -d "${CBUILD_BUILD_ROOT:-$HOME/.cache/cports/root}" ] &&
+   [ ! -d build ]; then
+    echo "==> bootstrapping the build container (first run only)"
+    ./cbuild bootstrap || exit 1
+fi
+
+echo "==> building $_pkg"
+./cbuild --clean --disable-clean-pkg "user/$_pkg" || exit 1
+echo
+echo "package written to $CBUILD_PKGDEST; install it with:"
+echo "    doas apk add --allow-untrusted $CBUILD_PKGDEST/user/x86_64/$_pkg-*.apk"
 EOCB
     chmod 755 "$TARGET/usr/local/bin/cports-build"
     cat >"$TARGET/usr/local/src/chimera-cports/README.local" <<'EOR'
 Installed by chimera-install.
 
-The templates here are for cports (the Chimera ports tree). They exist because
-a few pieces of this stack are not in the official repositories: bswc, neuwld,
-neuswc, neuipc (the compositor), mojito (bar), wawa (wallpaper), hst
-(terminal), pfetch and wallust.
+The templates here are for cports (the Chimera ports tree). They exist because a
+few pieces of this stack are not in the official repositories: bswc, neuwld,
+neuswc, neuipc (the compositor), mojito (bar), wawa (wallpaper), hst (terminal),
+pfetch and wallust.
 
-cbuild must run as a normal user (it uses bubblewrap), never as root:
+Build one of them:
 
     cports-build bswc
-    doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
+    doas apk add --allow-untrusted ~/.cache/cports/packages/user/x86_64/bswc-*.apk
 
-cbuild itself comes from base-cbuild-host, which the installer adds when you
-answer yes to the cports templates question (see "Using cports" -> Usage.md in
-the cports repository for what it needs).
+The first run does the setup for you: it clones the official cports tree into
+~/.cache/cports/tree, copies these templates into user/, generates a local
+signing key and bootstraps the build container (a few hundred MiB, once). It all
+runs as your user -- cbuild refuses to run as root and needs unprivileged user
+namespaces.
+
+Requirements, installed with CPORTS_TEMPLATES=yes: base-cbuild-host (apk-tools,
+bubblewrap, git, python) and ruff (cbuild requires a template linter).
+
+Override CPORTS_ROOT to use a checkout you already have.
 
 The already-built versions of the compositor stack are available from the
 prebuilt overlay (PREBUILT_REPO in the installer), which needs no compiling.

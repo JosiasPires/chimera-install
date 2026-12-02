@@ -35,18 +35,31 @@ ou de captura VNC — não de inspeção de código.
 
 ## 2. O que falta
 
-### 2.1 Testes que nunca rodaram
+### 2.1 Testes que nunca rodaram — resultado (02/12/2026)
 
-| Item | Como fechar |
+Rodados numa instalação `TWO_PHASE=yes` + `DESKTOP=yes` + `NEUMENU=yes` +
+`CPORTS_TEMPLATES=yes` (6 GiB, virtio, OVMF comum):
+
+| Item | Resultado |
 | --- | --- |
-| poda de kernels antigos | implementada em `chimera-kernel-refresh`; provar instalando dois kernels, removendo um e vendo sumir imagem, entrada e UKI |
-| `NEUMENU=yes` de ponta a ponta | compila o pacote e o `super+a` aponta para `~/bin/appmenu.sh`; falta abrir o menu numa sessão real |
-| `cports-build` de verdade | o `base-cbuild-host` já entra na lista quando `CPORTS_TEMPLATES=yes`; falta um `cports-build <pkg>` completo |
-| microcode no boot | só o arquivo aparece em `/boot`; a VM não expõe microcode de CPU, então se prova a fiação, não a aplicação |
-| matriz de boot #4, #5, #6 | grub+FDE, sem FDE, e initramfs-tools+systemd-boot — os únicos combos nunca instalados |
+| `cports-build` | **verificado de ponta a ponta.** `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) e `./cbuild pkg user/pfetch` (5 s) geraram `pfetch-0.0_git20240101-r0.apk`; `apk add --allow-untrusted` instalou e `pfetch` roda. O `cports-build` do instalador foi reescrito com esse fluxo. |
+| microcode | **verificado até a UKI.** Com `ucode-amd-full` instalado, `/boot/amd-ucode.img` (305.152 B) e a UKI passou a ter exatamente esse tamanho a mais (26.265.088 → 26.570.240). O kernel da VM não aplica microcode, então a aplicação em si continua não observável. |
+| `NEUMENU=yes` | **parcial.** O `~/bin/appmenu.sh` é escrito, gera a lista no ambiente real (6 entradas com os `.desktop` instalados) e, sem o binário, o `super+a` cai no rofi. O `neumenu` não compila porque o `git.sr.ht` bloqueia esta rede — falta o binário, não a integração. |
+| poda de kernels | **parcial.** Instalei `linux-lts` (hook gerou imagem e UKI), removi e a imagem sumiu — mas quem removeu foi o hook do próprio Chimera (`50-initramfs.sh` varre `/boot/initrd.img-*`). A nossa poda cuida do que ele não varre: `booster-<kver>.img`, `loader/entries/*.conf` e `EFI/Linux/*-<kver>.efi`, que só existem com `BOOT_FALLBACK=yes` ou systemd-boot. A função foi exercitada contra um `/boot` real com artefatos falsos (removeu imagem, entrada e UKI, preservou o kernel em uso e `chimera.efi`); falta o ciclo completo numa instalação com fallback. |
+| matriz #4, #5, #6 | **não rodados.** grub+FDE, sem FDE e initramfs-tools+systemd-boot. |
 
-Os itens que dependiam do perfil `minimal` (#7 e #9 da matriz antiga) deixaram de
-existir junto com o `PROFILE`.
+Três bugs apareceram só porque esses testes rodaram:
+
+- **o harness usava OVMF `secboot` sempre**, mesmo sem `--sb`; com SMM o firmware
+  parava no splash e o disco instalado nunca bootava. Agora `--sb` escolhe o
+  código secboot, o resto usa o OVMF comum;
+- **o microcode era procurado só no install**: se o pacote falhasse (DNS), o
+  caminho ficava vazio no helper de refresh para sempre. Agora o helper procura
+  `/boot/*ucode*.img` em runtime e o `setup_microcode` tenta 3 vezes;
+- **`base-cbuild-host` não traz `cbuild`** — cbuild é o script de um checkout do
+  cports. O `cports-build` agora clona a árvore, gera chave, faz bootstrap e
+  compila; e o instalador adiciona `ruff`, sem o qual o cbuild aborta na
+  validação do template.
 
 ### 2.2 Bloqueado de fora
 

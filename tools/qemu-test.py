@@ -38,7 +38,10 @@ ROOT = os.path.dirname(HERE)
 LV = ["virsh", "-c", "qemu:///system"]
 
 DEFAULT_ISO = "/home/alucard/Downloads/chimera-linux-x86_64-LIVE-20261103-base.iso"
-OVMF_CODE = "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd"
+OVMF_CODE = "/usr/share/edk2/x64/OVMF_CODE.4m.fd"
+# The secboot build is only used with --sb: paired with SMM it can stop at the
+# TianoCore splash in this QEMU, and without the feature enabled it buys nothing.
+OVMF_CODE_SB = "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd"
 OVMF_VARS = "/usr/share/edk2/x64/OVMF_VARS.4m.fd"
 VNC_PASS = "chimera"
 VNC = os.environ.get("VNCDOTOOL") or shutil.which("vncdotool") or "/tmp/vfw/bin/vncdotool"
@@ -72,7 +75,9 @@ def write_xml(args, workdir, payload_iso):
     nvram = os.path.join(workdir, "nvram.fd")
     shutil.copy(OVMF_VARS, nvram)
     sb = ""
+    loader = OVMF_CODE
     if args.sb:
+        loader = OVMF_CODE_SB
         # setup mode: secure boot on, no keys enrolled -- sbctl can enroll its
         # own afterwards and the installer signs the UKIs it builds
         sb = ("    <feature enabled='no' name='enrolled-keys'/>\n"
@@ -83,7 +88,7 @@ def write_xml(args, workdir, payload_iso):
   <vcpu>12</vcpu>
   <os firmware='efi'>
     <type arch='x86_64' machine='q35'>hvm</type>
-    <loader readonly='yes' type='pflash'>{OVMF_CODE}</loader>
+    <loader readonly='yes' type='pflash'>{loader}</loader>
     <nvram>{nvram}</nvram>
 {sb}  </os>
   <features><acpi/><apic/></features>
