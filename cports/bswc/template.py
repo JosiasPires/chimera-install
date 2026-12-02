@@ -9,6 +9,7 @@ pkgname = "bswc"
 pkgver = "0.1_git20260520"
 pkgrel = 0
 build_style = "makefile"
+make_cmd = "bmake"
 hostmakedepends = ["bmake", "pkgconf"]
 makedepends = [
     "libdrm-devel",

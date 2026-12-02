@@ -22,10 +22,15 @@ depends = ["neuwld"]
 pkgdesc = "Wayland compositor toolkit"
 license = "MIT"
 url = "https://git.sr.ht/~shrub900/neuswc"
-_commit = "0a80f1f8a1a0792c61eb74f42933ff09b95e7215"
+_commit = "d1ec3e24c7e0b7400dc5c0e4dfb7194e805a489d"
 source = f"{url}/archive/{_commit}.tar.gz"
-sha256 = "84c0220c5a6e62cd0b7d97e2522d8502213764435c9a63d2112d0137d4ac6347"
+sha256 = "fb00eb77282f34c64be372a5e0730d86b500b27491b041c5cf63a4195cf5fae9"
 
 
 def post_install(self):
     self.install_license("LICENSE")
+
+
+@split("devel")
+def _(self):
+    return self.default_devel()

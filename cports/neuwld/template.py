@@ -15,9 +15,9 @@ pkgname = "neuwld"
 pkgver = "0.1_git20260813"
 pkgrel = 0
 build_style = "meson"
-configure_args = ["-Ddrivers=auto"]
 hostmakedepends = ["meson", "pkgconf"]
 makedepends = [
+    "fontconfig-devel",
     "libdrm-devel",
     "linux-headers",
     "mesa-devel",
@@ -28,10 +28,14 @@ makedepends = [
 pkgdesc = "Wayland DRM/EGL abstraction library"
 license = "MIT"
 url = "https://git.sr.ht/~shrub900/neuwld"
-_commit = "b619fb04867597ffe97498308d4910f6e5b1d2ae"
-source = f"{url}/archive/{_commit}.tar.gz"
-sha256 = "669c05516c9ea73f1864a9a3f2d405258ec0df504eed50f52776ae666e5e1f42"
+source = f"{url}/archive/554f827cadfdfcc276c709dbffa3b2b04c70cf7c.tar.gz"
+sha256 = "b2bf77350f260cca046091d28f4a8af89cc495d1d983f3bbed8e2e39f5be86c1"
 
 
 def post_install(self):
     self.install_license("LICENCE")
+
+
+@split("devel")
+def _(self):
+    return self.default_devel()

@@ -16,3 +16,8 @@ sha256 = "8b9855cec09079b15b1cd293aba139f63d0b716e7980a422f2fefc5224215042"
 
 def post_install(self):
     self.install_license("LICENSE")
+
+
+@split("devel")
+def _(self):
+    return self.default_devel()

@@ -105,6 +105,10 @@ jobs:
           # (runner.py exits 1 with "no signing key set" otherwise)
           ./cbuild keygen
           ./cbuild bootstrap
+          # the templates declare @split() subpackages (devel/static); cbuild
+          # keeps a symlink per subpackage under the distdir and refuses to build
+          # without it ("subpackage ... is missing a symlink")
+          ./cbuild relink-subpkgs
 
       - name: build
         working-directory: cports
@@ -154,10 +158,23 @@ jobs:
           PY
           )
           echo "build order: $order"
+          failed=""
           for pkg in $order; do
             echo "=== user/$pkg"
-            ./cbuild pkg "user/$pkg"
+            # one invocation per package: a failure must not hide the others, and
+            # the reason is surfaced as an annotation so it is readable without
+            # downloading the job log
+            if ! ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
+              reason=$(grep -m1 -E 'ERROR|error:' "/tmp/build-$pkg.log" | cut -c1-180)
+              echo "::error title=build failed: $pkg::${reason:-see the log}"
+              tail -25 "/tmp/build-$pkg.log"
+              failed="$failed $pkg"
+            fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error title=packages that failed::$failed"
+            exit 1
+          fi
 
       - name: index the repository
         # A real APKINDEX.tar.gz is what lets `apk add` resolve these by name and
