@@ -14,11 +14,11 @@ on:
     paths:
       - "site/**"
       - "cports/**"
-      - "tools/mksite.py"
+      - "tools/**"
       - "docs/**"
       - ".github/workflows/pages.yml"
   pull_request:
-    paths: ["site/**", "cports/**", "tools/mksite.py"]
+    paths: ["site/**", "cports/**", "tools/**"]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - run: npm ci
       - name: build the VitePress site
@@ -121,17 +121,28 @@ jobs:
           find cports/packages -name '*.apk' -exec cp {} public/apk/user/x86_64/ \;
           cd public/apk/user/x86_64
           ls -l
-          apk index --output APKINDEX.tar.gz --description "chimera-install" ./*.apk
-          tar -tzf APKINDEX.tar.gz | head -3
+          # apk-tools 3 renamed the applet: `apk index` is the v2 path and
+          # answers "file format not supported" on v3 packages, and it also
+          # refuses packages whose key it does not have. The index is the ADB
+          # format, so tar cannot read it -- adbdump is the sanity check.
+          apk mkndx --allow-untrusted --output APKINDEX.tar.gz \
+              --description "chimera-install" ./*.apk
+          apk adbdump APKINDEX.tar.gz | head -5
 
       - name: sign the index (optional)
         # Signing needs abuild-sign, which is not part of a cbuild bootstrap.
         # Without a signature apk needs --allow-untrusted, which the installer
         # handles; add this step when a key exists and abuild is available.
-        if: ${{ secrets.APK_SIGN_KEY != '' }}
+        # `secrets` cannot be used in an `if:` -- the expression sees nothing and
+        # the step is skipped silently -- so the secret arrives as env and the
+        # shell tests it.
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
         run: |
+          if [ -z "$APK_SIGN_KEY" ]; then
+            echo "no APK_SIGN_KEY: the index stays unsigned"
+            exit 0
+          fi
           echo "APK_SIGN_KEY is set, but index signing is not wired up yet." >&2
           echo "Packages built by cbuild are signed when cports/etc/config.ini has a" >&2
           echo "[signing] section; the index needs abuild-sign." >&2
