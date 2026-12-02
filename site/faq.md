@@ -83,3 +83,52 @@ What is kept is the shape of the install — `base-full` plus a small package se
 Not with this installer: it erases the target disk. For a dual-boot setup you
 would install the UKI into an existing ESP and add the firmware entry yourself
 (`efibootmgr`), which is out of scope here.
+
+## Do I need xdg-desktop-portal? Which backends?
+
+Only if something asks for it. On this stack the reason is the **file dialog**:
+applications that use the `org.freedesktop.portal.FileChooser` interface get a
+dialog from whichever backend the portal picks, and Luciole ships one
+(`/usr/share/xdg-desktop-portal/portals/luciole.portal`, D-Bus name
+`org.freedesktop.impl.portal.desktop.luciole`).
+
+The pieces are independent:
+
+- **`xdg-desktop-portal`** — the daemon. D-Bus activated, no service to enable.
+  Without it, nothing routes the request.
+- **a backend with `FileChooser`** — `luciole` (this project) or
+  `xdg-desktop-portal-gtk`.
+- **`~/.config/xdg-desktop-portal/portals.conf`** — the choice. Both backends
+  claim `FileChooser`, and with no configuration file the portal has no
+  preference at all.
+
+```ini
+[preferred]
+default=gtk
+org.freedesktop.impl.portal.FileChooser=luciole;gtk
+```
+
+`xdg-desktop-portal-gtk` is worth installing even when Luciole is the picker: it
+is the catch-all for everything else, and its `.portal` file declares
+`AppChooser`, `Print`, `Notification`, `Inhibit`, `Access`, `Account`, `Email`,
+`DynamicLauncher`, `Lockdown` and `Settings`. `Settings` is what lets a browser
+follow the colour scheme; without a backend, an app that asks for it silently
+falls back to its own defaults.
+
+What does **not** work here is screen sharing (`ScreenCast`) and `Screenshot`:
+those need `xdg-desktop-portal-wlr`, which talks `wlr-screencopy`, and neuswc
+does not implement it — that is also why `grim` fails and `swcsnap` is the
+screenshot tool of this stack.
+
+To see what an installation actually has:
+
+```sh
+grep -h '^Interfaces=' /usr/share/xdg-desktop-portal/portals/*.portal
+```
+
+and to see whether the running portal answers for an interface, ask it through
+D-Bus (`busctl --user introspect org.freedesktop.portal.Desktop
+/org/freedesktop/portal/desktop`). The practical symptom of a missing backend is
+an application whose picker, print dialog or screen-share button does nothing at
+all — no error, no window.
+

@@ -108,8 +108,9 @@ sh ci.sh -c
 8. **Wayland stack** itself, the **DRM driver** (`auto` / `amdgpu` / `intel` /
    `nouveau`), the source (`git` or the cports templates in `cports/`) and the
    Wayland library.
-9. **Shell** — bash + ble.sh + starship, each optional; file manager
-   (thunar/`gvfs`); wallust for colours.
+9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
+   **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — also
+   becomes the portal file picker, see "File manager and file picker" below); wallust for colours.
 10. **Extra tools**, all optional: rofi and its emoji mode, the notification
     daemon (`mako` / `dunst` / none), mojito (bar), chum (area screenshot),
     swiv, neumenu (launcher), hst (terminal), wawa (wallpaper), SpaceMono Nerd
@@ -594,6 +595,50 @@ Two details that cost time:
   connected to seat manager`), so the unit passes no flags at all.
 * `tty0` is not a valid target — it is an alias for the current VT, not a VT of
   its own (`cannot enter VT 0: No such device or address`).
+
+### File manager and file picker (`FILEMANAGER`)
+
+`FILEMANAGER` takes `none`, `thunar` or `luciole`:
+
+* **thunar** — GTK3, pulls `gvfs` for the trash and for remote/mount points.
+  Nothing else is installed.
+* **luciole** — native Wayland (GLES, no GTK), from this project's own apk
+  repository. It also ships an **xdg-desktop-portal backend**, so the same
+  choice makes it the file dialog of every portal-aware application. The
+  installer then adds `xdg-desktop-portal` plus `xdg-desktop-portal-gtk` (the
+  catch-all backend) and writes:
+
+  ```ini
+  # ~/.config/xdg-desktop-portal/portals.conf
+  [preferred]
+  default=gtk
+  org.freedesktop.impl.portal.FileChooser=luciole;gtk
+  ```
+
+  Without `portals.conf` the portal has no configuration at all (`gtk.portal`
+  and `luciole.portal` both claim `FileChooser`, and nothing says which wins).
+  The `gtk` fallback keeps working if luciole is removed later, and stays in
+  charge of the other interfaces: the packaged `gtk.portal` provides
+  `AppChooser`, `Print`, `Notification`, `Inhibit`, `Access`, `Account`,
+  `Email`, `DynamicLauncher`, `Lockdown` and `Settings`.
+  `xdg-desktop-portal` is D-Bus activated — no dinit unit to enable.
+
+Measured on the same headless sway (pixman compositor, llvmpipe for GL,
+identical warm cache), three runs each, PSS summed over the process tree:
+
+| | startup (first window) | PSS |
+| --- | --- | --- |
+| thunar 4.20 | 365 / 369 ms | 53.5 / 55.4 MiB |
+| luciole 0.1.0 | 345 / 347 ms | 222 / 226 MiB |
+
+Cold first start: 821 ms (thunar) against 898 ms (luciole). Luciole is slightly
+faster to first window and much heavier in RAM **in this measurement**, and the
+breakdown says why: 69.2 MiB in `libLLVM.so` and 14.1 MiB in `libgallium` are
+the **software rasterizer** (llvmpipe) it needs on a machine with no GPU. Thunar
+renders with cairo and never loads them. On real hardware the driver is not
+loaded per process in the same way, so treat 226 MiB as an upper bound, not as
+the number you will see on a laptop — the harness has no GPU to measure the
+other side.
 
 ### What actually costs memory
 

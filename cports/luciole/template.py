@@ -11,7 +11,7 @@
 # have to for any libc++ port.
 pkgname = "luciole"
 pkgver = "0.1.0_git20261201"
-pkgrel = 0
+pkgrel = 1
 build_style = "meson"
 # upstream defaults to werror=true; a different compiler than they test with is
 # not a reason to refuse to build the package
@@ -51,6 +51,7 @@ makedepends = [
 depends = [
     "gdk-pixbuf",
     "glib",
+    "gvfs",
     "libarchive",
     "libepoxy",
     "libjxl",

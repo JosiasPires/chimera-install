@@ -81,7 +81,7 @@ TWO_PHASE="no"            # yes = base now, booster+UKI by ~/finish-chimera-setu
 FASTFETCH="yes"           # yes = install fastfetch with the Glenda ASCII art
 BLE="yes"                 # yes = install ble.sh (bash line editor)
 STARSHIP="yes"            # yes = install starship prompt
-FILEMANAGER="none"        # none|thunar
+FILEMANAGER="none"        # none|thunar|luciole
 WALLUST="no"              # yes = build wallust and wire it to foot/thunar/blesh/starship
 WALLPAPER="yes"           # no = do not download a wallpaper at all
 WAYLAND_IMPL="libwayland" # libwayland|freeway
@@ -450,6 +450,16 @@ wizard() {
      cports templates question if you want the packaging setup in the target." ;;
             *) die "DESKTOP_SOURCE must be git or prebuilt" ;;
         esac
+        case $FILEMANAGER in
+            none|thunar) ;;
+            luciole)
+                # luciole is not in Chimera's repositories: only our prebuilt
+                # overlay (or a manual cports build) can supply it
+                [ "$DESKTOP" = yes ] || warn "luciole needs the wayland stack; the file manager option will be ignored"
+                [ "$DESKTOP_SOURCE" = prebuilt ] || warn "luciole is only published in the prebuilt repository; with DESKTOP_SOURCE=$DESKTOP_SOURCE build it after the first boot: cports-build luciole"
+                ;;
+            *) die "FILEMANAGER must be none, thunar or luciole" ;;
+        esac
         return 0
     fi
 
@@ -614,7 +624,8 @@ wizard() {
     yesno "Install starship (prompt)?" "$STARSHIP" && STARSHIP=yes || STARSHIP=no
 
     menu "File manager" "Install a graphical file manager?" "$FILEMANAGER" \
-        "thunar|Thunar (GTK3)" \
+        "thunar|Thunar (GTK3, X11 stack)" \
+        "luciole|Luciole (Wayland, GLES; also the portal file picker)" \
         "none|none"
     FILEMANAGER=$MENU_RESULT
 
@@ -700,6 +711,7 @@ root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
 user             : $_user (shell $USER_SHELL)
 network          : $NETSTACK
 wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " ($DESKTOP_SOURCE, neuwld driver: $DRM_DRIVER)" )
+file manager     : $FILEMANAGER
 console          : $( [ "$KMSCON" = yes ] && echo "kmscon on tty1" || echo "agetty + autologin" )
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -1026,7 +1038,13 @@ package_list() {
     # shell, admin tools, terminal
     _pkgs="$_pkgs bash opendoas nano $TERMINAL_EMU ${TERMINAL_EMU}-terminfo"
     [ "$STARSHIP" = yes ] && _pkgs="$_pkgs starship"
-    [ "$FILEMANAGER" = thunar ] && _pkgs="$_pkgs thunar gvfs"
+    case $FILEMANAGER in
+        thunar)  _pkgs="$_pkgs thunar gvfs" ;;
+        # the luciole package itself only exists in our own apk repository, so
+        # it is installed by install_wayland_stack_prebuilt; here we take the
+        # portal service that drives it
+        luciole) _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk" ;;
+    esac
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
@@ -2385,6 +2403,8 @@ install_wayland_stack_prebuilt() {
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$HST" = yes ] && _pk="$_pk hst"
     { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
+    # luciole is published only by this repository, never by Chimera
+    [ "$FILEMANAGER" = luciole ] && _pk="$_pk luciole"
 
     # A signed repository is the goal; --allow-untrusted stays as the fallback
     # for overlays that publish packages without a key.
@@ -4033,6 +4053,24 @@ APPEOF
         [ -n "$_uid" ] && chown "$_uid" "$TARGET$_home/bin/appmenu.sh" 2>/dev/null || :
     fi
 
+    # xdg-desktop-portal picks its implementation from portals.conf. Luciole
+    # ships a FileChooser backend (share/xdg-desktop-portal/portals/luciole.portal);
+    # without this file the desktop has no configuration at all and every
+    # GTK/picker request lands nowhere. GTK stays as default so screenshots and
+    # the rest keep whatever the desktop provides.
+    if [ "$FILEMANAGER" = luciole ]; then
+        _pconf="$_home/.config/xdg-desktop-portal/portals.conf"
+        mkdir -p "$TARGET$(dirname "$_pconf")"
+        cat >"$TARGET$_pconf" <<'PORTALCONF'
+[preferred]
+default=gtk
+org.freedesktop.impl.portal.FileChooser=luciole;gtk
+PORTALCONF
+        _uid=$(tchroot_out "id -u $_user" | tr -d '\r')
+        [ -n "$_uid" ] && chown "$_uid" "$TARGET$_pconf" 2>/dev/null || :
+        info "file picker: luciole (portal), gtk fallback"
+    fi
+
     _conf="$_home/.config/bswc/bswc.conf"
     mkdir -p "$TARGET$(dirname "$_conf")"
     if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
@@ -4081,10 +4119,12 @@ BASECONF
             else
                 printf '# bind key a        logo        spawn rofi -show drun\n'
             fi
-            if tchroot "command -v thunar >/dev/null 2>&1"; then
+            if tchroot "command -v luciole >/dev/null 2>&1"; then
+                printf 'bind key e         logo        spawn luciole\n'
+            elif tchroot "command -v thunar >/dev/null 2>&1"; then
                 printf 'bind key e         logo        spawn thunar\n'
             else
-                printf '# bind key e        logo        spawn thunar\n'
+                printf '# bind key e        logo        spawn luciole\n'
             fi
             if tchroot "command -v chum >/dev/null 2>&1"; then
                 printf 'bind key p         logo        spawn %s/bin/selectscreenshot.sh\n' "$_home"
