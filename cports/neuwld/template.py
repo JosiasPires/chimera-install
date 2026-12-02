@@ -11,7 +11,6 @@
 #
 # On AMD, switch url/_commit to the notjustamdgpu branch. The commit below is
 # from `main`; bump it together with sha256 when you change branches.
-
 pkgname = "neuwld"
 pkgver = "0.1_git20260813"
 pkgrel = 0
@@ -26,7 +25,7 @@ makedepends = [
     "wayland-devel",
     "wayland-protocols",
 ]
-pkgdesc = "Wayland DRM/EGL abstraction library (swc dependency)"
+pkgdesc = "Wayland DRM/EGL abstraction library"
 license = "MIT"
 url = "https://git.sr.ht/~shrub900/neuwld"
 _commit = "b619fb04867597ffe97498308d4910f6e5b1d2ae"

@@ -1,7 +1,6 @@
 # neuipc -- lightweight unix domain socket IPC layer used by bswc
 #
 # Plain C + meson, no dependencies beyond a C compiler and libc (musl here).
-
 pkgname = "neuipc"
 pkgver = "0.1_git20260423"
 pkgrel = 0

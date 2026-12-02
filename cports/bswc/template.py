@@ -5,21 +5,20 @@
 #
 # bswc's Makefile has no install target, so the binaries are installed by hand
 # in install(). `bswcctl` talks to the compositor over /tmp/wsxwm.sock.
-
 pkgname = "bswc"
 pkgver = "0.1_git20260520"
 pkgrel = 0
-build_style = "custom"
+build_style = "makefile"
 hostmakedepends = ["bmake", "pkgconf"]
 makedepends = [
     "libdrm-devel",
     "libinput-devel",
     "libxkbcommon-devel",
-    "neuswc",
     "neuipc",
+    "neuswc",
     "neuwld",
     "pixman-devel",
-    "udev-libs",
+    "udev-devel",
     "wayland-devel",
     "wayland-protocols",
 ]

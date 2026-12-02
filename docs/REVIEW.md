@@ -1,4 +1,242 @@
-# Revisão do projeto — 01/12/2026
+# Revisão do projeto — 02/12/2026
+
+Revisão em quatro frentes (boot/criptografia, stack Wayland, empacotamento/CI,
+shell e documentação), cada afirmação conferida contra a fonte primária do
+projeto upstream — código do `bswc`, `neuwld`, `kmscon`, `sbctl`, `ukify`,
+`booster`, `cbuild`, índice apk do Chimera. Nada aqui é "de memória": quando a
+verificação não foi possível, está escrito que não foi.
+
+A revisão de 01/12 vem depois, como histórico; esta é a que vale.
+
+---
+
+## 1. Corrigido nesta rodada (com evidência)
+
+### 1.1 O instalador interativo morria no primeiro menu
+
+`menu()` montava os itens numa string (`_items="$_items tag label"`) e a expandia
+**sem aspas**:
+
+```sh
+MENU_RESULT=$(dialog ... 22 78 12 $_items ...)
+```
+
+Todo rótulo tem espaço e vírgula, então o shell quebrava cada rótulo em vários
+argumentos — medido: 21 argumentos para 3 itens. `dialog` responde
+`Expected 2 arguments, found extra N` e o `die "aborted by user"` encerrava o
+install. **Nenhum teste do repositório pegava isso**, porque todos usam
+`-a answers.txt`, que retorna do wizard antes de qualquer prompt.
+
+Agora os pares são remontados com `set -- "$tag" "$label"` dentro de um
+`while read`: verificado com um `dialog` falso, 17 argumentos exatos para
+3 itens, rótulos inteiros.
+
+### 1.2 `ask` chamado com os argumentos trocados
+
+```sh
+ask "Default editor" "$EDITOR_BIN"     # assinatura: ask <var> <pergunta> [default]
+EDITOR_BIN=$ASK_RESULT                 # $ASK_RESULT não existe -> set -u aborta
+```
+
+Agora `ask EDITOR_BIN "Default editor" "$EDITOR_BIN"`.
+
+### 1.3 `have_dialog()` era sempre verdadeiro
+
+`tty` imprime `not a tty` no **stdout**, então `[ "$(tty)" != "" ]` era sempre
+verdadeiro: o caminho de prompt simples (sem dialog) era código morto e todo
+install sem TTY tentava abrir o dialog. Trocado por `[ -t 0 ] || [ -t 2 ]`.
+
+### 1.4 GRUB sem FDE gerava entrada que não sobe
+
+`GRUB_CMDLINE_LINUX` era literal `root=/dev/mapper/cryptroot`, mesmo com
+`FDE=no`, enquanto `kernel_cmdline()` já calculava `root=UUID=…`. Era a linha
+"matriz #5 (sem FDE)" que o TODO registra como nunca rodada. Agora usa
+`$(kernel_cmdline)`.
+
+### 1.5 Ordem de instalação quebrava os extras
+
+`install_extras` rodava **antes** de `install_wayland_stack`, mas compila
+`mojito`, `chum`, `hst`, `swiv` e `neumenu` do fonte contra `wld.pc`/`swc.pc` e
+os headers de protocolo que a stack instala. Resultado: todos falhavam no
+`warn`. Reordenado (stack primeiro, extras depois).
+
+### 1.6 Atalhos mortos
+
+- rofi emoji: `spawn rofi -modi "emoji:…" -show drun` — `spawn` é `execvp`, não
+  shell; as aspas iam literais no argumento. Removidas.
+- powermenu: `spawn ~/.local/bin/powermenu` — `~` nunca é expandido por
+  `execvp`. Passou a usar o caminho absoluto.
+- `foot --server` subia **antes** de o compositor criar o socket, então
+  `super+t` (footclient) não tinha servidor. Movido para depois do laço de
+  espera do `wayland-0`.
+
+### 1.7 microcode instalado depois do initramfs
+
+`setup_microcode` rodava depois de `build_initramfs_tools`/`build_booster`, e
+nenhum hook do Chimera regenera a imagem ao instalar `ucode-*`. O primeiro boot
+ficava sem microcode. Movido para antes do bloco de initramfs.
+
+### 1.8 `wallust.toml` era TOML inválido
+
+O arquivo gerado tinha as duas coisas:
+
+```toml
+templates = "~/.config/wallust/templates"   # chave duplicada…
+[templates]                                  # …com a tabela de mesmo nome
+```
+
+O `wallust.toml` de exemplo do 3.4.0 (dentro do próprio tarball) só tem a tabela
+`[templates]`, e `template` é um caminho **relativo a `~/.config/wallust/`** — os
+arquivos ficam em `templates/`, então as entradas passaram a ser
+`template = "templates/foot.ini"` etc.
+
+### 1.9 `DRM_DRIVER` era decorativo
+
+A opção aparecia no wizard e no `summary()`, mas o build do `neuwld` tinha
+`-Ddrivers=auto` fixo na linha seguinte. Agora usa `$_meson_args`.
+
+### 1.10 `hst` clonado de um repositório que não existe
+
+`https://git.sr.ht/~shrub900/hst` → o repo é `~dlm/hst` (é o que o template
+cports já usava).
+
+### 1.11 luciole abortava a instalação
+
+`luciole` não está publicado no overlay prebuilt, e estava na lista principal
+do `apk add` — qualquer falha ali é `die`, depois do disco apagado. Saiu da
+lista: virou `install_luciole_prebuilt`, que instala quando existe e só
+`warn` quando não.
+
+### 1.12 Templates cports não passavam no lint
+
+`./cbuild lint` (o mesmo que o CI roda) falhava em 4 de 10. Corrigidos; **os 10
+passam** hoje:
+
+| template | erro |
+| --- | --- |
+| `bswc` | `build_style = "custom"` **não existe** (`ModuleNotFoundError`), linha em branco no bloco inicial, `makedepends` fora de ordem |
+| `neuswc` | `pkgdesc` com "(swc fork)", `makedepends` fora de ordem, `udev-libs` no lugar de `udev-devel` |
+| `neuwld` | `pkgdesc` com "(swc dependency)", linha em branco |
+| `neuipc`, `wallust` | linha em branco no bloco inicial |
+| `wallust` | `options = ["!check"]` sem comentário justificando |
+
+### 1.13 `wallust` cports: hash placeholder e versão errada
+
+`sha256` era 64 zeros e o `source` apontava para um commit cujo `Cargo.toml` diz
+`4.1.0-alpha`, com `pkgver = "3.4.0"`. Repinado na tag `3.4.0`
+(`sha256 d7d91977…`, conferido baixando o tarball).
+
+### 1.14 CI não produzia pacote nenhum
+
+Três bloqueadores independentes, cada um reproduzido:
+
+1. `./cbuild bootstrap` sem `./cbuild keygen` antes → `runner.py` sai com
+   "no signing key set".
+2. `apk index` é o applet do apk v2: nos pacotes v3 responde
+   `file format not supported` e ainda recusa os não assinados. O applet é
+   `apk mkndx` (testado: "Index has 10 packages"); a checagem `tar -tzf` também
+   estava errada, porque o índice é o formato ADB, não gzip — passou a usar
+   `apk adbdump`.
+3. `if: secrets.APK_SIGN_KEY != ''` nunca funciona: secrets não existem em
+   `if:`. O segredo passou a chegar por `env` e o teste é feito no shell.
+
+Também: filtro de `paths` apontava para `tools/mksite.py` (não existe) e Node 20
+está EOL.
+
+---
+
+## 2. Aberto, com a severidade e o teste que fecha
+
+### Alto
+
+- **UKI de resgate não é assinada** quando `TWO_PHASE=no`
+  (`install_efistub` e `install_uki` assinam só a primária). Com Secure Boot o
+  caminho de resgate prometido é recusado pelo firmware; o hook de refresh
+  conserta, mas só no próximo upgrade de kernel. Fechar: build com `--sb`,
+  `sbctl verify` em `chimera-rescue.efi`.
+- **`sbctl_ensure_keys` roda antes de `install_bootloader`**: inscreve as chaves
+  em setup mode antes de existir imagem assinada. Se algo falhar depois, a
+  própria mídia live deixa de bootar. Fechar: rodar a fase 1 com `--sb` e
+  inspecionar a ordem de `efibootmgr`/`sbctl status` ao final.
+- **`sbctl sign -s` sobre arquivo já assinado é no-op silencioso**
+  (`ErrAlreadySigned` retorna antes de gravar o banco), então a UKI primária
+  pode nunca entrar no `sbctl list-files`. Fechar: `sbctl list-files` depois de
+  um install limpo.
+- **`summary()` afirma que a fase 1 boota uma UKI não assinada** — o código e o
+  commit `d2de283` dizem o contrário. É texto, mas é a frase em que o usuário
+  decide usar `--sb`.
+
+### Médio
+
+- `KEYMAP` é texto livre e o booster roda `loadkeys -b` no build com erro fatal:
+  um nome inválido mata o install depois do disco apagado.
+- `chown` com caminho do **host** dentro de `tchroot` (falha silenciosa).
+- LUKS keyfile e `$TARGET.layout` ficam para trás se o usuário aborta.
+- `chum` precisa de `libxcb-devel`/`xcb-util-wm-devel` (herdados do Makefile do
+  swc) que o instalador não instala.
+- `mojito` não linka contra a libwld estática (`Requires.private`).
+- `WALLPAPER=yes` sem `wawa` = desktop preto, sem aviso.
+- Screenshots saem em PPM renomeado.
+- `neuwld` não declara `fontconfig-devel`/`freetype-devel`.
+- Dois conjuntos de templates no projeto: o CI copia ambos e compila o plano —
+  o que não tem `-devel`, nem `bard`, nem os patches.
+
+### Baixo / documentação
+
+`README` e `site/` ainda descrevem: `grub` como bootloader padrão, `mksh` como
+shell de login, perfil `minimal`, `booster-linux.img` (o código usa
+`booster-<kver>.img`), `bootctl` no caminho efistub, `dinit oneshot
+kernel-refresh` (é `/etc/kernel.d/60-uki`), `bmake DERIVE=1`, `samurai` (não
+existe; é `ninja`), `-Ddriver=` (o certo é `-Ddrivers=`), "9 templates" (são 10),
+`~/.cache/cports/packages` (o output é `packages/<repo>/<arch>/`), e
+`docs/notes.md` ainda diz que `dinitctl enable` não funciona offline.
+
+---
+
+## 3. Verificado e correto (não "consertar" depois)
+
+- `crypttab` com `x-initrd.attach` + `root=/dev/mapper/<name>` (booster).
+- argon2id: o booster implementa por conta própria e o `cryptsetup` do Chimera
+  tem argon2 embutido.
+- `ukify --microcode` e `--uname` existem na versão que o Chimera empacota;
+  ordem microcode → initrd está certa.
+- `sbctl`: `enroll-keys` exige setup mode, `--microsoft` não toca `dbx`, e
+  `efibootmgr -c` insere no topo.
+- `run-kernel-d` executa `50-initramfs.sh` antes do `60-uki`.
+- Sintaxe e ações dos `bind` do bswc; lista de `set`; morte sem config;
+  `DERIVE=1`/`PKGS_X11=`; `-Dxwayland=disabled`.
+- neuswc: layer-shell **v5**, sem `wlr-input-inhibitor`, sem
+  `ext-session-lock-v1`, sem `wlr-screencopy` (por isso `grim` falha e
+  `swcsnap` é o caminho).
+- kmscon: `--seats` não existe, `--libseat` existe e o default é `false`
+  (o `[on]` no help é texto velho); `tty0` é alias do VT atual.
+- physlock: `HAVE_SYSTEMD=0 HAVE_ELOGIND=1`, PAM em `/usr/lib/pam.d`.
+- chaves do `mako`; `wawa stretch`; flags do `mojito`; `swcsnap image *.ppm`.
+- `portals.conf` do luciole e o `.portal` `FileChooser`.
+- Base path do Pages (`DOCS_BASE=/<repo>/`) — validado com build real.
+- `sh -n` e `mksh -n` passam; sem `local`, sem `sed -i`, todos os `read -r`;
+  heredocs citados onde precisa.
+- XML do domínio qemu valida; `make check`, `gen-packages.py` e o build do site
+  estão corretos.
+
+---
+
+## 4. Não verificável nesta rede
+
+`git.sr.ht` responde 418 (go-away, anti-scraping): não foi possível baixar
+`neuswc`, `neuwld`, `hst`, `mojito` nem conferir os `sha256` deles. Também não
+deu para confirmar se o commit pinado em `neuwld`
+(`b619fb04`) é do branch `main` (com `meson.build`) ou do `amdgpu` (só
+`Makefile`) — se for o segundo, o `build_style = "meson"` está errado e o
+pacote não compila. Isso precisa de uma rede sem bloqueio.
+
+Da mesma forma, os números de tempo/tamanho do projeto (8,5 s de boot, 12 MB do
+booster, 25 MB da UKI) não foram medidos nesta rodada; só a soma do microcode
+(305.152 B dentro da UKI) é conferível, e confere.
+
+---
+
+# Revisão de 01/12/2026 (histórico)
 
 Revisão de código, teste ponta a ponta e pesquisa externa. Este arquivo registra
 achados **reais** (com evidência), não opiniões.

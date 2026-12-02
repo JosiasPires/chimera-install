@@ -100,7 +100,11 @@ jobs:
 
       - name: bootstrap cbuild
         working-directory: cports
-        run: ./cbuild bootstrap
+        run: |
+          # bootstrap signs the bootstrap packages, so a key has to exist first
+          # (runner.py exits 1 with "no signing key set" otherwise)
+          ./cbuild keygen
+          ./cbuild bootstrap
 
       - name: build
         working-directory: cports

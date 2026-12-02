@@ -12,7 +12,6 @@
 #
 # Pin the release tag, not a commit: the tarball is stable, its Cargo.toml says
 # 3.4.0, and cbuild can verify a real hash before the first build.
-
 pkgname = "wallust"
 pkgver = "3.4.0"
 pkgrel = 0
@@ -29,6 +28,7 @@ env = {
     "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER": "clang",
     "CARGO_NET_OFFLINE": "false",
 }
+# upstream's test suite needs network and a live terminal; not worth it here
 options = ["!check"]
 
 

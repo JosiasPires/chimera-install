@@ -201,7 +201,9 @@ in_tty_secret() {
 }
 
 have_dialog() {
-    [ "$(tty 2>/dev/null)" != "" ] && have dialog
+    # `tty` prints "not a tty" on stdout when there is no terminal, so the old
+    # string test was always true and the plain-prompt fallback was dead code
+    { [ -t 0 ] || [ -t 2 ]; } && have dialog
 }
 
 # ask <varname> <question> [default]
@@ -252,19 +254,27 @@ menu() {
     _mq=$2
     _md=$3
     shift 3
-    _items=""
-    for _it in "$@"; do
-        _items="$_items ${_it%%|*} ${_it#*|}"
-    done
+    # one "tag|label" per line: the labels contain spaces and commas, and the
+    # old "tag label tag label" string went through word splitting, so dialog
+    # got nine arguments for two items ("Expected 2 arguments, found extra N")
+    _list=$(printf '%s\n' "$@")
     if have_dialog; then
+        set --
+        while IFS='|' read -r _tag _label; do
+            set -- "$@" "$_tag" "$_label"
+        done <<EOF
+$_list
+EOF
         MENU_RESULT=$(dialog --backtitle "chimera-install $VERSION" --title "$_mt" \
-            --default-item "$_md" --menu "$_mq" 22 78 12 $_items \
+            --default-item "$_md" --menu "$_mq" 22 78 12 "$@" \
             3>&1 1>&2 2>&3 3>/dev/tty) || die "aborted by user"
     else
         printf '\n--- %s ---\n%s\n' "$_mt" "$_mq" >&2
-        for _it in "$@"; do
-            printf '  %-24s %s\n' "${_it%%|*}" "${_it#*|}" >&2
-        done
+        while IFS='|' read -r _tag _label; do
+            printf '  %-24s %s\n' "$_tag" "$_label" >&2
+        done <<EOF
+$_list
+EOF
         ask _MENU_IN "$_mq" "$_md"
         MENU_RESULT=$_MENU_IN
     fi
@@ -673,8 +683,7 @@ wizard() {
             "wpa_supplicant|wpa_supplicant"
         NM_WIFI=$MENU_RESULT
     fi
-    ask "Default editor" "$EDITOR_BIN"
-    EDITOR_BIN=$ASK_RESULT
+    ask EDITOR_BIN "Default editor" "$EDITOR_BIN"
     yesno "cports templates + cbuild (to build/patch the compositor, bar and terminal yourself)?" "$CPORTS_TEMPLATES" && CPORTS_TEMPLATES=yes || CPORTS_TEMPLATES=no
 }
 
@@ -1568,8 +1577,8 @@ install_grub() {
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=3
 GRUB_DISTRIBUTOR="Chimera Linux"
-GRUB_CMDLINE_LINUX="root=/dev/mapper/cryptroot"
-GRUB_CMDLINE_LINUX_DEFAULT="loglevel=4"
+GRUB_CMDLINE_LINUX="$(kernel_cmdline)"
+GRUB_CMDLINE_LINUX_DEFAULT=""
 EOF
     if [ "$GRUB_SERIAL" = yes ]; then
         cat >>"$TARGET/etc/default/grub" <<'EOF'
@@ -2363,7 +2372,7 @@ install_wayland_stack() {
     # works on main (intel/nouveau), on notjustamdgpu (plus amdgpu) and on any
     # other KMS device through the dumb fallback. Naming a driver explicitly
     # fails on branches that do not carry it (main has no amdgpu choice).
-    tchroot "cd $_src/neuwld && meson setup build --prefix=/usr -Ddrivers=auto && ninja -C build && meson install -C build" ||
+    tchroot "cd $_src/neuwld && meson setup build --prefix=/usr $_meson_args && ninja -C build && meson install -C build" ||
         die "neuwld build failed"
 
     msg "  -> neuswc"
@@ -2396,6 +2405,17 @@ install_wayland_stack() {
 
 # Prebuilt path: the bswc stack as .apk packages built in CI. Nothing is
 # compiled here, so it works when sr.ht is unreachable and takes seconds.
+# luciole is published only by this overlay and may not be there yet. A missing
+# file manager is not a reason to abort an install that is otherwise fine.
+install_luciole_prebuilt() {
+    [ "$FILEMANAGER" = luciole ] || return 0
+    if tchroot "apk add $_trust --repository '$_base' luciole" 2>/dev/null; then
+        info "luciole installed from $_base"
+    else
+        warn "luciole is not in $_base yet; build it later with: cports-build luciole"
+    fi
+}
+
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
     _base=$PREBUILT_REPO
@@ -2403,8 +2423,6 @@ install_wayland_stack_prebuilt() {
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$HST" = yes ] && _pk="$_pk hst"
     { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
-    # luciole is published only by this repository, never by Chimera
-    [ "$FILEMANAGER" = luciole ] && _pk="$_pk luciole"
 
     # A signed repository is the goal; --allow-untrusted stays as the fallback
     # for overlays that publish packages without a key.
@@ -2430,6 +2448,7 @@ install_wayland_stack_prebuilt() {
             info "installed from an unsigned repository ($_base): $_pk"
         fi
         tchroot "rm -f /tmp/APKINDEX.tar.gz"
+        install_luciole_prebuilt
         finish_wayland_stack
         return 0
     fi
@@ -2488,6 +2507,7 @@ install_wayland_stack_prebuilt() {
         die "could not install the prebuilt stack"
     tchroot "rm -rf /tmp/pre"
     info "installed: $_pk"
+    install_luciole_prebuilt
     finish_wayland_stack
 }
 
@@ -2724,18 +2744,20 @@ T
     timeout = 0
 T
 
+    # wallust has exactly one [templates] table: an earlier build also wrote a
+    # top-level `templates = "dir"` line, which makes the TOML invalid
+    # (duplicate key) and wallust refuses to start. `template` is a path
+    # relative to ~/.config/wallust/, and the files live under templates/.
     cat >"$TARGET$_h/.config/wallust/wallust.toml" <<'T'
 # written by chimera-install -- run: wallust run ~/wallpaper.jpg
-templates = "~/.config/wallust/templates"
-
 [templates]
-foot      = { template = "foot.ini",       target = "~/.config/foot/colors.ini" }
-rofi      = { template = "roficolors.rasi", target = "~/.config/rofi/colors.rasi" }
-dunst     = { template = "dunstrc",        target = "~/.config/dunst/dunstrc" }
-mako      = { template = "mako.conf",       target = "~/.config/mako/config" }
-gtk       = { template = "gtk.css",        target = "~/.config/gtk-3.0/gtk.css" }
-starship  = { template = "starship.toml",  target = "~/.config/wallust/starship-palette.toml" }
-shell     = { template = "sequences.sh",   target = "~/.config/wallust/sequences.sh" }
+foot      = { template = "templates/foot.ini",       target = "~/.config/foot/colors.ini" }
+rofi      = { template = "templates/roficolors.rasi", target = "~/.config/rofi/colors.rasi" }
+dunst     = { template = "templates/dunstrc",        target = "~/.config/dunst/dunstrc" }
+mako      = { template = "templates/mako.conf",       target = "~/.config/mako/config" }
+gtk       = { template = "templates/gtk.css",        target = "~/.config/gtk-3.0/gtk.css" }
+starship  = { template = "templates/starship.toml",  target = "~/.config/wallust/starship-palette.toml" }
+shell     = { template = "templates/sequences.sh",   target = "~/.config/wallust/sequences.sh" }
 T
 
     # mako has no include, so its wallust template carries the whole file: the
@@ -3752,7 +3774,7 @@ BARSH
 
     if [ "$HST" = yes ]; then
         msg "hst (terminal)"
-        tchroot "cd $_x && rm -rf hst && git clone --depth 1 https://git.sr.ht/~shrub900/hst" ||
+        tchroot "cd $_x && rm -rf hst && git clone --depth 1 https://git.sr.ht/~dlm/hst" ||
             warn "could not clone hst"
         tchroot "cd $_x/hst && bmake CC=clang && bmake install" || warn "hst build failed"
     fi
@@ -4111,7 +4133,10 @@ BASECONF
                 # command line: rofi ignores "name:command" inside modes: and
                 # then fails to start at all
                 if [ "$ROFI_EMOJI" = yes ]; then
-                    printf 'bind key a         logo        spawn rofi -modi "emoji:%s/.local/bin/rofi-emoji" -show drun\n' "$_home"
+                    # spawn is execvp, not a shell: quotes would be passed
+                    # through literally and rofi would try to run a path that
+                    # ends in a quote character
+                    printf 'bind key a         logo        spawn rofi -modi emoji:%s/.local/bin/rofi-emoji -show drun\n' "$_home"
                 else
                     printf 'bind key a         logo        spawn rofi -show drun\n'
                 fi
@@ -4145,7 +4170,7 @@ BASECONF
                 printf '# bind key l         logo        spawn physlock -d   # SCREENLOCK=no\n'
             fi
             if tchroot "command -v rofi >/dev/null 2>&1"; then
-                printf 'bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
+                printf 'bind key BackSpace logo        spawn %s/.local/bin/powermenu\n' "$_home"
             else
                 printf '# bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
             fi
@@ -4191,9 +4216,6 @@ export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
 
-# footclient (super+t) talks to a foot server, so start one first
-command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
-
 # a lean system has no syslog-ng, so /dev/log may not exist; keep a file
 if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
     swc-launch bswc 2>&1 | logger -t bswc &
@@ -4207,6 +4229,10 @@ while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
     sleep 0.1
     _i=$((_i + 1))
 done
+
+# footclient (super+t) talks to a foot server: it needs the compositor socket,
+# so it starts after the wait loop (before it, foot --server cannot connect)
+command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
 
 # notifications: mako draws with layer-shell, so it needs the compositor up
 command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
@@ -4462,6 +4488,10 @@ main() {
     write_crypttab
     write_fstab
     setup_zram
+    # the microcode package drops /boot/<vendor>-ucode.img, and both initramfs
+    # builders pick that file up: installing it after the image was built left
+    # the first boot without microcode
+    setup_microcode
 
     if [ "$TWO_PHASE" = yes ]; then
         # phase 1 has no Go toolchain by design; the initramfs-tools image is
@@ -4474,7 +4504,6 @@ main() {
         build_initramfs_tools
     fi
 
-    setup_microcode
     install_wayland_impl
     install_shell_extras
     install_wallust
@@ -4483,13 +4512,15 @@ main() {
     install_wallpaper
     install_screenlock
     install_fastfetch
-    install_extras
     write_cports_templates
     install_kernel_refresh
-    sbctl_ensure_keys
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script
+    # the stack goes first: extras build against wld.pc/swc.pc and the protocol
+    # headers that install_wayland_stack installs, so the old order made
+    # mojito/chum/hst/swiv/neumenu fail to compile
     install_wayland_stack
+    install_extras
     finalize
 }
 
