@@ -116,8 +116,11 @@ jobs:
         working-directory: cports
         run: |
           set +e
+          echo "whoami=$(whoami)"
+          # as root, which is what the sandbox fakes for apk; --usermode is not
+          # accepted here and would only mask the real error
           for op in "update -q" "upgrade --available"; do
-            out=$(apk --root bldroot --usermode $op 2>&1)
+            out=$(sudo apk --root bldroot $op 2>&1)
             rc=$?
             echo "apk $op -> rc=$rc"
             printf '%s\n' "$out" | tail -25
