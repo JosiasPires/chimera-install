@@ -110,6 +110,24 @@ jobs:
           # without it ("subpackage ... is missing a symlink")
           ./cbuild relink-subpkgs
 
+      - name: bldroot diagnostics
+        # cbuild only reports "failed to update bldroot"; run the same apk
+        # operations by hand so the real message shows up as an annotation
+        working-directory: cports
+        run: |
+          set +e
+          for op in "update -q" "upgrade --available"; do
+            out=$(apk --root bldroot --usermode $op 2>&1)
+            rc=$?
+            echo "apk $op -> rc=$rc"
+            printf '%s\n' "$out" | tail -25
+            if [ "$rc" -ne 0 ]; then
+              printf '::error title=apk %s in bldroot::%s\n' "$op" \
+                "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-600)"
+            fi
+          done
+
+
       - name: build
         working-directory: cports
         run: |
