@@ -56,6 +56,13 @@ def build_payload(answers, workdir):
     os.makedirs(p, exist_ok=True)
     shutil.copy(os.path.join(ROOT, "chimera-install.sh"), os.path.join(p, "install.sh"))
     shutil.copy(answers, os.path.join(p, "answers.txt"))
+    # the installer looks for cports/ and extras/ next to itself (a repo
+    # checkout); without them the payload is not a faithful test and those
+    # paths silently fall back to "not installed"
+    for _d in ("cports", "extras"):
+        _src = os.path.join(ROOT, _d)
+        if os.path.isdir(_src):
+            shutil.copytree(_src, os.path.join(p, _d))
     iso = os.path.join(workdir, "payload.iso")
     run(["xorriso", "-as", "mkisofs", "-quiet", "-o", iso, p])
     return iso

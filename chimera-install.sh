@@ -1043,7 +1043,10 @@ package_list() {
     # exist in Chimera (it is linux-pam-devel) and one unknown name aborts the
     # whole apk transaction, which is how a feature test died after 4 minutes.
     if [ "$SCREENLOCK" = yes ]; then
-        for _p in clang git bmake linux-pam-devel; do
+        # linux-pam-devel and elogind-devel supply pam_appl.h, pam_misc.h and
+        # sd-login.h (elogind installs the later under systemd/ as well);
+        # linux-headers gives linux/vt.h
+        for _p in clang git bmake linux-pam-devel elogind-devel linux-headers; do
             if [ -n "$(apk search -x "$_p" 2>/dev/null)" ]; then
                 _pkgs="$_pkgs $_p"
             else
@@ -3780,12 +3783,19 @@ install_screenlock() {
         { warn "could not clone physlock"; return 0; }
     # physlock ships a plain Makefile; Chimera's make is bmake, with GNU make
     # available only if installed, so try both
-    tchroot "cd $_src && (bmake CC=clang && bmake install PREFIX=/usr/local ||
-             make CC=clang && make install PREFIX=/usr/local)" ||
-        { warn "physlock build failed (needs bmake/make, clang and linux-pam-devel)"; return 0; }
+    # HAVE_SYSTEMD=0 HAVE_ELOGIND=1 is what makes it link here: the Makefile
+    # defaults to -lsystemd, and Chimera has no libsystemd (elogind provides
+    # the same sd-login API as -lelogind)
+    tchroot "cd $_src && bmake CC=clang HAVE_SYSTEMD=0 HAVE_ELOGIND=1 &&
+             bmake install PREFIX=/usr/local" ||
+        { warn "physlock build failed (needs bmake, clang, linux-pam-devel, elogind-devel, linux-headers)"; return 0; }
     tchroot "chmod u+s /usr/local/bin/physlock" || warn "could not set the setuid bit on physlock"
-    mkdir -p "$TARGET/etc/pam.d"
-    cat >"$TARGET/etc/pam.d/physlock" <<'PAM'
+    # Chimera keeps PAM services in /usr/lib/pam.d and has no /etc/pam.d at
+    # all, so writing to the FHS path fails silently
+    _pam=$TARGET/usr/lib/pam.d
+    [ -d "$TARGET/etc/pam.d" ] && _pam=$TARGET/etc/pam.d
+    mkdir -p "$_pam"
+    cat >"$_pam/physlock" <<'PAM'
 # written by chimera-install
 auth       include      system-login
 account    include      system-login
