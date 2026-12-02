@@ -190,9 +190,11 @@ jobs:
               # the useful line is usually the tool's own error, buried between
               # cbuild's progress output and a traceback
               if [ -z "$verbose_done" ]; then
-                # the first failure carries the whole tail: the apk message is
-                # buried and this is the only channel that needs no auth
-                reason=$(tail -c 3000 "/tmp/build-$pkg.log" | tr '\n' ' ')
+                # the first failure carries the trigger/apk lines: they are the
+                # only diagnostic channel that needs no authentication
+                reason=$(grep -iE 'trigger|error|denied|no such|not found|cannot' \
+                         "/tmp/build-$pkg.log" | grep -vE '=> +/home|File "' \
+                         | tail -14 | tr '\n' ' ')
                 verbose_done=1
               else
                 reason=$(grep -iE 'error|denied|permission|cannot|invalid|refus' \
