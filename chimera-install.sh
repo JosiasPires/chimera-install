@@ -313,7 +313,10 @@ load_answers() {
     # answer files edited on Windows arrive with CRLF, and a trailing CR in
     # FDE_PASS is a password nobody types correctly
     while IFS= read -r line; do
-        line=${line%\r}
+        # ${line%\r} is NOT "strip a CR": in POSIX sh the backslash escapes the
+        # r, so it strips a trailing "r" -- that is how INITRAMFS=booster turned
+        # into "booste" and the install quietly used initramfs-tools
+        line=$(printf '%s' "$line" | tr -d '\r')
         case $line in
             ''|'#'*) continue ;;
         esac
@@ -700,8 +703,9 @@ summary() {
     [ "$BOOTLOADER" = efistub ] && _layer="EFI stub + UKI, no bootloader"
     [ "$SECUREBOOT" = yes ] && _layer="$_layer, signed with sbctl"
     if [ "$SECUREBOOT" = yes ] && [ "$TWO_PHASE" = yes ]; then
-        info "two-phase + Secure Boot: phase 1 boots an unsigned UKI, so the"
-        info "firmware must stay in setup mode until phase 2 enrolls the keys"
+        info "two-phase + Secure Boot: phase 1 builds and signs the UKI with"
+        info "keys that are NOT enrolled yet, so the firmware must stay in setup"
+        info "mode until phase 2 enrolls them (it then re-signs every image)"
     fi
 
     TEXT="target disk      : $DISK
@@ -1741,8 +1745,11 @@ install_uki() {
         _fout="/boot/EFI/Linux/chimera-fallback-$KVER.efi"
         tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_fout" ||
             warn "could not build the fallback UKI"
-        [ -f "$TARGET$_fout" ] &&
+        if [ -f "$TARGET$_fout" ]; then
             info "fallback UKI: $_fout ($(du -h "$TARGET$_fout" | cut -f1))"
+            [ "$SECUREBOOT" = yes ] &&
+                { tchroot "sbctl sign -s '$_fout'" || warn "could not sign the fallback UKI"; }
+        fi
     fi
 
     _bootctl_extra=""
@@ -1816,19 +1823,15 @@ install_efistub() {
     tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_tmp" ||
         die "ukify failed"
     [ -f "$TARGET$_tmp" ] || die "no UKI was produced"
-    if [ "$SECUREBOOT" = yes ]; then
-        # sign the temporary file, and add it to sbctl's database (-s) so
-        # "sbctl verify"/"sign-all" can see it later
-        # -s records the path in sbctl's database; recording the temporary name
-        # makes "sbctl list-files" fail later, so sign here and record the final
-        # path after the move
-        tchroot "sbctl sign '$_tmp'" || { rm -f "$TARGET$_tmp"; die "could not sign the UKI"; }
-    fi
     [ -f "$TARGET$_primary" ] && cp -f "$TARGET$_primary" "$TARGET$_primary.prev" 2>/dev/null
+    # the rename is atomic, so the boot path never sees a partial image; sign the
+    # FINAL path afterwards. Signing the temporary name first and then "adding"
+    # the final one did nothing: sbctl returns ErrAlreadySigned before it writes
+    # the database, so list-files kept a path that no longer existed.
     mv -f "$TARGET$_tmp" "$TARGET$_primary" || die "could not move the UKI into place"
     sync
     if [ "$SECUREBOOT" = yes ]; then
-        tchroot "sbctl sign -s '$_primary'" >/dev/null 2>&1 || true
+        tchroot "sbctl sign -s '$_primary'" || warn "could not sign the UKI"
         if tchroot_out "sbctl verify --json '$_primary'" | grep -q '"is_signed": *1'; then
             info "UKI signed and verified"
         else
@@ -1842,8 +1845,16 @@ install_efistub() {
         _rescue=/boot/EFI/Linux/chimera-rescue.efi
         tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_rescue" ||
             warn "could not build the rescue UKI"
-        [ -f "$TARGET$_rescue" ] &&
+        if [ -f "$TARGET$_rescue" ]; then
             info "rescue UKI: $_rescue ($(du -h "$TARGET$_rescue" | cut -f1))"
+            # the rescue image is the one the user is promised when something
+            # goes wrong: with Secure Boot it is refused by the firmware unless
+            # it is signed too
+            if [ "$SECUREBOOT" = yes ]; then
+                tchroot "sbctl sign -s '$_rescue'" ||
+                    warn "could not sign the rescue UKI"
+            fi
+        fi
     fi
 
     # The removable-media path is what the firmware tries when there is no NVRAM
@@ -1887,18 +1898,12 @@ sbctl_ensure_keys() {
     [ "$SECUREBOOT" = yes ] || return 0
     [ -f "$TARGET/var/lib/sbctl/keys/db/db.key" ] && return 0
     msg "Creating sbctl keys"
-    tchroot "sbctl create-keys" || { warn "sbctl create-keys failed"; return 0; }
-    if tchroot_out "sbctl status" | grep -qi 'setup mode.*enabled'; then
-        if [ "$SBCTL_MS" = yes ]; then
-            info "firmware in setup mode: enrolling our keys plus Microsoft's"
-            tchroot "sbctl enroll-keys --microsoft" || warn "could not enroll keys"
-        else
-            info "firmware in setup mode: enrolling our keys"
-            tchroot "sbctl enroll-keys" || warn "could not enroll keys"
-        fi
-    else
-        info "firmware is not in setup mode; keys are created but not enrolled"
-    fi
+    # Keys are only created here. Enrolling them happens in sign_efi_files()
+    # right before signing (single phase) or in finish-chimera-setup.sh
+    # (two-phase): enrolling at this point left the machine with the keys in
+    # NVRAM while phase 1's own unsigned live media could no longer boot if the
+    # rest of the install failed.
+    tchroot "sbctl create-keys" || warn "sbctl create-keys failed"
 }
 
 sign_efi_files() {
@@ -2190,12 +2195,9 @@ build_boot() {
             rm -f "$_new"
             ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
                 --cmdline "$CMDLINE" --uname "$kv" --output "$_new" || return 1
-            # sign in place, WITHOUT -s: sbctl records the path it signs, and
-            # recording a temporary name leaves "sbctl list-files" complaining
-            # about a file that no longer exists after the move
-            if [ "$SECUREBOOT" = yes ] && command -v sbctl >/dev/null 2>&1; then
-                sbctl sign "$_new" >/dev/null 2>&1 || { rm -f "$_new"; return 1; }
-            fi
+            # signing happens after the rename (see sign_uki below): sbctl skips
+            # the database write when the file is already signed, so signing the
+            # temporary name would leave list-files pointing at a dead path
             [ -f /boot/EFI/Linux/chimera.efi ] &&
                 cp -f /boot/EFI/Linux/chimera.efi /boot/EFI/Linux/chimera.efi.prev
             mv -f "$_new" /boot/EFI/Linux/chimera.efi || return 1
@@ -2566,7 +2568,7 @@ install_shell_extras() {
         msg "Installing ble.sh"
         tchroot "cd /usr/local/src && rm -rf ble.sh && git clone --depth 1 --recursive https://github.com/akinomyoga/ble.sh" ||
             warn "could not clone ble.sh"
-        tchroot "cd /usr/local/src/ble.sh && make install PREFIX=/usr" ||
+        tchroot "cd /usr/local/src/ble.sh && gmake install PREFIX=/usr" ||
             warn "ble.sh install failed (the .bashrc still sources it if present)"
     fi
 
@@ -4514,6 +4516,9 @@ main() {
     install_fastfetch
     write_cports_templates
     install_kernel_refresh
+    # keys must exist before install_bootloader signs the images; enrollment
+    # happens later, inside sign_efi_files (single phase) or phase 2
+    sbctl_ensure_keys
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script
     # the stack goes first: extras build against wld.pc/swc.pc and the protocol
