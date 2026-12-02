@@ -37,6 +37,19 @@ works but leaves them untracked.
 
 {{PACKAGES}}
 
+### luciole and libc++
+
+`luciole` is the odd one out: it is a C++23 application that needs two library
+facilities libc++ does not implement — `std::move_only_function` and
+`std::atomic<std::shared_ptr<T>>` (both feature macros are commented out in
+`<version>`). Chimera ships no libstdc++ at all: the `gcc` package carries only
+the compiler, so there is nothing to fall back to. `cports/luciole/files/libcxx_compat.h`
+provides both types and `prepare()` rewrites the references.
+
+musl is not the problem: upstream verifies libstdc++ 15.2 on Alpine/musl, and the
+`getdents64` failure in their issue #279 was fixed by moving to
+`syscall(SYS_getdents64)`. The package builds with clang and links no libstdc++.
+
 ## Building from the templates
 
 Answer yes to the cports templates question (or set `CPORTS_TEMPLATES=yes`) and
