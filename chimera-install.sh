@@ -435,6 +435,17 @@ wizard() {
             warn "$BOOTLOADER needs UEFI; switching the layout to UEFI"
             FIRMWARE=uefi
         fi
+        case $DESKTOP_SOURCE in
+            git|prebuilt) ;;
+            cports)
+                # cbuild refuses to run as root, so this can never work inside
+                # the installer. Failing here is honest; failing after the base
+                # install (as it used to) wastes the whole run.
+                die "DESKTOP_SOURCE=cports cannot run inside the installer: cbuild refuses to run as root.
+     Use DESKTOP_SOURCE=prebuilt (fastest) or git, and answer yes to the
+     cports templates question if you want the packaging setup in the target." ;;
+            *) die "DESKTOP_SOURCE must be git or prebuilt" ;;
+        esac
         return 0
     fi
 
@@ -569,8 +580,7 @@ wizard() {
         DRM_DRIVER=$MENU_RESULT
         menu "Wayland stack source" "How should the compositor stack be built?" git \
             "git|clone and build from source (git.sr.ht / codeberg)" \
-            "prebuilt|install .apk packages built in CI (no compiler, no sr.ht) " \
-            "cports|use the cports templates from this repository"
+            "prebuilt|install .apk packages built in CI (no compiler, no sr.ht)"
         DESKTOP_SOURCE=$MENU_RESULT
         if [ "$DESKTOP_SOURCE" = cports ]; then
             ask CPORTS "Path to your cports checkout" "${CPORTS:-/home/user/cports}"
@@ -650,7 +660,7 @@ wizard() {
     fi
     ask "Default editor" "$EDITOR_BIN"
     EDITOR_BIN=$ASK_RESULT
-    yesno "write cports templates into the target?" "$CPORTS_TEMPLATES" && CPORTS_TEMPLATES=yes || CPORTS_TEMPLATES=no
+    yesno "cports templates + cbuild (to build/patch the compositor, bar and terminal yourself)?" "$CPORTS_TEMPLATES" && CPORTS_TEMPLATES=yes || CPORTS_TEMPLATES=no
 }
 
 summary() {

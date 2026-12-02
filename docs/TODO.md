@@ -86,6 +86,14 @@ compositor ficou sem explicação por uma sessão inteira.
 idle, mal interpretado por um tempo como tamanho instalado. `LEAN`, `LIGHT` e
 `PROFILE=minimal` existiram e foram removidos; `base-full` é a única base.
 
+**cports**: `CPORTS_TEMPLATES=yes` **não instala** nada da stack — deixa os 9
+templates em `/usr/local/src/chimera-cports`, o wrapper `cports-build` e o
+`base-cbuild-host` (python, apk-tools, git, bubblewrap) para você compilar e
+patchear bswc/mojito/hst depois, como usuário. Quem só quer o desktop usa
+`prebuilt` ou `git`. `DESKTOP_SOURCE=cports` deixou de existir como opção de
+instalação: o `cbuild` recusa rodar como root, e o wizard oferecia a opção para
+depois morrer com o disco já escrito.
+
 **Sem automount.** O `devmon` do Chimera não é automounter: é o monitor de
 dispositivos do dinit por trás de `early-devmon`, e mascará-lo quebra
 dependências de dispositivo. O thunar monta via gvfs ao clicar.

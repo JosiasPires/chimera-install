@@ -504,22 +504,44 @@ exec bswc
 `input` — that is why they are in the default `USER_GROUPS`. No seat manager
 (seatd/elogind) is required for swc-based compositors.
 
-### 10.2 From cports (`DESKTOP_SOURCE=cports`)
+### 10.2 Building the stack yourself (cports templates)
 
-Packages that do not exist in Chimera belong in
-[cports](https://github.com/chimera-linux/cports), and this repository ships
-templates for the bswc stack in [`cports/`](cports/) — see
-[cports/README.md](cports/README.md) for the exact workflow:
+`DESKTOP_SOURCE=cports` is **not** an install-time option: `cbuild` refuses to
+run as root and needs bubblewrap, so it cannot work inside the installer. The
+installer used to accept it and then die after writing ~5 GB to the disk; it now
+rejects it before touching anything and tells you what to do instead.
 
-```sh
-# on a Chimera system, as a regular user
-git clone https://github.com/chimera-linux/cports ~/cports
-cp -r cports/neuipc cports/bswc ~/cports/user/
-cd ~/cports && ./cbuild user/neuipc && ./cbuild user/bswc
-```
+Two honest paths to a stack you can build and patch:
 
-Then either install the built `.apk`s or re-run the installer with
-`DESKTOP_SOURCE=cports CPORTS=/home/user/cports`.
+1. **Install normally** (`DESKTOP_SOURCE=prebuilt` or `git`) and answer yes to
+   the *cports templates* question. The installer then leaves
+   `/usr/local/src/chimera-cports` (9 templates: bswc, neuswc, neuwld, neuipc,
+   mojito, wawa, hst, pfetch, wallust), the `cports-build <pkg>` wrapper, and
+   `base-cbuild-host` (python, apk-tools, git, bubblewrap) in the system. After
+   the first boot, as your user:
+
+   ```sh
+   cports-build bswc
+   doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
+   ```
+
+   Nothing is compiled during the install; this is only a ready-to-use
+   packaging setup for later.
+
+2. **Use the Chimera cports tree directly**, if you would rather work in the
+   official tree:
+
+   ```sh
+   git clone https://github.com/chimera-linux/cports ~/cports
+   cp -r cports/neuipc cports/bswc ~/cports/user/
+   cd ~/cports && ./cbuild user/neuipc && ./cbuild user/bswc
+   ```
+
+**Should a normal install answer yes to the templates question?** No. If you
+only want the desktop, `DESKTOP_SOURCE=prebuilt` gives you the compiled `.apk`s
+with no toolchain and no compiling, and `git` builds everything during the
+install. The templates exist for when you want to change something (a patch to
+bswc, a different mojito build) and rebuild it yourself.
 
 ---
 
