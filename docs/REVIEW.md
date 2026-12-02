@@ -238,13 +238,21 @@ O log traz `make: not found` e o `warn` de instalação do ble.sh. Passou a usar
   mesmo ESP boota em qualquer combinação testada fora do libvirt (secboot,
   secboot+SMM, secboot+SMM+virtio-gpu), com `booster:` no serial em todas.
 
-### Observação (não é bug)
+### Corrigido: kernel e initrd crus no ESP
 
-- `✗ /boot/vmlinuz-<kver> is not signed` no `sbctl verify`: o pacote do kernel
-  deixa `vmlinuz-*` e `initrd.img-*` no ESP, e eles não são assinados. Nada os
-  executa num install EFISTUB+booster (o firmware só boota a UKI), então não é
-  furo de boot verificado — mas são artefatos em claro numa partição sem
-  criptografia. `DROP_INITRAMFS_TOOLS=yes` os remove.
+`✗ /boot/vmlinuz-<kver> is not signed` no `sbctl verify` era sintoma de uma
+duplicata inútil: com EFISTUB+UKI nada boota `/boot/vmlinuz-*`, e o arquivo é
+kernel em claro numa partição sem criptografia. O instalador passou a:
+
+* construir a UKI a partir de `/usr/lib/modules/<kver>/boot/vmlinuz-<kver>`
+  (dentro da raiz criptografada — o `base-kernel` mantém essa cópia e rsynca
+  para `/boot`, então ela sempre existe), e
+* remover `/boot/vmlinuz-<kver>` depois que a imagem assinada está no lugar, e
+  também `/boot/initrd.img-<kver>` quando `BOOT_FALLBACK=no`.
+
+O hook de kernel faz o mesmo a cada atualização, e o caminho do systemd-boot se
+cura sozinho: se `/boot/vmlinuz-<kver>` faltar, ele é restaurado do módulo antes
+de gerar a entrada.
 
 ### Médio
 

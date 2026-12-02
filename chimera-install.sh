@@ -1714,6 +1714,30 @@ EOF
     fi
 }
 
+# The kernel package keeps its boot files in /usr/lib/modules/<kver>/boot and
+# base-kernel rsyncs them to /boot. Build the UKI from the copy inside the
+# encrypted root: the one on the ESP is only a duplicate, and sbctl verify flags
+# it as an unsigned EFI binary.
+kernel_image() {
+    _ki="/usr/lib/modules/$1/boot/vmlinuz-$1"
+    [ -f "$TARGET$_ki" ] || _ki="/boot/vmlinuz-$1"
+    printf '%s' "$_ki"
+}
+
+
+# Drop the duplicated kernel/initrd from the ESP once the image that embeds them
+# exists: with EFISTUB/UKI nothing boots /boot/vmlinuz-* any more, sbctl verify
+# reports it as an unsigned EFI binary, and it is kernel bytes in the clear on a
+# partition that is not encrypted. The refresh hook rebuilds from
+# /usr/lib/modules, so the copy is never needed again.
+drop_raw_boot_files() {
+    _kver=$1
+    rm -f "$TARGET/boot/vmlinuz-$_kver" 2>/dev/null || true
+    if [ "$BOOT_FALLBACK" = no ]; then
+        rm -f "$TARGET/boot/initrd.img-$_kver" 2>/dev/null || true
+    fi
+}
+
 install_uki() {
     msg "Building a unified kernel image"
     _cmdline=$(kernel_cmdline)
@@ -1736,14 +1760,14 @@ install_uki() {
     # The image is therefore built unsigned and signed by sign_efi_files(),
     # which calls sbctl sign -- sbctl does the PE signing itself.
     _sb_arg=""
-    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
+    tchroot "ukify build --linux $(kernel_image $KVER) --initrd /boot/$(initramfs_image_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_out" ||
         die "ukify failed"
     [ -f "$TARGET$_out" ] || die "no UKI was produced"
     info "UKI: $_out ($(du -h "$TARGET$_out" | cut -f1))"
 
     if [ "$BOOT_FALLBACK" = yes ]; then
         _fout="/boot/EFI/Linux/chimera-fallback-$KVER.efi"
-        tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_fout" ||
+        tchroot "ukify build --linux $(kernel_image $KVER) --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_fout" ||
             warn "could not build the fallback UKI"
         if [ -f "$TARGET$_fout" ]; then
             info "fallback UKI: $_fout ($(du -h "$TARGET$_fout" | cut -f1))"
@@ -1778,6 +1802,7 @@ EOF
     if [ "$SECUREBOOT" = yes ]; then
         sign_efi_files "$_out" "/boot/EFI/systemd/systemd-bootx64.efi" "/boot/EFI/BOOT/BOOTX64.EFI"
     fi
+    drop_raw_boot_files "$KVER"
 }
 
 # Pure EFI stub: the firmware loads the unified kernel image itself, with no
@@ -1820,7 +1845,7 @@ install_efistub() {
     # keeps the .efi suffix because sbctl only signs *.efi.
     _tmp=/boot/EFI/Linux/chimera.tmp.efi
     rm -f "$TARGET$_tmp"
-    tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_tmp" ||
+    tchroot "ukify build --linux $(kernel_image $KVER) --initrd $_initrd $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_tmp" ||
         die "ukify failed"
     [ -f "$TARGET$_tmp" ] || die "no UKI was produced"
     [ -f "$TARGET$_primary" ] && cp -f "$TARGET$_primary" "$TARGET$_primary.prev" 2>/dev/null
@@ -1843,7 +1868,7 @@ install_efistub() {
 
     if [ "$BOOT_FALLBACK" = yes ]; then
         _rescue=/boot/EFI/Linux/chimera-rescue.efi
-        tchroot "ukify build --linux /boot/vmlinuz-$KVER --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_rescue" ||
+        tchroot "ukify build --linux $(kernel_image $KVER) --initrd /boot/$(fallback_initrd_name) $_uc_arg $_sb_arg --cmdline '$_cmdline' --uname '$KVER' --output $_rescue" ||
             warn "could not build the rescue UKI"
         if [ -f "$TARGET$_rescue" ]; then
             info "rescue UKI: $_rescue ($(du -h "$TARGET$_rescue" | cut -f1))"
@@ -1887,6 +1912,9 @@ install_efistub() {
         # ukify signs the image itself; this covers the removable copy
         sign_efi_files "$_primary" "/boot/EFI/BOOT/BOOTX64.EFI"
     fi
+    # the UKI embeds kernel, initrd and microcode: the raw copies only add an
+    # unsigned EFI binary to an unencrypted partition
+    drop_raw_boot_files "$KVER"
 }
 
 sbctl_ensure_keys() {
@@ -2145,6 +2173,12 @@ build_image() {
 entry_file() {
     kv=$1
     f=/boot/loader/entries/00-booster-$kv.conf
+    # systemd-boot entries need the plain kernel; restore it from the module
+    # tree if a previous EFISTUB/UKI run dropped it from the ESP
+    if [ ! -e "/boot/vmlinuz-$kv" ]; then
+        [ -f "/usr/lib/modules/$kv/boot/vmlinuz-$kv" ] &&
+            cp "/usr/lib/modules/$kv/boot/vmlinuz-$kv" /boot/
+    fi
     [ -e "/boot/vmlinuz-$kv" ] || return 1
     mkdir -p /boot/loader/entries
     {
@@ -2161,7 +2195,12 @@ entry_file() {
 
 build_boot() {
     kv=$1
-    [ -e "/boot/vmlinuz-$kv" ] || return 0
+    # the kernel package keeps its boot files under /usr/lib/modules and
+    # base-kernel rsyncs them to /boot; prefer the encrypted copy, because the
+    # /boot one is removed once the UKI exists
+    kimg="/usr/lib/modules/$kv/boot/vmlinuz-$kv"
+    [ -f "$kimg" ] || kimg="/boot/vmlinuz-$kv"
+    [ -f "$kimg" ] || return 0
     case $BOOTLOADER in
         uki)
             [ "$FALLBACK" = yes ] && out="/boot/EFI/Linux/00-booster-$kv.efi" ||
@@ -2169,13 +2208,13 @@ build_boot() {
             uc=""
             [ -n "$UCODE" ] && [ -f "$UCODE" ] && uc="--microcode $UCODE"
             mkdir -p /boot/EFI/Linux
-            ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
+            ukify build --linux "$kimg" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
                 --cmdline "$CMDLINE" --uname "$kv" --output "$out" ||
                 return 1
             sign_uki "$out"
             echo "chimera-kernel-refresh: UKI $out"
             if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
-                ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
+                ukify build --linux "$kimg" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
                     --cmdline "$CMDLINE" --uname "$kv" \
                     --output "/boot/EFI/Linux/chimera-fallback-$kv.efi" ||
                     echo "chimera-kernel-refresh: warning: fallback UKI failed" >&2
@@ -2193,7 +2232,7 @@ build_boot() {
             # The suffix has to stay .efi -- sbctl refuses to sign anything else.
             _new=/boot/EFI/Linux/chimera.tmp.efi
             rm -f "$_new"
-            ukify build --linux "/boot/vmlinuz-$kv" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
+            ukify build --linux "$kimg" --initrd "$(booster_img "$kv")" $uc $SB_ARG \
                 --cmdline "$CMDLINE" --uname "$kv" --output "$_new" || return 1
             # signing happens after the rename (see sign_uki below): sbctl skips
             # the database write when the file is already signed, so signing the
@@ -2206,7 +2245,7 @@ build_boot() {
             sign_uki /boot/EFI/Linux/chimera.efi /boot/EFI/BOOT/BOOTX64.EFI
             echo "chimera-kernel-refresh: UKI /boot/EFI/Linux/chimera.efi"
             if [ "$FALLBACK" = yes ] && [ -e "/boot/initrd.img-$kv" ]; then
-                ukify build --linux "/boot/vmlinuz-$kv" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
+                ukify build --linux "$kimg" --initrd "/boot/initrd.img-$kv" $uc $SB_ARG \
                     --cmdline "$CMDLINE" --uname "$kv" \
                     --output /boot/EFI/Linux/chimera-rescue.efi ||
                     echo "chimera-kernel-refresh: warning: rescue UKI failed" >&2
@@ -2219,6 +2258,14 @@ build_boot() {
             # regenerates chimera-<kver>.conf (initramfs-tools = rescue path)
             gen-systemd-boot >/dev/null 2>&1 &&
                 echo "chimera-kernel-refresh: systemd-boot entries regenerated"
+            ;;
+    esac
+    # the UKI embeds kernel and initrd: the raw copies would be unsigned EFI
+    # binaries (and kernel bytes in the clear) on the ESP
+    case $BOOTLOADER in
+        uki|efistub)
+            rm -f "/boot/vmlinuz-$kv"
+            [ "$FALLBACK" = no ] && rm -f "/boot/initrd.img-$kv"
             ;;
     esac
     return 0
