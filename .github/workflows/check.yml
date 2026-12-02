@@ -20,17 +20,30 @@ jobs:
       - name: install mksh
         run: sudo apt-get update && sudo apt-get install -y mksh
       - name: make check
-        run: make check
+        run: |
+          # surface the reason as an annotation: the step's exit code alone does
+          # not say which file or which guard failed
+          set +e
+          out=$(make check 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" -ne 0 ]; then
+            why=$(printf '%s' "$out" | grep -E 'FAILED|FAILURES|rror' | head -3 | tr '\n' ' ')
+            printf '::error title=static checks::%s\n' "${why:-see the log}"
+            exit "$rc"
+          fi
 
   lint:
     name: shellcheck (informational)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: run it
         run: |
+          # a report, not a gate: the installer is developed where shellcheck is
+          # not packaged, so a red X here would flag what nobody can reproduce
           shellcheck -s sh -e SC2086,SC1090,SC1091,SC3045,SC3054,SC2016 \
-            chimera-install.sh tools/*.sh extras/*.sh
+            -f gcc chimera-install.sh tools/*.sh extras/*.sh 2>&1 | tee /tmp/sc.txt || true
+          echo "shellcheck reported $(grep -c 'warning:\|error:' /tmp/sc.txt) line(s)"
