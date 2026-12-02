@@ -81,7 +81,7 @@ extra reboot and about two minutes.
 
 | Path | What |
 | --- | --- |
-| ESP (1 GiB, vfat) | `/EFI/Linux/chimera.efi` (the UKI), `/EFI/BOOT/BOOTX64.EFI` (same file), `/EFI/Linux/chimera.efi.prev` |
+| ESP (1 GiB, vfat) | `/EFI/Linux/chimera.efi` (the UKI), `/EFI/BOOT/BOOTX64.EFI` (same file), `/EFI/Linux/chimera.efi.prev`, `booster-<kver>.img`. The raw kernel is **not** kept: the UKI embeds it, and the copy only earned an unsigned-binary warning from `sbctl verify` |
 | LUKS2 container | ext4 root, the whole rest of the disk |
 | swap partition | optional, only if you asked for one |
 

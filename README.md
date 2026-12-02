@@ -264,9 +264,12 @@ menuentry "Chimera Linux (linux-stable, booster)" {
 
 ### 6.3 EFI stub + UKI
 
-* `ukify build --linux /boot/vmlinuz-<kver> --initrd /boot/booster-linux.img
-  --cmdline "…" --uname <kver> --output /boot/EFI/Linux/chimera-<kver>.efi`
-  (package `systemd-boot-ukify`).
+* `ukify build --linux /usr/lib/modules/<kver>/boot/vmlinuz-<kver>
+  --initrd /boot/booster-linux.img --cmdline "…" --uname <kver>
+  --output /boot/EFI/Linux/chimera-<kver>.efi` (package `systemd-boot-ukify`).
+  The kernel is read from the module tree inside the encrypted root, and
+  `/boot/vmlinuz-<kver>` is deleted once the signed image exists — see §"I
+  don't want the raw kernel on the ESP" below.
 * `bootctl install` so the firmware boot chain has a menu that discovers
   `EFI/Linux/*.efi` automatically, plus an `efibootmgr` entry (`Chimera UKI`)
   for booting the image directly via the EFI stub.
@@ -780,8 +783,16 @@ UEFI is the better answer in any case, and NVMe disks cannot boot legacy BIOS
 at all.
 
 **I don't want the 64 MiB initrd fallback**
-`rm /boot/initrd.img-*` after installation, and drop the rescue entry if you
-used systemd-boot.
+Answer `BOOT_FALLBACK=no` and the installer does not keep `initrd.img-<kver>`
+(the rescue UKI is what needs it); removing it afterwards means deleting the
+rescue entry too if you used systemd-boot.
+
+**I don't want the raw kernel on the ESP**
+Nothing to do: with EFISTUB/UKI the installer deletes `/boot/vmlinuz-<kver>`
+after signing and the refresh hook deletes it again on every kernel update. It
+is a duplicate of the kernel inside the UKI, and on an unencrypted partition it
+is kernel bytes in the clear — besides making `sbctl verify` report
+`✗ /boot/vmlinuz-<kver> is not signed` forever.
 
 ---
 

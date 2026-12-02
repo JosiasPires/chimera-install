@@ -13,8 +13,9 @@ capture — not from reading the code. The same list lives in
 | phase 2 (`TWO_PHASE=yes`) | `~/finish-chimera-setup.sh` in 2m07s–2m09s, ends with `Reboot:` |
 | booster built from source | 12.2 MB image (the initramfs-tools one is 65 MB) |
 | UKI replaced atomically | 25 MB, previous kept as `chimera.efi.prev` |
-| Secure Boot | firmware refuses unsigned media; `sbctl status`: `Secure Boot ✓`, `Setup Mode ✗`; `chimera.efi ✓ signed` |
-| boot through the signed UKI | `Boot0004 → \EFI\Linux\chimera.efi`, passphrase, `Unlocking...`, no `Begin: Loading essential drivers` anywhere |
+| Secure Boot, end to end | inside the installed system: `Setup Mode: ✓ Disabled`, `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`; `sbctl list-files` holds both UKIs; `sbctl verify` is **clean** — 3 signed images, no ✗ line |
+| boot through the signed UKI | `BdsDxe: starting Boot0005 "Chimera Linux" … \EFI\Linux\chimera.efi`, passphrase, `Unlocking...`, no `Begin: Loading essential drivers` anywhere |
+| no raw kernel on the ESP | the UKI embeds kernel, initrd and microcode, so `/boot/vmlinuz-<kver>` is deleted after signing; `initrd.img-<kver>` only survives with `BOOT_FALLBACK=yes`, where the rescue image is rebuilt from it |
 | desktop | bswc, bar, rofi, emoji picker, thunar, foot, librewolf — screenshots in `docs/img/` |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
 | `SCREENLOCK=yes` | physlock builds against elogind, setuid, PAM in `/usr/lib/pam.d`, locks a VT (`root: Password:`) and unlocks through `system-login` |
@@ -37,6 +38,9 @@ capture — not from reading the code. The same list lives in
   VM exposes no CPU microcode, so only the wiring can be checked.
 - **Boot matrix rows** — grub + FDE, no-FDE, and initramfs-tools + systemd-boot
   have not been installed.
+- **`FILEMANAGER=luciole`** — the `.apk` builds on Chimera (musl + libc++, see
+  `cports/luciole/`) and the installer wires the portal to it, but it has not
+  been started on an installed system yet.
 
 ## Known limits
 

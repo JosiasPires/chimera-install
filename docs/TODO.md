@@ -6,7 +6,7 @@ mantinha como pendentes vários itens já implementados e testados (teste com
 que ajudava. O histórico virou a seção [Lições](#5-lições), que guarda o que
 custou tempo e continua valendo.
 
-Última atualização: 01/12/2026.
+Última atualização: 02/12/2026.
 
 ---
 
@@ -22,8 +22,9 @@ ou de captura VNC — não de inspeção de código.
 | fase 2 (`TWO_PHASE=yes`) | `~/finish-chimera-setup.sh` em 2m07s–2m09s, termina com `Reboot:` |
 | booster compilado do fonte | imagem de 12,2 MB (contra 65 MB do initramfs-tools) |
 | UKI trocada de forma atômica | 25 MB, anterior preservada como `chimera.efi.prev` |
-| Secure Boot | firmware recusa mídia não assinada; `sbctl status`: `Secure Boot ✓`, `Setup Mode ✗`; `chimera.efi ✓ signed` |
-| boot pela UKI assinada com booster | `Boot0004 → \EFI\Linux\chimera.efi`, `Enter passphrase`, `Unlocking...`, nenhuma linha `Begin: Loading essential drivers` |
+| Secure Boot, ponta a ponta | dentro da máquina instalada: `Setup Mode: ✓ Disabled`, `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`, `sbctl list-files` com as duas UKIs, `sbctl verify` **limpo** (3 assinadas, nenhum ✗) |
+| boot pela UKI assinada com booster | `BdsDxe: starting Boot0005 "Chimera Linux" … \EFI\Linux\chimera.efi`, `Enter passphrase for cryptroot`, `Unlocking...`, nenhuma linha `Begin: Loading essential drivers` |
+| ESP sem kernel cru | depois da UKI, `/boot/vmlinuz-<kver>` é removido (a imagem embute kernel+initrd): o ESP fica com `EFI/Linux/{chimera,chimera-rescue}.efi`, `EFI/BOOT/BOOTX64.EFI`, `booster-<kver>.img` e, só com `BOOT_FALLBACK=yes`, `initrd.img-<kver>` |
 | desktop (prebuilt: bswc/neuswc/neuwld/wawa/mojito/rofi) | capturas de desktop, bar, rofi, emoji, thunar, foot, librewolf |
 | zram | `zram-device@zram0` no boot, `swapon --show` |
 | `SCREENLOCK=yes` (physlock) | compila com `HAVE_SYSTEMD=0 HAVE_ELOGIND=1`, setuid, PAM em `/usr/lib/pam.d/physlock`, trava o VT (`root: Password:`) e destrava com a senha |
@@ -50,9 +51,13 @@ Rodados numa instalação `TWO_PHASE=yes` + `DESKTOP=yes` + `NEUMENU=yes` +
 
 Três bugs apareceram só porque esses testes rodaram:
 
-- **o harness usava OVMF `secboot` sempre**, mesmo sem `--sb`; com SMM o firmware
-  parava no splash e o disco instalado nunca bootava. Agora `--sb` escolhe o
-  código secboot, o resto usa o OVMF comum;
+- **"travar no splash do TianoCore" era medição, não boot.** Com `<video
+  model='virtio'/>` o framebuffer continua mostrando o logo do firmware (não há
+  KMS inicial) e o booster imprime o pedido de passphrase **uma vez** no serial,
+  então anexar o `virsh console` depois mostra tela vazia — três instalações
+  foram perseguidas por isso. O mesmo ESP boota com secboot, com secboot+SMM e
+  com secboot+SMM+virtio-gpu; o teste que isola o problema de verdade é bootar o
+  ESP direto no `qemu-system-x86_64` com `-serial stdio`;
 - **o microcode era procurado só no install**: se o pacote falhasse (DNS), o
   caminho ficava vazio no helper de refresh para sempre. Agora o helper procura
   `/boot/*ucode*.img` em runtime e o `setup_microcode` tenta 3 vezes;
