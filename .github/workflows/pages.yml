@@ -215,13 +215,23 @@ jobs:
           echo "[signing] section; the index needs abuild-sign." >&2
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: /tmp/build-*.log
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
         with:
           name: apks
           path: public
           retention-days: 7
 
   deploy:
-    needs: [site, apks]
+    # only the site gates the deployment: if the package build fails, the
+    # documentation still goes out and the overlay simply keeps the previous
+    # contents (the apks job stays red on its own)
+    needs: [site]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
@@ -233,6 +243,7 @@ jobs:
           name: site
           path: public
       - uses: actions/download-artifact@v4
+        continue-on-error: true   # absent when the apks job failed
         with:
           name: apks
           path: public
