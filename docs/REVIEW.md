@@ -56,7 +56,7 @@ install sem TTY tentava abrir o dialog. Trocado por `[ -t 0 ] || [ -t 2 ]`.
 ### 1.5 Ordem de instalação quebrava os extras
 
 `install_extras` rodava **antes** de `install_wayland_stack`, mas compila
-`mojito`, `chum`, `hst`, `swiv` e `neumenu` do fonte contra `wld.pc`/`swc.pc` e
+`mojito`, `chum`, `hst` e `swiv` do fonte contra `wld.pc`/`swc.pc` e
 os headers de protocolo que a stack instala. Resultado: todos falhavam no
 `warn`. Reordenado (stack primeiro, extras depois).
 

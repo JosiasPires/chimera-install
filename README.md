@@ -113,7 +113,7 @@ sh ci.sh -c
    becomes the portal file picker, see "File manager and file picker" below); wallust for colours.
 10. **Extra tools**, all optional: rofi and its emoji mode, the notification
     daemon (`mako` / `dunst` / none), mojito (bar), chum (area screenshot),
-    swiv, neumenu (launcher), hst (terminal), wawa (wallpaper), SpaceMono Nerd
+    swiv, hst (terminal), wawa (wallpaper), SpaceMono Nerd
     Font, browser (librewolf / none).
 11. **Desktop extras** — power-profiles-daemon, wlr-randr, **kmscon** (console
     with real fonts on tty1) and the **screenlock** (physlock + `super+l`).
@@ -147,7 +147,7 @@ TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
 DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
-ROFI NOTIFIER DUNST MOJITO CHUM SWIV NEUMENU HST WAWA SPACEMONO ROFI_EMOJI BROWSER
+ROFI NOTIFIER DUNST MOJITO CHUM SWIV HST WAWA SPACEMONO ROFI_EMOJI BROWSER
 PPD WLR_RANDR KMSCON SCREENLOCK SSHD SYSLOG
 ```
 
@@ -705,7 +705,6 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports`, `/usr/local/bin/cports-build`, and `base-cbuild-host` (the metapackage the cports Usage.md documents) added to the package list; a full `cports-build <pkg>` has not been run |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | implemented in `chimera-kernel-refresh` (removes images, loader entries and per-kernel UKIs of kernels no longer in `/usr/lib/modules`); not yet exercised on a real kernel upgrade |
-| `NEUMENU=yes` | implemented: builds neumenu and binds `super+a` to `~/bin/appmenu.sh` (app list + choice); not exercised end to end |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
 | notifications | mako (dunst is X11-only here and could not start) |
 

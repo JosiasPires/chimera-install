@@ -92,7 +92,6 @@ DUNST=""                  # legacy alias: DUNST=yes in an answer file -> dunst
 MOJITO="no"               # status bar, built from git with gmake
 CHUM="no"                 # screen area selection for screenshots (git)
 SWIV="no"                 # image viewer (git)
-NEUMENU="no"              # launcher (git)
 HST="no"                  # terminal (git)
 WAWA="no"                 # wallpaper setter (git)
 SPACEMONO="no"            # SpaceMono Nerd Font (release asset, not packaged)
@@ -329,7 +328,7 @@ load_answers() {
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
-            WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
+            WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
@@ -663,7 +662,6 @@ wizard() {
         yesno "mojito (status bar, built with gmake)?" "$MOJITO" && MOJITO=yes || MOJITO=no
         yesno "chum (drag to select a screen area, used by super+p)?" "$CHUM" && CHUM=yes || CHUM=no
         yesno "swiv (image viewer)?" "$SWIV" && SWIV=yes || SWIV=no
-        yesno "neumenu (launcher)?" "$NEUMENU" && NEUMENU=yes || NEUMENU=no
         yesno "hst (terminal, as an alternative to foot)?" "$HST" && HST=yes || HST=no
         yesno "wawa (wallpaper: fill/fit/spread/stretch/tile)?" "$WAWA" && WAWA=yes || WAWA=no
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
@@ -2456,10 +2454,19 @@ install_wayland_stack() {
 # compiled here, so it works when sr.ht is unreachable and takes seconds.
 # luciole is published only by this overlay and may not be there yet. A missing
 # file manager is not a reason to abort an install that is otherwise fine.
+# apk appends /<arch> to a repository URL, so a base that already ends in
+# /x86_64 would be asked for /x86_64/x86_64/APKINDEX.tar.gz. Strip it when the
+# URL is used as a repository; keep PREBUILT_REPO intact for the GitHub API
+# fallback, which needs the arch directory in the listing path.
+prebuilt_base() {
+    printf '%s' "$PREBUILT_REPO" | sed -e 's|/x86_64$||' -e 's|/aarch64$||'
+}
+
 install_luciole_prebuilt() {
     [ "$FILEMANAGER" = luciole ] || return 0
-    if tchroot "apk add $_trust --repository '$_base' luciole" 2>/dev/null; then
-        info "luciole installed from $_base"
+    _lbase=$(prebuilt_base)
+    if tchroot "apk add $_trust --repository '$_lbase' luciole" 2>/dev/null; then
+        info "luciole installed from $_lbase"
     else
         warn "luciole is not in $_base yet; build it later with: cports-build luciole"
     fi
@@ -2467,7 +2474,11 @@ install_luciole_prebuilt() {
 
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
+    # _base keeps the arch directory: the index URL, the GitHub API listing and
+    # the direct .apk URLs all live under it. _repo drops it because apk appends
+    # /<arch> itself when the URL is used as a repository.
     _base=$PREBUILT_REPO
+    _repo=$(prebuilt_base)
     _pk="neuwld neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$HST" = yes ] && _pk="$_pk hst"
@@ -2483,17 +2494,21 @@ install_wayland_stack_prebuilt() {
 
     # 1. proper apk repository: APKINDEX.tar.gz must be a real gzip stream.
     # Then apk knows the packages, records them and can upgrade them later.
+    # A v2 index is a gzip tar, a v3 one is ADB (it starts with "ADBd" and tar
+    # refuses it). apk reads both as a repository; only the old test did not.
     if tchroot "curl -fsSL -o /tmp/APKINDEX.tar.gz '$_base/APKINDEX.tar.gz' &&
-                 tar -tzf /tmp/APKINDEX.tar.gz >/dev/null 2>&1"; then
+                 { tar -tzf /tmp/APKINDEX.tar.gz >/dev/null 2>&1 ||
+                   apk adbdump /tmp/APKINDEX.tar.gz >/dev/null 2>&1; }"; then
         # apk only accepts a repository without --allow-untrusted when the index
         # itself carries a signature, so check before dropping the flag
-        if tchroot "tar -tzf /tmp/APKINDEX.tar.gz | grep -q '.SIGN.RSA.'"; then
-            tchroot "apk add --repository '$_base' $_trust $_pk" ||
-                die "could not install $_pk from $_base"
+        if tchroot "{ tar -tzf /tmp/APKINDEX.tar.gz 2>/dev/null ||
+                      apk adbdump /tmp/APKINDEX.tar.gz 2>/dev/null; } | grep -q '.SIGN'"; then
+            tchroot "apk add --repository '$_repo' $_trust $_pk" ||
+                die "could not install $_pk from $_repo"
             info "installed a signed repository: $_pk"
         else
-            tchroot "apk add --repository '$_base' --allow-untrusted $_pk" ||
-                die "could not install $_pk from $_base"
+            tchroot "apk add --repository '$_repo' --allow-untrusted $_pk" ||
+                die "could not install $_pk from $_repo"
             info "installed from an unsigned repository ($_base): $_pk"
         fi
         tchroot "rm -f /tmp/APKINDEX.tar.gz"
@@ -2508,12 +2523,12 @@ install_wayland_stack_prebuilt() {
     _api=""
     case $_base in
         *github.io/*)
-            _repo=$(printf '%s' "$_base" |
+            _ghrepo=$(printf '%s' "$_base" |
                 sed -n 's|https://\([^.]*\)\.github\.io/\([^/]*\)/.*|\1/\2|p')
             _dir=$(printf '%s' "$_base" |
                 sed -n 's|https://[^/]*/[^/]*/\(.*\)|\1|p')
-            [ -n "$_repo" ] &&
-                _api="https://api.github.com/repos/$_repo/contents/$_dir?ref=gh-pages"
+            [ -n "$_ghrepo" ] &&
+                _api="https://api.github.com/repos/$_ghrepo/contents/$_dir?ref=gh-pages"
             ;;
     esac
     [ -n "$_api" ] ||
@@ -2900,7 +2915,11 @@ depends-on = local.target
 before = login.target
 restart = true
 EOF
-    info "agetty autologin for $USER_NAME on tty1"
+    # writing the unit is not enough: dinit only starts what boot depends on, so
+    # without this symlink tty1 has no getty at all and the "autologin" never
+    # happens (a machine with no display ends up with no way to log in)
+    ln -sf /etc/dinit.d/agetty "$TARGET/etc/dinit.d/boot.d/agetty"
+    info "agetty autologin for $USER_NAME on tty1 (enabled in boot.d)"
 
     # A getty on the serial console too. Without it a headless install (or a VM
     # with no display) ends with no way to log in at all: tty1 has the autologin
@@ -3814,12 +3833,6 @@ BARSH
         tchroot "cd $_x/swiv && bmake CC=clang && bmake install" || warn "swiv build failed"
     fi
 
-    if [ "$NEUMENU" = yes ]; then
-        msg "neumenu (launcher)"
-        tchroot "cd $_x && rm -rf neumenu && git clone --depth 1 https://git.sr.ht/~uint/neumenu" ||
-            warn "could not clone neumenu"
-        tchroot "cd $_x/neumenu && bmake CC=clang && bmake install" || warn "neumenu build failed"
-    fi
 
     if [ "$HST" = yes ]; then
         msg "hst (terminal)"
@@ -4091,38 +4104,6 @@ finish_wayland_stack() {
     [ -n "$_home" ] || _home=/root
     _user=${USER_NAME:-root}
 
-    # neumenu is a dmenu fork for wld/swc: it reads entries on stdin and prints
-    # the chosen one, so the launcher is this script, not a bare binary. Without
-    # it NEUMENU=yes built the menu and bound it nowhere.
-    if [ "$NEUMENU" = yes ]; then
-        mkdir -p "$TARGET$_home/bin"
-        cat >"$TARGET$_home/bin/appmenu.sh" <<'APPEOF'
-#!/bin/sh
-# List the applications and let neumenu pick one.
-# neumenu only draws the list: generating entries and executing the choice is
-# left to the caller (dmenu works the same way).
-set -u
-_dirs=""
-for _d in $(printf '%s' "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" | tr ':' ' '); do
-    [ -d "$_d/applications" ] && _dirs="$_dirs $_d/applications"
-done
-[ -n "$_dirs" ] || exit 0
-_sel=$(awk -F= '
-    /^\[/ { name = "" }
-    /^Name=/ && name == "" { name = $2 }
-    /^Exec=/ {
-        exec = $2
-        gsub(/ ?%[fFuUdDnNickvm]/, "", exec)
-        if (name == "") name = exec
-        printf "%s\t%s\n", name, exec
-    }' $_dirs/*.desktop 2>/dev/null | sort -u | neumenu) || exit 0
-[ -n "$_sel" ] || exit 0
-exec sh -c "$(printf '%s' "$_sel" | cut -f2-)"
-APPEOF
-        chmod 755 "$TARGET$_home/bin/appmenu.sh"
-        _uid=$(tchroot_out "id -u $_user" | tr -d '\r')
-        [ -n "$_uid" ] && chown "$_uid" "$TARGET$_home/bin/appmenu.sh" 2>/dev/null || :
-    fi
 
     # xdg-desktop-portal picks its implementation from portals.conf. Luciole
     # ships a FileChooser backend (share/xdg-desktop-portal/portals/luciole.portal);
@@ -4173,11 +4154,7 @@ BASECONF
         {
             printf '\n# written by chimera-install (Super = logo, like river)\n'
             printf 'bind key t         logo        spawn footclient\n'
-            if tchroot "command -v neumenu >/dev/null 2>&1"; then
-                # NEUMENU=yes: the menus are neumenu (dmenu fork), driven by
-                # the app list script written above
-                printf 'bind key a         logo        spawn %s/bin/appmenu.sh\n' "$_home"
-            elif tchroot "command -v rofi >/dev/null 2>&1"; then
+            if tchroot "command -v rofi >/dev/null 2>&1"; then
                 # with the picker enabled the emoji mode has to come from the
                 # command line: rofi ignores "name:command" inside modes: and
                 # then fails to start at all
@@ -4484,6 +4461,31 @@ check_target() {
     return 0
 }
 
+write_install_summary() {
+    # Leave a record of what was asked for and what actually landed. Without
+    # this, diagnosing "I asked for luciole and got nothing" means scrolling
+    # back through a console that is already gone.
+    {
+        echo "# chimera-install: effective answers"
+        for _v in DESKTOP DESKTOP_SOURCE FILEMANAGER PREBUILT_REPO INITRAMFS \
+                  BOOT_FALLBACK BOOTLOADER SECUREBOOT TWO_PHASE DROP_INITRAMFS_TOOLS; do
+            eval "printf '%s=%s\n' \"$_v\" \"\${$_v}\""
+        done
+        echo
+        echo "# what is actually installed"
+        for _p in bswc neuswc neuwld luciole thunar xdg-desktop-portal \
+                  xdg-desktop-portal-gtk booster sbctl systemd-boot-ukify; do
+            if tchroot "apk info -e $_p >/dev/null 2>&1"; then
+                echo "installed: $_p"
+            else
+                echo "missing:   $_p"
+            fi
+        done
+    } >"$TARGET/var/log/chimera-install.log" 2>&1 || true
+    # the console log holds the warnings that explain the summary above
+    [ -f "$LOG" ] && cp "$LOG" "$TARGET/var/log/chimera-install-console.log" 2>/dev/null || true
+}
+
 main() {
     : >"$LOG"
     chmod 600 "$LOG"
@@ -4570,9 +4572,10 @@ main() {
     [ "$TWO_PHASE" = yes ] && write_finish_script
     # the stack goes first: extras build against wld.pc/swc.pc and the protocol
     # headers that install_wayland_stack installs, so the old order made
-    # mojito/chum/hst/swiv/neumenu fail to compile
+    # mojito/chum/hst/swiv fail to compile
     install_wayland_stack
     install_extras
+    write_install_summary
     finalize
 }
 

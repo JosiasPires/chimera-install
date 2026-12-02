@@ -30,8 +30,6 @@ capture — not from reading the code. The same list lives in
 - **Pruning of removed kernels** — the refresh hook deletes the image, loader
   entry and per-kernel UKIs of kernels that are no longer in `/usr/lib/modules`.
   Proving it needs a real kernel upgrade cycle.
-- **`NEUMENU=yes`** — the package is built and `super+a` points at
-  `~/bin/appmenu.sh`; opening the menu in a live session is still a manual step.
 - **A full `cports-build <pkg>`** — the installer side is verified, the complete
   cbuild run is not.
 - **Microcode at boot** — the fusing is there and the image contains it, but a
@@ -47,8 +45,12 @@ capture — not from reading the code. The same list lives in
 - **freeway** (an alternative compositor over neuswc) stops at
   `wld/drm.h: file not found`: `neuwld` installs `wayland-client.pc` and
   `wayland-server.pc`, not that header.
-- **No TPM/FIDO2 unlock**: `systemd-cryptenroll` is not packaged on Chimera, and
-  booster's FIDO2 plugin needs a CGO build.
-- **`dbx` is not applied** by `sbctl enroll-keys --microsoft`; without it Secure
-  Boot does not reject revoked loaders. Applying dbx is irreversible, so it is
-  your call, not a default.
+- **No TPM or FIDO2 unlock, by decision.** The LUKS passphrase is the only way
+  in: TPM autounlock means an unsealed secret can be replayed against a
+  compromised kernel, which defeats the point of signing the UKI, and FIDO2
+  needs a CGO build of booster's plugin. Out of scope, not a gap.
+- **`dbx` is not applied, by design.** `sbctl enroll-keys --microsoft` enrols
+  PK/KEK/db and leaves the revocation list alone. dbx only matters against
+  *revoked* bootloaders (BlackLotus-era bans); writing it is irreversible, can
+  brick a machine with a bad list, and protects nothing that signing the UKI
+  does not already protect here.

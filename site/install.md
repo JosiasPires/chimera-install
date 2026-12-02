@@ -38,7 +38,7 @@
 
 **Desktop** — only when the Wayland stack is enabled: the DRM driver, the source
 of the packages, the shell extras (ble.sh, starship), file manager, and the
-optional tools (rofi, notification daemon, bar, screenshot helper, neumenu, hst,
+optional tools (rofi, notification daemon, bar, screenshot helper, hst,
 wawa, fonts, browser), plus kmscon and the screenlock.
 
 **Services and packaging**: sshd, syslog-ng, the default editor, and whether to
@@ -58,7 +58,7 @@ TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
 DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
-ROFI NOTIFIER MOJITO CHUM SWIV NEUMENU HST WAWA SPACEMONO ROFI_EMOJI BROWSER
+ROFI NOTIFIER MOJITO CHUM SWIV HST WAWA SPACEMONO ROFI_EMOJI BROWSER
 PPD WLR_RANDR KMSCON SCREENLOCK SSHD SYSLOG PREBUILT_REPO PREBUILT_KEY
 ```
 

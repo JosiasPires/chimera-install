@@ -38,14 +38,13 @@ ou de captura VNC — não de inspeção de código.
 
 ### 2.1 Testes que nunca rodaram — resultado (02/12/2026)
 
-Rodados numa instalação `TWO_PHASE=yes` + `DESKTOP=yes` + `NEUMENU=yes` +
+Rodados numa instalação `TWO_PHASE=yes` + `DESKTOP=yes` +
 `CPORTS_TEMPLATES=yes` (6 GiB, virtio, OVMF comum):
 
 | Item | Resultado |
 | --- | --- |
 | `cports-build` | **verificado de ponta a ponta.** `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) e `./cbuild pkg user/pfetch` (5 s) geraram `pfetch-0.0_git20240101-r0.apk`; `apk add --allow-untrusted` instalou e `pfetch` roda. O `cports-build` do instalador foi reescrito com esse fluxo. |
 | microcode | **verificado até a UKI.** Com `ucode-amd-full` instalado, `/boot/amd-ucode.img` (305.152 B) e a UKI passou a ter exatamente esse tamanho a mais (26.265.088 → 26.570.240). O kernel da VM não aplica microcode, então a aplicação em si continua não observável. |
-| `NEUMENU=yes` | **parcial.** O `~/bin/appmenu.sh` é escrito, gera a lista no ambiente real (6 entradas com os `.desktop` instalados) e, sem o binário, o `super+a` cai no rofi. O `neumenu` não compila porque o `git.sr.ht` bloqueia esta rede — falta o binário, não a integração. |
 | poda de kernels | **parcial.** Instalei `linux-lts` (hook gerou imagem e UKI), removi e a imagem sumiu — mas quem removeu foi o hook do próprio Chimera (`50-initramfs.sh` varre `/boot/initrd.img-*`). A nossa poda cuida do que ele não varre: `booster-<kver>.img`, `loader/entries/*.conf` e `EFI/Linux/*-<kver>.efi`, que só existem com `BOOT_FALLBACK=yes` ou systemd-boot. A função foi exercitada contra um `/boot` real com artefatos falsos (removeu imagem, entrada e UKI, preservou o kernel em uso e `chimera.efi`); falta o ciclo completo numa instalação com fallback. |
 | matriz #4, #5, #6 | **não rodados.** grub+FDE, sem FDE e initramfs-tools+systemd-boot. |
 
@@ -66,7 +65,18 @@ Três bugs apareceram só porque esses testes rodaram:
   compila; e o instalador adiciona `ruff`, sem o qual o cbuild aborta na
   validação do template.
 
-### 2.2 Bloqueado de fora
+### 2.2 Fora de escopo (decisão)
+
+- **TPM/FIDO2 para destravar o LUKS**: não haverá autounlock. Além de o
+  `systemd-cryptenroll` não ser empacotado no Chimera, um segredo deslacrado por
+  TPM pode ser reproduzido contra um kernel comprometido, o que anula o motivo de
+  assinar a UKI.
+- **`dbx`**: `sbctl enroll-keys --microsoft` não escreve a lista de revogação, e
+  não vamos escrever. dbx só serve contra bootloaders *revogados*; aplicá-lo é
+  irreversível, pode inutilizar a máquina com uma lista ruim e não protege nada
+  que a assinatura da UKI já não proteja aqui.
+
+### 2.3 Bloqueado de fora
 
 `freeway` (compositor alternativo sobre neuswc) para em
 `[68/93] 'wld/drm.h' file not found`: o `neuwld` instala `wayland-client.pc` e
