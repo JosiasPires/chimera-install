@@ -1038,8 +1038,19 @@ package_list() {
     if [ "$NETSTACK" = networkmanager ] && [ "$NM_WIFI" = wpa_supplicant ]; then
         _pkgs="$_pkgs wpa_supplicant"
     fi
-    # physlock is built from source (not packaged): a C program that needs PAM
-    [ "$SCREENLOCK" = yes ] && _pkgs="$_pkgs clang git bmake pam-devel"
+    # physlock is built from source (not packaged): a C program that needs PAM.
+    # The names are checked against the index first -- "pam-devel" does not
+    # exist in Chimera (it is linux-pam-devel) and one unknown name aborts the
+    # whole apk transaction, which is how a feature test died after 4 minutes.
+    if [ "$SCREENLOCK" = yes ]; then
+        for _p in clang git bmake linux-pam-devel; do
+            if [ -n "$(apk search -x "$_p" 2>/dev/null)" ]; then
+                _pkgs="$_pkgs $_p"
+            else
+                warn "package $_p not found in the repositories; the physlock build will fail"
+            fi
+        done
+    fi
 
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
     [ "$ZRAM" = yes ] && _pkgs="$_pkgs util-linux-zramctl"
@@ -3771,7 +3782,7 @@ install_screenlock() {
     # available only if installed, so try both
     tchroot "cd $_src && (bmake CC=clang && bmake install PREFIX=/usr/local ||
              make CC=clang && make install PREFIX=/usr/local)" ||
-        { warn "physlock build failed (needs bmake/make, clang and pam-devel)"; return 0; }
+        { warn "physlock build failed (needs bmake/make, clang and linux-pam-devel)"; return 0; }
     tchroot "chmod u+s /usr/local/bin/physlock" || warn "could not set the setuid bit on physlock"
     mkdir -p "$TARGET/etc/pam.d"
     cat >"$TARGET/etc/pam.d/physlock" <<'PAM'
@@ -4097,6 +4108,24 @@ cleanup() {
     [ -n "${SWAP_PART:-}" ] && swapoff "$SWAP_PART" 2>/dev/null
     exit "$_rc"
 }
+check_packages_exist() {
+    # One unknown name makes apk refuse the entire transaction, and by then the
+    # disk is already wiped and the base system installed (that is how a
+    # "pam-devel" typo cost a full run). This only warns: a name can be a
+    # virtual package that apk search -x does not report.
+    command -v apk >/dev/null 2>&1 || return 0
+    _missing=""
+    for _p in $(package_list); do
+        [ -n "$(apk search -x "$_p" 2>/dev/null)" ] || _missing="$_missing $_p"
+    done
+    if [ -n "$_missing" ]; then
+        warn "these package names are not in the repository:$_missing"
+        warn "apk will refuse the whole transaction if any of them is really missing"
+    else
+        info "all $(package_list | wc -w) package names resolve"
+    fi
+}
+
 guard_previous_run() {
     # Running the installer twice on the same target used to fail halfway: the
     # old mounts and the open LUKS mapper were still there, so the second run
@@ -4176,6 +4205,7 @@ main() {
     [ -n "$ANSWERS" ] && load_answers
     wizard
     summary
+    check_packages_exist
     guard_previous_run
 
     wipe_disk
