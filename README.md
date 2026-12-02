@@ -79,28 +79,49 @@ sh ci.sh -c
 
 `sh ci.sh` asks, in this order:
 
+**Storage and boot**
+
 1. **Target disk** — every block device ≥ 4 GiB that is not the live medium.
    *The disk is erased completely.*
 2. **Firmware** — `uefi` or `bios` (only asked when the live session was booted
    in BIOS mode and you may want UEFI anyway).
-3. **Bootloader** — `grub`, `systemd-boot` or `uki` (EFI stub + UKI).
-   Choosing `uki` also offers Secure Boot signing, and then asks whether to
-   enroll **Microsoft's certificates** along with your own keys (default: yes —
-   without them, option ROMs, GPU firmware and shim-based chains stop loading).
-4. **Package profile** — `standard` / `minimal`.
-5. **Swap partition** — `0` for none.
-6. **zram** — on by default; size expressed as a fraction of RAM.
-7. **Full disk encryption** — LUKS2 passphrase (asked twice, never logged).
-8. **Kernel** — `linux-stable` or `linux-lts`.
-9. **Initramfs** — `booster` or `initramfs-tools`.
-10. **Hostname, timezone, keymap, locale**.
-11. **root password**, then an optional unprivileged user (name, password,
-    supplementary groups; `wheel,video,input,render,audio,network` by default).
-12. **Network stack** — `iwd`+`dhcpcd`, NetworkManager, or nothing.
-13. **Serial console in the bootloader** — useful for headless boxes and VMs.
-14. **bswc Wayland stack** — build it or not, DRM driver
-    (`amdgpu` / `intel` / `nouveau`), and whether to build it from git or from
-    the cports templates in [`cports/`](cports/).
+3. **Boot path** — `efistub` (EFI stub + UKI, no bootloader, the default),
+   `uki` (UKI plus a systemd-boot menu), `systemd-boot`, or `grub`.
+   The two UKI paths then offer Secure Boot signing and, if enabled, whether to
+   enroll **Microsoft's certificates** too (default: yes — without them, option
+   ROMs, GPU firmware and shim-based chains stop loading).
+4. **Swap partition** size (`0` for none) and **zram** (on by default, size as a
+   fraction of RAM).
+
+**System**
+
+5. **Kernel** (`linux-stable` / `linux-lts`), **initramfs**
+   (`booster` / `initramfs-tools`), **hostname**, **timezone**, **keymap**,
+   **locale**.
+6. **root password**, then an optional unprivileged user (name, password,
+   supplementary groups; `wheel,video,input,render,audio,network` by default).
+7. **Network stack** — `iwd`+`dhcpcd`, NetworkManager, or nothing; with
+   NetworkManager you also pick the wifi backend (`iwd` / `wpa_supplicant`).
+
+**Desktop (only when the Wayland stack is enabled)**
+
+8. **Wayland stack** itself, the **DRM driver** (`auto` / `amdgpu` / `intel` /
+   `nouveau`), the source (`git` or the cports templates in `cports/`) and the
+   Wayland library.
+9. **Shell** — bash + ble.sh + starship, each optional; file manager
+   (thunar/`gvfs`); wallust for colours.
+10. **Extra tools**, all optional: rofi and its emoji mode, the notification
+    daemon (`mako` / `dunst` / none), mojito (bar), chum (area screenshot),
+    swiv, neumenu (launcher), hst (terminal), wawa (wallpaper), SpaceMono Nerd
+    Font, browser (librewolf / none).
+11. **Desktop extras** — power-profiles-daemon, wlr-randr, **kmscon** (console
+    with real fonts on tty1) and the **screenlock** (physlock + `super+l`).
+
+**Services and packaging**
+
+12. **sshd**, **syslog-ng** (`SYSLOG=yes` writes `/var/log/messages`; off by
+    default), the default **editor**, and whether to write the **cports
+    templates** into the target.
 
 A summary is shown before anything is written; `Abort` exits without touching
 the disk.
@@ -600,7 +621,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | Package installation from both repositories (`main` + `user`) | verified |
 | Booster built from source and image generated (12 MiB, `dm_crypt`) | verified |
 | Separate `/boot` layout for GRUB + FDE | verified |
-| GRUB UEFI/BIOS install | verified up to the `efivars` caveat (§13) |
+| GRUB UEFI/BIOS install | verified up to the `efivars` caveat (see Troubleshooting) |
 | systemd-boot / UKI install | verified: firmware -> systemd-boot (removable path) -> UKI -> booster -> dinit -> login prompt on ttyS0 |
 | LUKS unlock with the chosen keymap | verified (br-abnt2, passphrase accepted) |
 | zram | verified: `zram-device@zram0` comes up on boot with the drop-in in `/etc/dinit-zram.d/` |

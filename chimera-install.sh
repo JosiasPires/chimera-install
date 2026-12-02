@@ -45,7 +45,7 @@ FDE_PASS=""
 ESP_SIZE=""              # default: 512M for grub, 1G for systemd-boot/UKI
 KERNEL="linux-stable"    # linux-stable|linux-lts
 INITRAMFS="booster"      # booster|initramfs-tools
-BOOTLOADER="grub"        # grub|systemd-boot|uki
+BOOTLOADER="efistub"     # efistub|uki|systemd-boot|grub (efistub = no bootloader)
 SECUREBOOT="no"          # no|yes (sign with sbctl; uki/systemd-boot only)
 SBCTL_MS="yes"           # yes = also enroll Microsoft certs when enrolling keys
 HOSTNAME_T="chimera"
@@ -429,7 +429,11 @@ wizard() {
         case $BOOTLOADER in grub|systemd-boot|uki|efistub) ;;
             *) die "BOOTLOADER must be efistub, uki, systemd-boot or grub" ;; esac
         if [ "$BOOTLOADER" != grub ] && [ "$FIRMWARE" = bios ]; then
-            die "$BOOTLOADER needs UEFI"
+            # efistub/uki/systemd-boot have no BIOS path. The wizard switches the
+            # layout to UEFI in this case; an answer file gets the same treatment
+            # instead of a fatal error, so "FIRMWARE=bios" alone still works.
+            warn "$BOOTLOADER needs UEFI; switching the layout to UEFI"
+            FIRMWARE=uefi
         fi
         return 0
     fi
@@ -632,7 +636,7 @@ wizard() {
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
         yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
-        yesno "screenlock (super+l; builds swaylock 1.7 with --layer-shell)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
+        yesno "screenlock (super+l; builds physlock, a VT lock with PAM)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
     fi
 
     msg "Services"
