@@ -103,6 +103,7 @@ WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
 KMSCON="no"               # kmscon: userspace console on a spare VT
 SEAT="elogind"               # elogind|none (none = no elogind/polkit/turnstile/dbus)
 SSHD="no"                    # yes = enable sshd
+SYSLOG="no"                  # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
 SCREENLOCK="no"              # yes = build swaylock 1.7 (--layer-shell) + super+l
@@ -314,7 +315,7 @@ load_answers() {
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
-            SEAT|SSHD|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
+            SEAT|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -643,6 +644,7 @@ wizard() {
 
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
+    yesno "syslog-ng (write /var/log/messages)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
     if [ "$NETSTACK" = networkmanager ]; then
         menu "NetworkManager wifi" "Which wifi backend for NetworkManager?" "$NM_WIFI" \
             "iwd|iwd" \
@@ -687,6 +689,8 @@ root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
 user             : $_user (shell $USER_SHELL)
 network          : $NETSTACK
 wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " ($DESKTOP_SOURCE, neuwld driver: $DRM_DRIVER)" )
+console          : $( [ "$KMSCON" = yes ] && echo "kmscon on tty1" || echo "agetty + autologin" )
+syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
 THIS WILL DESTROY ALL DATA ON $DISK."
 
@@ -1216,7 +1220,13 @@ EOF
     # stack nothing needs a log daemon (the bswc launcher falls back to
     # /tmp/bswc.log when /dev/log is missing) and the clock is not worth
     # 7 MB of RSS. Enable them with "dinitctl enable syslog-ng|chrony".
-    info "syslog-ng and chrony left disabled"
+    if [ "$SYSLOG" = yes ]; then
+        enable_service syslog-ng
+        info "syslog-ng enabled, logs in /var/log/messages"
+    else
+        info "syslog-ng left disabled (SYSLOG=yes to enable it)"
+    fi
+    info "chrony left disabled (dinitctl enable chrony)"
     # Nothing to disable for removable media: "devmon" on Chimera is NOT an
     # automounter, it is /usr/lib/dinit.d/early/helpers/devmon, the device
     # monitor behind early-devmon that dinit uses for device dependencies --
