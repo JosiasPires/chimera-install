@@ -1447,9 +1447,14 @@ build_booster() {
     cat >"$TARGET/etc/booster.yaml" <<EOF
 # written by chimera-install
 compression: zstd
-# ext4 is not auto-detected when the generator runs inside a chroot whose
-# /proc/cmdline belongs to the live system
-modules_force_load: ext4
+# Neither ext4 nor the storage driver are discovered reliably when the image is
+# generated inside a chroot whose /proc belongs to the live system: the root
+# device never appears, booster waits for it forever (mount_timeout defaults to
+# "wait for ever") and the boot is silent -- no panic, no message, no serial
+# output. With a LUKS root the crypttab path happened to load the storage
+# modules, which is why only unencrypted installs hung. Force-load the drivers
+# for the media this installer writes to.
+modules_force_load: ext4,virtio_pci,virtio_blk,nvme,ahci,sd_mod,usb_storage
 # load the console keymap (see /etc/vconsole.conf) before the LUKS prompt
 vconsole: true
 EOF
@@ -2012,7 +2017,9 @@ doas install -Dm755 "$_tmp/i" /usr/lib/booster/init
 msg "3/5 writing /etc/booster.yaml"
 doas tee /etc/booster.yaml >/dev/null <<'YAML'
 compression: zstd
-modules_force_load: ext4
+# the storage driver has to be forced too: without it booster never sees the
+# root device and waits for ever, with no message at all (see the installer)
+modules_force_load: ext4,virtio_pci,virtio_blk,nvme,ahci,sd_mod,usb_storage
 vconsole: true
 YAML
 

@@ -65,6 +65,27 @@ Três bugs apareceram só porque esses testes rodaram:
   compila; e o instalador adiciona `ruff`, sem o qual o cbuild aborta na
   validação do template.
 
+### 2.1.1 O boot silencioso: `modules_force_load`
+
+Uma instalação **sem FDE** nunca bootava: nenhuma mensagem, nenhum panic, CPU
+ociosa, `sbctl verify` limpo e a UKI assinada correta — o suspeito natural era o
+Secure Boot, e não era. A causa: o booster não carregava o driver do disco
+(`virtio_blk`), então `root=` nunca aparecia, e o `mount_timeout` do booster
+espera **para sempre** quando vale 0, sem imprimir nada.
+
+Por que só aparecia sem FDE: com LUKS o caminho do `crypttab` acaba carregando os
+módulos de armazenamento, mascarando o problema. A correção é forçar os drivers
+de mídia no `/etc/booster.yaml`:
+
+```yaml
+modules_force_load: ext4,virtio_pci,virtio_blk,nvme,ahci,sd_mod,usb_storage
+```
+
+Diagnóstico que fecha em minutos, se aparecer de novo: bootar o kernel e o initrd
+extraídos da UKI direto no `qemu-system-x86_64` com
+`booster.log=debug,console`; se parar depois de `loading keymap file
+/console/keymap` e o `dmesg` não mostrar `vda`, é isso.
+
 ### 2.2 Fora de escopo (decisão)
 
 - **TPM/FIDO2 para destravar o LUKS**: não haverá autounlock. Além de o
