@@ -106,7 +106,8 @@ make smoke                                             # VM curta, só fase 1
 make e2e                                               # duas fases
 make e2e-sb                                            # duas fases + Secure Boot
 /home/alucard/.hermes/cache/scratch/venv/bin/python tools/qemu-test.py \
-    --answers local-test/answers-features.txt --phase2 --name teste --keep
+    --answers examples/answers-desktop.txt --phase2 --name teste --keep
+make site                                              # render site/ para build/site
 ```
 
 O harness cria a VM com vídeo `virtio` — **obrigatório**: com `vga`/bochs não há
@@ -177,8 +178,13 @@ cports/                     templates (bswc, neuswc, neuwld, neuipc, mojito,
 extras/                     bar (mojito), rofi (tema + emoji), screenshots
                             (chum/swcsnap) e wallust; ~/bin/audio é gerado
                             pelo instalador, não fica aqui
-local-test/answers-*.txt    answer files das rodadas de teste (os demais
-                            arquivos da pasta são scripts avulsos de depuração)
+examples/answers-*.txt      answer files de exemplo (rastreados no git)
+local-test/                 answer files e scripts das minhas rodadas; ignorado
+                            pelo .gitignore, não vai para o repositório
 docs/img/                   capturas usadas na documentação
 docs/REVIEW.md              revisão de qualidade do instalador
+site/*.md                   conteúdo do site publicado no GitHub Pages
+tools/mksite.py             gera o site em build/site (tabela de pacotes vem
+                            dos templates em cports/)
+.github/workflows/pages.yml site + repositório apk publicados juntos
 ```

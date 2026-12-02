@@ -1,0 +1,24 @@
+# Smallest useful install: EFISTUB + UKI, booster, encrypted root, no desktop.
+# Copy it, change DISK and the passwords, then:
+#     sh chimera-install.sh -a answers-minimal.txt
+DISK=/dev/vda
+FIRMWARE=uefi
+BOOTLOADER=efistub
+SECUREBOOT=no
+FDE=yes
+FDE_PASS=changeme
+INITRAMFS=booster
+BOOT_FALLBACK=no
+HOSTNAME_T=chimera
+TIMEZONE=America/Sao_Paulo
+KEYMAP=br-abnt2
+LOCALE=pt_BR.UTF-8
+ROOT_PASS=changeme
+USER_NAME=user
+USER_PASS=changeme
+USER_GROUPS=wheel,video,input,render,audio,network
+USER_SHELL=/bin/bash
+NETSTACK=iwd
+DESKTOP=no
+SSHD=no
+SYSLOG=no

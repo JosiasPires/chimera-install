@@ -799,6 +799,38 @@ Handy for extending the package lists:
 
 ---
 
+## 16.1 Site and package repository
+
+`site/*.md` is the documentation published on GitHub Pages, and
+`tools/mksite.py` renders it into `build/site` (`make site`). The package table
+on that site is generated from `cports/*/template.py`, so the published versions
+cannot drift from the templates.
+
+`.github/workflows/pages.yml` builds two things on every push to `main` and
+deploys both to Pages:
+
+| Path | What |
+| --- | --- |
+| `/` | the site |
+| `/apk/user/x86_64/` | the `.apk` packages plus a real `APKINDEX.tar.gz` |
+
+Enable it once in the repository settings: **Settings → Pages → Source: GitHub
+Actions**. Then point the installer at your own repository:
+
+```sh
+PREBUILT_REPO=https://USER.github.io/REPO/apk/user/x86_64
+```
+
+With a valid index the installer adds the packages by name (`apk add neuwld
+neuswc neuipc bswc`), so `apk` records them and can upgrade them. The previous
+overlay published an `APKINDEX.tar.gz` that was not even a gzip stream, which is
+why the old path had to list files through the GitHub API and install them by
+URL; that fallback is still there for repositories without a usable index.
+
+Packages are unsigned for now: `apk index` does not sign, and signing the index
+needs `abuild-sign`. The installer detects whether the index carries a signature
+and picks `--allow-untrusted` only when it does not.
+
 ## 17. Credits
 
 * [Chimera Linux](https://chimera-linux.org) — distribution, `chimera-bootstrap`,

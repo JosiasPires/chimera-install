@@ -4,7 +4,7 @@
 # enabled (pure Wayland).
 
 pkgname = "neuswc"
-pkgver = "0.0.1"
+pkgver = "0.1_git20261002"
 pkgrel = 0
 build_style = "meson"
 hostmakedepends = ["meson", "pkgconf"]

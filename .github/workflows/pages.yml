@@ -1,0 +1,157 @@
+name: pages
+
+# Builds the site and the apk repository, then publishes both to GitHub Pages.
+# One site serves the documentation and the packages:
+#
+#   https://<user>.github.io/<repo>/                     the docs
+#   https://<user>.github.io/<repo>/apk/user/x86_64/     the apk repository
+#
+# Enable it once in Settings -> Pages -> Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "cports/**"
+      - "tools/mksite.py"
+      - "docs/**"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths: ["site/**", "cports/**", "tools/mksite.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  CPORTS_REF: master
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: render
+        run: |
+          pip install --quiet markdown
+          python tools/mksite.py --out public
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: public
+          retention-days: 7
+
+  apks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: host dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qy python3 git bubblewrap openssl ca-certificates curl
+          # cbuild needs apk-tools 3.x; Chimera publishes a static binary
+          curl -fsSLO https://repo.chimera-linux.org/apk/latest/apk-x86_64.static
+          chmod +x apk-x86_64.static
+          sudo install -m755 apk-x86_64.static /usr/local/bin/apk
+          apk --version
+          # cbuild runs a linter/formatter over the templates (flake8 or ruff)
+          curl -fsSL https://github.com/astral-sh/ruff/releases/latest/download/ruff-x86_64-unknown-linux-gnu.tar.gz -o ruff.tgz
+          tar xzf ruff.tgz
+          sudo install -m755 ruff-*/ruff /usr/local/bin/ruff
+          ruff --version
+
+      - name: allow unprivileged user namespaces
+        # GitHub runners restrict them through AppArmor, and cbuild's sandbox
+        # needs them
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          unshare -rm true && echo "user namespaces OK"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: chimera-linux/cports
+          ref: ${{ env.CPORTS_REF }}
+          path: cports
+
+      - name: overlay the templates
+        run: cp -r overlay/cports/. cports/user/
+
+      - name: bootstrap cbuild
+        working-directory: cports
+        run: ./cbuild bootstrap
+
+      - name: build
+        working-directory: cports
+        run: |
+          pkgs=""
+          for d in ../overlay/cports/*/; do
+            pkgs="$pkgs user/$(basename "$d")"
+          done
+          echo "building:$pkgs"
+          ./cbuild pkg $pkgs
+
+      - name: index the repository
+        # A real APKINDEX.tar.gz is what lets `apk add` resolve these by name and
+        # track them. The previous overlay shipped a file with this name that was
+        # not even gzip, so apk refused the repository entirely.
+        run: |
+          mkdir -p public/apk/user/x86_64
+          find cports/packages -name '*.apk' -exec cp {} public/apk/user/x86_64/ \;
+          cd public/apk/user/x86_64
+          ls -l
+          apk index --output APKINDEX.tar.gz --description "chimera-install" ./*.apk
+          tar -tzf APKINDEX.tar.gz | head -3
+
+      - name: sign the index (optional)
+        # Signing needs abuild-sign, which is not part of a cbuild bootstrap.
+        # Without a signature apk needs --allow-untrusted, which the installer
+        # handles; add this step when a key exists and abuild is available.
+        if: ${{ secrets.APK_SIGN_KEY != '' }}
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          echo "APK_SIGN_KEY is set, but index signing is not wired up yet." >&2
+          echo "Packages built by cbuild are signed when cports/etc/config.ini has a" >&2
+          echo "[signing] section; the index needs abuild-sign." >&2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: public
+          retention-days: 7
+
+  deploy:
+    needs: [site, apks]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: public
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: public
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,7 +1,7 @@
 # Notas: usa gmake (nao bmake); PKGS inclui pixman-1+fontconfig porque o
 # wld.pc upstream nao os puxa sozinho (ver GUIDE.md).
 pkgname = "mojito"
-pkgver = "0.0_git20260830"
+pkgver = "0.1_git20260830"
 pkgrel = 0
 build_style = "makefile"
 make_cmd = "gmake"

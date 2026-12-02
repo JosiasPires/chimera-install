@@ -13,8 +13,8 @@
 # from `main`; bump it together with sha256 when you change branches.
 
 pkgname = "neuwld"
-pkgver = "0.0.1"
-pkgrel = 1
+pkgver = "0.1_git20260813"
+pkgrel = 0
 build_style = "meson"
 configure_args = ["-Ddrivers=auto"]
 hostmakedepends = ["meson", "pkgconf"]

@@ -111,6 +111,10 @@ EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extra
 # prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
 # the chimera-suckless overlay; override to use your own repository.
 PREBUILT_REPO="https://josiaspires.github.io/chimera-suckless/user/x86_64"
+# Overridable from an answer file (PREBUILT_REPO=...) or by editing this line.
+# If the repository publishes a valid APKINDEX.tar.gz, apk can add the packages
+# by name and track them; otherwise the installer falls back to listing the
+# directory through the GitHub API and installing the .apk files by URL.
 PREBUILT_KEY="https://raw.githubusercontent.com/JosiasPires/chimera-suckless/main/keys/ci.rsa.pub"
 
 # runtime facts filled in by preflight
@@ -314,7 +318,7 @@ load_answers() {
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|NEUMENU|HST|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
-            SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
+            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -2361,12 +2365,56 @@ install_wayland_stack() {
 # compiled here, so it works when sr.ht is unreachable and takes seconds.
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
-    _base="https://josiaspires.github.io/chimera-suckless/user/x86_64"
-    _api="https://api.github.com/repos/JosiasPires/chimera-suckless/contents/user/x86_64?ref=gh-pages"
+    _base=$PREBUILT_REPO
     _pk="neuwld neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$HST" = yes ] && _pk="$_pk hst"
     { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
+
+    # A signed repository is the goal; --allow-untrusted stays as the fallback
+    # for overlays that publish packages without a key.
+    _trust="--allow-untrusted"
+    if [ -n "$PREBUILT_KEY" ] &&
+       tchroot "curl -fsSL -o /etc/apk/keys/prebuilt.rsa.pub '$PREBUILT_KEY'"; then
+        _trust=""
+    fi
+
+    # 1. proper apk repository: APKINDEX.tar.gz must be a real gzip stream.
+    # Then apk knows the packages, records them and can upgrade them later.
+    if tchroot "curl -fsSL -o /tmp/APKINDEX.tar.gz '$_base/APKINDEX.tar.gz' &&
+                 tar -tzf /tmp/APKINDEX.tar.gz >/dev/null 2>&1"; then
+        # apk only accepts a repository without --allow-untrusted when the index
+        # itself carries a signature, so check before dropping the flag
+        if tchroot "tar -tzf /tmp/APKINDEX.tar.gz | grep -q '.SIGN.RSA.'"; then
+            tchroot "apk add --repository '$_base' $_trust $_pk" ||
+                die "could not install $_pk from $_base"
+            info "installed a signed repository: $_pk"
+        else
+            tchroot "apk add --repository '$_base' --allow-untrusted $_pk" ||
+                die "could not install $_pk from $_base"
+            info "installed from an unsigned repository ($_base): $_pk"
+        fi
+        tchroot "rm -f /tmp/APKINDEX.tar.gz"
+        finish_wayland_stack
+        return 0
+    fi
+    warn "$_base has no usable APKINDEX.tar.gz; listing the .apk files instead"
+
+    # 2. fallback for a plain file listing on a GitHub Pages host: derive the API
+    # URL from the Pages URL so one variable controls both.
+    _api=""
+    case $_base in
+        *github.io/*)
+            _repo=$(printf '%s' "$_base" |
+                sed -n 's|https://\([^.]*\)\.github\.io/\([^/]*\)/.*|\1/\2|p')
+            _dir=$(printf '%s' "$_base" |
+                sed -n 's|https://[^/]*/[^/]*/\(.*\)|\1|p')
+            [ -n "$_repo" ] &&
+                _api="https://api.github.com/repos/$_repo/contents/$_dir?ref=gh-pages"
+            ;;
+    esac
+    [ -n "$_api" ] ||
+        die "no usable APKINDEX.tar.gz at $_base and the host is not GitHub Pages (set PREBUILT_REPO)"
     # The APKINDEX published on gh-pages is not a gzip stream (it starts with
     # "ADBd"), so `apk update` cannot parse that repository and installing by
     # name fails. List the directory through the GitHub API instead and install
@@ -2401,7 +2449,7 @@ install_wayland_stack_prebuilt() {
     info "downloading:$_urls"
     tchroot "mkdir -p /tmp/pre && cd /tmp/pre && for u in $_urls; do curl -fsSLO \"\$u\" || exit 1; done" ||
         die "could not download the prebuilt packages"
-    tchroot "apk add --allow-untrusted /tmp/pre/*.apk" ||
+    tchroot "apk add $_trust /tmp/pre/*.apk" ||
         die "could not install the prebuilt stack"
     tchroot "rm -rf /tmp/pre"
     info "installed: $_pk"

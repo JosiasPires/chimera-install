@@ -2,7 +2,7 @@
 # `tic -sx` (terminfo); se quebrar o sandbox, fazer do_install manual com
 # TERMINFO apontando p/ destdir.
 pkgname = "hst"
-pkgver = "0.0_git20260805"
+pkgver = "0.1_git20260805"
 pkgrel = 0
 build_style = "makefile"
 make_cmd = "bmake"

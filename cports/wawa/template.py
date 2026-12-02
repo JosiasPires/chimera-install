@@ -1,5 +1,5 @@
 pkgname = "wawa"
-pkgver = "0.0_git20261004"
+pkgver = "0.1_git20261004"
 pkgrel = 0
 build_style = "makefile"
 make_cmd = "bmake"

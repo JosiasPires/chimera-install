@@ -7,7 +7,7 @@
 # in install(). `bswcctl` talks to the compositor over /tmp/wsxwm.sock.
 
 pkgname = "bswc"
-pkgver = "0.0.1"
+pkgver = "0.1_git20260520"
 pkgrel = 0
 build_style = "custom"
 hostmakedepends = ["bmake", "pkgconf"]
