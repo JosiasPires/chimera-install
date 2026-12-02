@@ -186,10 +186,11 @@ jobs:
             # the reason is surfaced as an annotation so it is readable without
             # downloading the job log
             if ! ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
-              # cbuild prints bare tracebacks for most failures, so take the last
-              # meaningful lines instead of looking for a keyword
-              reason=$(grep -vE '^[[:space:]]*$|=> +/home|Stack trace|Raised exception' \
-                       "/tmp/build-$pkg.log" | tail -3 | tr '\n' ' ' | cut -c1-400)
+              # the useful line is usually the tool's own error, buried between
+              # cbuild's progress output and a traceback
+              reason=$(grep -iE 'error|denied|permission|cannot|invalid|not found|refus' \
+                       "/tmp/build-$pkg.log" | grep -vE '=> +/home|File "' \
+                       | tail -5 | tr '\n' ' ' | cut -c1-700)
               echo "::error title=build failed: $pkg::${reason:-see the log}"
               tail -25 "/tmp/build-$pkg.log"
               failed="$failed $pkg"
