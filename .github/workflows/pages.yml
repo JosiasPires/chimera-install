@@ -61,7 +61,10 @@ jobs:
           retention-days: 7
 
   apks:
-    runs-on: ubuntu-latest
+    # pinned on purpose: on the 26.04 image every apk trigger inside cbuild's
+    # sandbox dies with "execve: Permission denied" (exit 127) while the same
+    # apk operations succeed outside the sandbox
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
