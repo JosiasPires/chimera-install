@@ -109,12 +109,55 @@ jobs:
       - name: build
         working-directory: cports
         run: |
-          pkgs=""
-          for d in ../overlay/cports/*/; do
-            pkgs="$pkgs user/$(basename "$d")"
+          # cbuild's bulk mode resolves every template's dependencies before it
+          # builds anything, so a package that needs another one's -devel
+          # subpackage fails with "target dependency ... does not exist" and the
+          # whole batch is skipped. Build in dependency order instead: each
+          # invocation indexes packages/ and the next one sees the results.
+          order=$(python3 - <<'PY'
+          import re, pathlib
+          root = pathlib.Path("../overlay/cports")
+          names = {p.name for p in root.iterdir() if p.is_dir()}
+          suffixes = ("-devel-static", "-devel", "-static", "-doc", "-man",
+                      "-bashcomp", "-zshcomp", "-fishcomp", "-dbg")
+
+          def deps_of(t):
+              src = (root / t / "template.py").read_text()
+              found = set()
+              for key in ("depends", "makedepends", "hostmakedepends", "checkdepends"):
+                  for m in re.finditer(rf"^{key}\s*=\s*\[(.*?)\]", src, re.S | re.M):
+                      found |= set(re.findall(r'"([^"]+)"', m.group(1)))
+              return found
+
+          def local(dep):
+              if dep in names:
+                  return dep
+              for s in suffixes:
+                  if dep.endswith(s) and dep[: -len(s)] in names:
+                      return dep[: -len(s)]
+              return None
+
+          graph = {t: {l for d in deps_of(t) if (l := local(d)) and l != t} for t in names}
+          order, seen = [], set()
+
+          def visit(n, stack=()):
+              if n in seen or n in stack:
+                  return
+              for d in sorted(graph[n]):
+                  visit(d, stack + (n,))
+              seen.add(n)
+              order.append(n)
+
+          for n in sorted(names):
+              visit(n)
+          print(" ".join(order))
+          PY
+          )
+          echo "build order: $order"
+          for pkg in $order; do
+            echo "=== user/$pkg"
+            ./cbuild pkg "user/$pkg"
           done
-          echo "building:$pkgs"
-          ./cbuild pkg $pkgs
 
       - name: index the repository
         # A real APKINDEX.tar.gz is what lets `apk add` resolve these by name and
