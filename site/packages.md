@@ -35,7 +35,17 @@ works but leaves them untracked.
 
 ## What is in it
 
-{{PACKAGES}}
+| Package | Version | What it is |
+| --- | --- | --- |
+| `bswc` | `0.1_git20260520` | Simple dynamic tiling wayland compositor |
+| `hst` | `0.1_git20260805` | Wayland-native terminal emulator |
+| `mojito` | `0.1_git20260830` | Featherweight lemonbar-compatible bar for Wayland |
+| `neuipc` | `0.1_git20260423` | Lightweight unix IPC library for wayland compositors |
+| `neuswc` | `0.1_git20261002` | Wayland compositor toolkit (swc fork) |
+| `neuwld` | `0.1_git20260813` | Wayland DRM/EGL abstraction library (swc dependency) |
+| `pfetch` | `0.6.0` | Minimalist system info script |
+| `wallust` | `3.4.0` | Colour scheme generator for terminals and window managers |
+| `wawa` | `0.1_git20261004` | Simplest wallpaper utility for Wayland |
 
 ## Building from the templates
 

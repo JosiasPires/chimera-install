@@ -1,0 +1,15 @@
+{
+  "name": "chimera-install-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "python3 tools/gen-packages.py",
+    "dev": "vitepress dev site",
+    "prebuild": "python3 tools/gen-packages.py",
+    "build": "vitepress build site",
+    "preview": "vitepress preview site"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  }
+}

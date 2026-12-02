@@ -21,14 +21,14 @@ Key bindings: `super+t` terminal, `super+e` file manager, `super+a` launcher,
 
 - **`DESKTOP_SOURCE=prebuilt`** — installs `.apk` packages built in CI. Nothing
   is compiled, so it works when sr.ht is unreachable and takes seconds. This is
-  what a normal install should use; see [Packages](packages.html).
+  what a normal install should use; see [Packages](/packages).
 - **`DESKTOP_SOURCE=git`** — clones and builds during the install. The binaries
   land in `/usr/bin` as plain files, so `apk` does not know about them: no
   version tracking, no upgrades, no removal.
 - **cports templates** — the installer can leave `/usr/local/src/chimera-cports`
   and a `cports-build` wrapper so you can build and patch individual packages
   yourself after the first boot. Nothing is compiled at install time. See
-  [Packages](packages.html#building-from-the-templates).
+  [Packages](/packages#building-from-the-templates).
 
 `DESKTOP_SOURCE=cports` as an install-time option does not exist: `cbuild`
 refuses to run as root, so it could never work from inside the installer.

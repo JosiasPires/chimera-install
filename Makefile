@@ -1,7 +1,7 @@
 ## chimera-install
 ##
 ## check        -- static checks on every script (sh -n, mksh -n, shellcheck)
-## site         -- render site/*.md into build/site
+## site         -- render the VitePress site into build/site
 ## smoke        -- boots a throwaway VM and runs the installer with -c
 ## e2e          -- full install in a VM with $(ANSWERS)
 ## e2e-sb       -- the same with Secure Boot in setup mode (OWMF secboot)
@@ -27,7 +27,8 @@ e2e-sb:
 	$(PYTHON) tools/qemu-test.py --answers $(ANSWERS) --phase2 --sb --name chimera-e2e-sb --keep
 
 site:
-	$(PYTHON) tools/mksite.py --out build/site
+	$(PYTHON) tools/gen-packages.py
+	npm run build
 
 clean:
 	rm -rf $(TESTDIR)/chimera-test-* build/site

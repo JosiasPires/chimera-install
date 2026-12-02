@@ -107,7 +107,7 @@ make e2e                                               # duas fases
 make e2e-sb                                            # duas fases + Secure Boot
 /home/alucard/.hermes/cache/scratch/venv/bin/python tools/qemu-test.py \
     --answers examples/answers-desktop.txt --phase2 --name teste --keep
-make site                                              # render site/ para build/site
+make site                                              # gen-packages + vitepress -> build/site
 ```
 
 O harness cria a VM com vídeo `virtio` — **obrigatório**: com `vga`/bochs não há
@@ -183,8 +183,9 @@ local-test/                 answer files e scripts das minhas rodadas; ignorado
                             pelo .gitignore, não vai para o repositório
 docs/img/                   capturas usadas na documentação
 docs/REVIEW.md              revisão de qualidade do instalador
-site/*.md                   conteúdo do site publicado no GitHub Pages
-tools/mksite.py             gera o site em build/site (tabela de pacotes vem
-                            dos templates em cports/)
+site/*.md                   páginas do site (VitePress)
+site/.vitepress/            config + tema gruvbox-material (claro e escuro)
+tools/gen-packages.py       gera site/packages.md a partir dos templates
+package.json                vitepress; `npm run build` -> build/site
 .github/workflows/pages.yml site + repositório apk publicados juntos
 ```

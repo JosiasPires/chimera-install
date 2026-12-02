@@ -1,2 +1,4 @@
 local-test/
 build/
+node_modules/
+site/packages.md

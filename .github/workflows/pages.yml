@@ -38,13 +38,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-      - name: render
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - name: build the VitePress site
+        env:
+          # a project page lives under /<repository>/; a user page would leave
+          # DOCS_BASE unset
+          DOCS_BASE: /${{ github.event.repository.name }}/
+          DOCS_REPO: https://github.com/${{ github.repository }}
         run: |
-          pip install --quiet markdown
-          python tools/mksite.py --out public
+          npm run build
+          # publish from a neutral directory: the artifact root must be the
+          # site root, not a nested folder
+          rm -rf public && cp -r build/site public
       - uses: actions/upload-artifact@v4
         with:
           name: site

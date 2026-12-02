@@ -1,55 +1,58 @@
-# Chimera Linux, installed the lean way
+---
+layout: home
 
-An interactive installer for [Chimera Linux](https://chimera-linux.org) that
-sets up an encrypted system which boots **straight into a Unified Kernel Image**
-— no bootloader, no menu, no unencrypted `/boot` — and optionally a small
-Wayland desktop built on [bswc](https://codeberg.org/binkd/bswc).
+hero:
+  name: chimera-install
+  text: Chimera Linux, installed the lean way
+  tagline: Encrypted root, a Unified Kernel Image, no bootloader — and optionally a small Wayland desktop.
+  actions:
+    - theme: brand
+      text: Install
+      link: /install
+    - theme: alt
+      text: What has been verified
+      link: /verification
 
-<span class="badge">EFISTUB + UKI</span>
-<span class="badge">booster initramfs</span>
-<span class="badge">LUKS2, root fully encrypted</span>
-<span class="badge">Secure Boot via sbctl</span>
-<span class="badge">~517 MiB idle</span>
-<span class="badge">MIT</span>
+features:
+  - title: EFISTUB + UKI
+    details: The firmware loads one signed file from the ESP and the kernel unlocks the root itself. Nothing that decides what boots sits outside the encrypted container.
+  - title: booster
+    details: Built from source during the install, it produces a 12 MB initramfs with only the modules the machine needs — against 65 MB for initramfs-tools.
+  - title: Secure Boot
+    details: sbctl creates the keys, enrolls them (plus Microsoft's, so option ROMs and GPU firmware keep loading) and signs the UKI. Kernel updates stay signed through a hook.
+  - title: Fast
+    details: 8.5 s from firmware to a login prompt in a VM, LUKS passphrase included. No bootloader, no menu, no searching for a kernel.
+  - title: Small session
+    details: bswc compositor, foot, mojito bar, wawa wallpaper, rofi — no Xwayland, no display manager. 517 MiB idle, most of it kernel.
+  - title: Honest defaults
+    details: elogind and turnstiled always, logging opt-in, no automount daemon, and a verification page that separates what ran from what is only wired.
+---
 
 ## Why this exists
 
 Chimera's own tooling installs a fine system, but it assumes a bootloader and an
-unencrypted `/boot`. Booting a UKI directly means the firmware loads one signed
-file from the ESP, the kernel unlocks the root itself, and there is nothing left
-on disk that an attacker with a screwdriver can read or replace. It is also the
-fastest path to a login prompt — measured at **8.5 s** with a LUKS passphrase in
-a 6 GiB VM.
+unencrypted `/boot`. Booting a UKI directly means there is nothing left on disk
+that an attacker with a screwdriver can read or replace, and it is the shortest
+path to a login prompt.
 
 The desktop half is deliberately small: `bswc` (a swc fork) as compositor,
 `foot` as terminal, `mojito` as bar, `wawa` for the wallpaper, `rofi` for the
-launcher. No Xwayland, no display manager, no session bus unless something
-actually needs it.
-
-<div class="grid">
-<div class="card"><h3>Boot path</h3><p>EFISTUB + UKI, built with ukify and signed with sbctl when Secure Boot is on. systemd-boot and GRUB stay available as choices.</p></div>
-<div class="card"><h3>Initramfs</h3><p>booster, compiled from source during the install: 12 MB instead of the 65 MB that initramfs-tools produces, with a rescue image kept beside it.</p></div>
-<div class="card"><h3>Storage</h3><p>Single LUKS2 container (argon2id) holding ext4 root, GPT, ESP of 1 GiB, optional zram with <code>swappiness=100</code>.</p></div>
-<div class="card"><h3>Session</h3><p>elogind + turnstiled, autologin on tty1, no display manager. The compositor starts from the shell, so logging out is just exiting it.</p></div>
-</div>
+launcher. Optional pieces — kmscon as the console, physlock as the screen lock,
+a bar, a file manager — are questions in the wizard, not assumptions.
 
 ## Quick start
 
 In the Chimera live ISO, as root:
 
 ```sh
-curl -fsSLO https://example.invalid/chimera-install.sh   # or copy it from a checkout
 sh chimera-install.sh
 ```
 
-Every question can be answered from a file instead, which is how the test suite
-drives it:
+Or non-interactive, which is how the test suite drives it:
 
 ```sh
 sh chimera-install.sh -y -a answers.txt
 ```
-
-A minimal one:
 
 ```sh
 DISK=/dev/nvme0n1
@@ -65,7 +68,8 @@ DESKTOP=yes
 DESKTOP_SOURCE=prebuilt
 ```
 
-Nothing is written until the summary is confirmed.
+Nothing is written until the summary is confirmed, and every package name is
+checked against the repository index before the disk is touched.
 
 ## What you get
 
@@ -78,9 +82,9 @@ Nothing is written until the summary is confirmed.
   anything unsigned from then on.
 - A kernel hook that rebuilds the image and the UKI on every kernel update, and
   prunes the artifacts of kernels that are gone.
-- Optionally the bswc desktop, either as prebuilt `.apk` packages, built from
-  git during the install, or left as cports templates for you to build yourself.
+- Optionally the bswc desktop, either as prebuilt `.apk` packages from this
+  site's own repository, built from git during the install, or left as cports
+  templates for you to build yourself.
 
-Head to [Install](install.html) for the walkthrough, or read
-[Verification](verification.html) to see what has actually been executed and
-what has not.
+Continue with [Install](/install), or read [Verification](/verification) to see
+what has actually been executed and what has not.
