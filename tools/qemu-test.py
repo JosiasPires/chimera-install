@@ -314,7 +314,7 @@ def main():
     args = ap.parse_args()
 
     # not under a 0700 directory: libvirt-qemu has to read the images
-    base = os.environ.get("CHIMERA_TEST_DIR", "/home/alucard/VMs/chimera-test")
+    base = os.environ.get("CHIMERA_TEST_DIR", os.path.expanduser("~/VMs/chimera-test"))
     os.makedirs(base, mode=0o755, exist_ok=True)
     args.workdir = tempfile.mkdtemp(prefix="chimera-test-", dir=base)
     os.chmod(args.workdir, 0o755)

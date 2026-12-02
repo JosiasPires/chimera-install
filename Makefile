@@ -8,6 +8,8 @@
 
 PYTHON ?= python3
 ANSWERS ?= local-test/answers-2f.txt
+# same default as tools/qemu-test.py (CHIMERA_TEST_DIR wins there)
+TESTDIR ?= $(HOME)/VMs/chimera-test
 
 .PHONY: check smoke e2e e2e-sb clean
 
@@ -24,4 +26,4 @@ e2e-sb:
 	$(PYTHON) tools/qemu-test.py --answers $(ANSWERS) --phase2 --sb --name chimera-e2e-sb --keep
 
 clean:
-	rm -rf /tmp/chimera-test-*
+	rm -rf $(TESTDIR)/chimera-test-*

@@ -28,7 +28,7 @@ ou de captura VNC — não de inspeção de código.
 | zram | `zram-device@zram0` no boot, `swapon --show` |
 | `SCREENLOCK=yes` (physlock) | compila com `HAVE_SYSTEMD=0 HAVE_ELOGIND=1`, setuid, PAM em `/usr/lib/pam.d/physlock`, trava o VT (`root: Password:`) e destrava com a senha |
 | `KMSCON=yes` | kmscon v10.1.2 no tty1 com login e sessão no `seat0`; bswc sobe e desenha **com o kmscon vivo** (janela `foot` na tela) |
-| `CPORTS_TEMPLATES=yes` | `/usr/local/src/chimera-cports` com 10 templates + `/usr/local/bin/cports-build` |
+| `CPORTS_TEMPLATES=yes` | `/usr/local/src/chimera-cports` com 9 templates (bswc, neuswc, neuwld, neuipc, mojito, wawa, hst, pfetch, wallust) + `/usr/local/bin/cports-build` |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, `/var/log/messages` populado |
 | memória em idle | 517 MiB de 5919; AnonPages ~32 MB; bswc 17 MB de RSS |
 | boot até o `login:` | 8,5 s (LUKS em 3,8 s) |
@@ -56,8 +56,11 @@ existir junto com o `PROFILE`.
 
 ## 3. Decisões de projeto
 
-**Boot**: EFISTUB + UKI + booster, sem bootloader, raiz LUKS. `systemd-boot` e
-GRUB continuam disponíveis como escolha no wizard.
+**Boot**: EFISTUB + UKI + booster, sem bootloader, raiz LUKS — e é o **default**
+desde 01/12/2026 (a variável ainda apontava para `grub`, contra o caminho
+principal do projeto). `uki`, `systemd-boot` e GRUB continuam como escolha no
+wizard. Pedir um caminho UEFI com `FIRMWARE=bios`, seja pelo wizard ou por answer
+file, troca o layout para UEFI com aviso — não existe EFISTUB em BIOS.
 
 **`ukify` não assina neste sistema.** Ele delega ao `sbsign`, que o Chimera não
 empacota (404 em `main` e `user`). A imagem é gerada limpa e assinada com
@@ -163,8 +166,11 @@ tools/qemu-test.py          harness de VM: instala, responde prompts, valida fim
 Makefile                    check, smoke, e2e, e2e-sb, clean
 cports/                     templates (bswc, neuswc, neuwld, neuipc, mojito,
                             wawa, hst, pfetch, wallust) para cbuild
-extras/                     scripts do usuário (bar, screenshots, áudio)
-local-test/answers-*.txt    answer files das rodadas de teste
+extras/                     bar (mojito), rofi (tema + emoji), screenshots
+                            (chum/swcsnap) e wallust; ~/bin/audio é gerado
+                            pelo instalador, não fica aqui
+local-test/answers-*.txt    answer files das rodadas de teste (os demais
+                            arquivos da pasta são scripts avulsos de depuração)
 docs/img/                   capturas usadas na documentação
 docs/REVIEW.md              revisão de qualidade do instalador
 ```
