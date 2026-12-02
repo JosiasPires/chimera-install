@@ -343,6 +343,7 @@ def main():
         run(LV + ["undefine", args.name, "--nvram"], check=False)
         if rc == 0:
             shutil.rmtree(args.workdir, ignore_errors=True)
+            print("workspace removed (pass --keep to inspect the VM afterwards)")
         else:
             # keep a failed run for inspection, but say so: these are ~5 GiB each
             print(f"kept the failed workspace: {args.workdir} "
