@@ -1091,3 +1091,33 @@ derrubou a instalação inteira uma vez) e o `INITRAMFS_TYPE` chegou truncado nu
 das gerações — para esse último, que eu não consegui reproduzir, o instalador
 agora **verifica** cada valor substituído no helper e aborta se divergir, e o
 helper normaliza o valor em runtime.
+
+### kmscon + swc: não há conflito (corrigido em 01/12/2026)
+
+A primeira medição dizia que o `kmscon-launch-gui` não entregava a GPU ao bswc.
+Estava errada, e a causa foi o harness: a VM era criada com
+`<video><model type='vga'/></video>` (bochs), que dá só `card0` e **nenhum**
+`/dev/dri/renderD128`. O erro real do compositor era outro:
+
+```
+running on /dev/tty7 ... ERROR: Could not determine render node path
+ERROR: Could not initialize video backend / wsxwm: swc_initialize failed
+```
+
+Com o vídeo em `virtio` (renderD128 presente) e o kmscon vivo no tty1, o bswc
+inicializa e **desenha** — verificado com uma janela `foot` na tela. O motivo é
+que `swc-launch` escolhe um VT livre (tty7), faz a troca e toma o DRM por conta
+própria; ele não depende de o kmscon largar o master. O `kmscon-launch-gui`
+(OSC `setBackground` → `kmscon_session_set_background` → `seat_go_background`)
+existe para compositors que tomam o VT atual, como sway/libseat.
+
+Consequência prática com `KMSCON=yes`: a GUI sobe no VT que o `swc-launch`
+escolher, não no tty1 do kmscon — a tela troca sozinha ao subir e volta ao
+console ao sair. O harness agora usa `virtio`: testar compositor com `vga`
+produz falso negativo, porque falta render node.
+
+Notas da pesquisa (issues reais): kmscon#143 (`no-drm` como contorno antigo),
+kmscon#268 (race entre o escape e o drop do master), kmscon#604 (VT fica em
+VT_AUTO depois que a GUI sai), PR#385 (o `sleep 0.2` do launcher é justamente
+para essa race) e aerynOS#2310 (`kmscon-launch-gui mango` funciona; o que
+quebra é `--no-switchvt`).

@@ -110,7 +110,7 @@ def write_xml(args, workdir, payload_iso):
     </disk>
     <serial type='pty'><target port='0'/></serial>
     <console type='pty'><target type='serial' port='0'/></console>
-    <video><model type='vga'/></video>
+    <video><model type='virtio'/></video>
     <interface type='network'>
       <source network='default'/>
       <model type='virtio'/>
