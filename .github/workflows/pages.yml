@@ -180,21 +180,25 @@ jobs:
           )
           echo "build order: $order"
           failed=""
+          verbose_done=""
           for pkg in $order; do
             echo "=== user/$pkg"
             # one invocation per package: a failure must not hide the others, and
             # the reason is surfaced as an annotation so it is readable without
             # downloading the job log
-            # run as real root: cbuild's apk calls enter the container as a
-            # faked root through a user namespace, and on the runner that path
-            # fails ("failed to update bldroot") while the same apk operations
-            # succeed outside the sandbox
-            if ! sudo ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
+            if ! ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
               # the useful line is usually the tool's own error, buried between
               # cbuild's progress output and a traceback
-              reason=$(grep -iE 'error|denied|permission|cannot|invalid|not found|refus' \
-                       "/tmp/build-$pkg.log" | grep -vE '=> +/home|File "' \
-                       | tail -5 | tr '\n' ' ' | cut -c1-700)
+              if [ -z "$verbose_done" ]; then
+                # the first failure carries the whole tail: the apk message is
+                # buried and this is the only channel that needs no auth
+                reason=$(tail -c 3000 "/tmp/build-$pkg.log" | tr '\n' ' ')
+                verbose_done=1
+              else
+                reason=$(grep -iE 'error|denied|permission|cannot|invalid|refus' \
+                         "/tmp/build-$pkg.log" | grep -vE '=> +/home|File "' \
+                         | tail -3 | tr '\n' ' ' | cut -c1-700)
+              fi
               echo "::error title=build failed: $pkg::${reason:-see the log}"
               tail -25 "/tmp/build-$pkg.log"
               failed="$failed $pkg"
