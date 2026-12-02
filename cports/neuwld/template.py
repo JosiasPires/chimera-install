@@ -33,7 +33,7 @@ sha256 = "b2bf77350f260cca046091d28f4a8af89cc495d1d983f3bbed8e2e39f5be86c1"
 
 
 def post_install(self):
-    self.install_license("LICENCE")
+    self.install_license("COPYING")
 
 
 @split("devel")

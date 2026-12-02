@@ -5,15 +5,15 @@ pkgver = "0.1_git20260830"
 pkgrel = 0
 build_style = "makefile"
 make_cmd = "gmake"
-make_build_args = ["PKGS=wayland-client wld pixman-1 fontconfig"]
+make_build_args = ["PKGS=wayland-client wld pixman-1 fontconfig libdrm"]
 hostmakedepends = [
     "gmake",
     "pkgconf",
 ]
 makedepends = [
     "fontconfig-devel",
+    "neuwld",
     "neuwld-devel",
-    "neuwld-devel-static",
     "pixman-devel",
     "wayland-devel",
     "wayland-protocols",

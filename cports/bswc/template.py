@@ -12,16 +12,19 @@ build_style = "makefile"
 make_cmd = "bmake"
 hostmakedepends = ["bmake", "pkgconf"]
 makedepends = [
+    "fontconfig-devel",
     "libdrm-devel",
     "libinput-devel",
     "libxkbcommon-devel",
     "neuipc",
+    "neuipc-devel",
     "neuswc",
-    "neuwld",
+    "neuswc-devel",
+    "neuwld-devel",
+    "neuwld-devel-static",
     "pixman-devel",
     "udev-devel",
     "wayland-devel",
-    "wayland-protocols",
 ]
 depends = ["neuswc", "neuipc", "neuwld"]
 pkgdesc = "Simple dynamic tiling wayland compositor"
@@ -30,6 +33,8 @@ url = "https://codeberg.org/binkd/bswc"
 _commit = "f2d175af1c69a4ae75a40f8b31e60c1da8f45dd4"
 source = f"{url}/archive/{_commit}.tar.gz"
 sha256 = "974e23ec97ab0494ed0bbfe572821c85d2d1c1083727b577537effabd1171eab"
+# no check target upstream
+options = ["!check", "etcfiles"]
 
 
 def build(self):
