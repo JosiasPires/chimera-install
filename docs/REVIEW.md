@@ -204,23 +204,47 @@ O log traz `make: not found` e o `warn` de instalação do ble.sh. Passou a usar
 
 ### Alto
 
-- **A máquina instalada não boota no harness, e isso não é Secure Boot.** Com o
-  ESP completo (kernel, `booster-<kver>.img`, `chimera.efi` 25 MiB assinada,
-  `chimera-rescue.efi` assinada, `BOOTX64.EFI`), o firmware para no splash do
-  TianoCore: nada no serial (`console=tty0 console=ttyS0` está no `.cmdline`),
-  nenhuma atualização de vídeo, CPU praticamente ociosa. Reproduzido com
-  `OVMF_CODE.secboot` e com o `OVMF_CODE` comum, com NVRAM nova (setup mode) e
-  com as chaves inscritas — então não é assinatura, não é inscrição e não é
-  enrolamento: o firmware não entrega o controle. Fechar exige ligar o OVMF de
-  debug (`-global isa-debugcon`) ou testar o mesmo ESP numa máquina real; é o
-  próximo passo e **não** foi resolvido nesta rodada.
-- **`sbctl_ensure_keys` roda antes de `install_bootloader`**: cria as chaves
-  (não inscreve mais), o que é necessário para assinar. A inscrição continua em
-  `sign_efi_files`/fase 2. Verificado no código; falta exercitar o fluxo de duas
-  fases com `--sb`.
-- **`summary()` afirma que a fase 1 boota uma UKI não assinada** — o código
-  assina com chaves ainda não inscritas. É texto, mas é a frase em que o usuário
-  decide usar `--sb`.
+- **Nada em aberto no caminho Secure Boot.** As três suspeitas da rodada
+  anterior foram fechadas e verificadas dentro do sistema instalado:
+
+  ```
+  Setup Mode:   ✓ Disabled
+  Secure Boot:  ✓ Enabled
+  Vendor Keys:  microsoft
+  /boot/EFI/Linux/chimera.efi        Signed: ✓ Signed
+  /boot/EFI/Linux/chimera-rescue.efi Signed: ✓ Signed
+  ✓ /boot/EFI/Linux/chimera-rescue.efi is signed
+  ✓ /boot/EFI/Linux/chimera.efi is signed
+  ✓ /boot/EFI/BOOT/BOOTX64.EFI is signed
+  ```
+
+  e o firmware realmente carrega a imagem assinada:
+
+  ```
+  BdsDxe: starting Boot0005 "Chimera Linux" from HD(1,GPT,…)/\EFI\Linux\chimera.efi
+  Enter passphrase for cryptroot:
+     Unlocking...
+  ```
+
+  `list-files` mostra as **duas** UKIs, o que prova o conserto do `sbctl sign -s`
+  sobre arquivo já assinado (antes o banco ficava vazio/apontando para o
+  temporário).
+
+- **Uma UKI que "trava no splash" no libvirt pode ter bootado.** O sintoma que
+  passei três instalações perseguindo era de medição, não de boot: com
+  `<video><model type='virtio'/></video>` o framebuffer continua mostrando o logo
+  do TianoCore (não há KMS inicial), e o booster imprime o pedido de passphrase
+  **uma vez** no serial — anexar o `virsh console` depois mostra tela vazia. O
+  mesmo ESP boota em qualquer combinação testada fora do libvirt (secboot,
+  secboot+SMM, secboot+SMM+virtio-gpu), com `booster:` no serial em todas.
+
+### Observação (não é bug)
+
+- `✗ /boot/vmlinuz-<kver> is not signed` no `sbctl verify`: o pacote do kernel
+  deixa `vmlinuz-*` e `initrd.img-*` no ESP, e eles não são assinados. Nada os
+  executa num install EFISTUB+booster (o firmware só boota a UKI), então não é
+  furo de boot verificado — mas são artefatos em claro numa partição sem
+  criptografia. `DROP_INITRAMFS_TOOLS=yes` os remove.
 
 ### Médio
 
