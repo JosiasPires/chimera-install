@@ -10,8 +10,8 @@ from another distribution:
 
 ```sh
 # inside the Chimera live environment, as root
-fetch -q -o ci.sh http://your.host:8000/chimera-install.sh   # or curl, wget
-sh ci.sh
+fetch -q -o chimera-install.sh http://your.host:8000/chimera-install.sh   # or curl, wget
+sh chimera-install.sh
 ```
 
 The script never touches anything outside the disk you select, and it refuses
@@ -70,14 +70,14 @@ pre-seeded from a file (see [§4](#4-non-interactive-answer-files)).
 The installer prints an environment check you can run without touching disks:
 
 ```sh
-sh ci.sh -c
+sh chimera-install.sh -c
 ```
 
 ---
 
 ## 3. Interactive walkthrough
 
-`sh ci.sh` asks, in this order:
+`sh chimera-install.sh` asks, in this order:
 
 **Storage and boot**
 
@@ -135,8 +135,16 @@ Every question can be answered from a file, which makes re-installs and testing
 reproducible:
 
 ```sh
-sh ci.sh -y -a answers.txt
+sh chimera-install.sh -y -a answers.txt
 ```
+
+Three ready-made files live in [`examples/`](examples/):
+
+| File | What it installs |
+| --- | --- |
+| `answers-minimal.txt` | the smallest working system (no desktop, no FDE) |
+| `answers-desktop.txt` | EFISTUB + UKI + LUKS, bswc from the prebuilt overlay, thunar, kmscon, physlock |
+| `answers-luciole.txt` | the same desktop with **luciole** as file manager and portal file picker |
 
 Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 
@@ -314,7 +322,9 @@ cd init      && CGO_ENABLED=0 go build -o init-bin          # -> /usr/lib/booste
 
 ```yaml
 compression: zstd
-modules_force_load: ext4     # /proc/cmdline inside the chroot is the live one
+# neither ext4 nor the disk driver are discovered reliably from a chroot whose
+# /proc belongs to the live system -- name them explicitly
+modules_force_load: ext4,virtio_pci,virtio_blk,nvme,ahci,sd_mod,usb_storage
 vconsole: true               # keymap before the LUKS prompt
 ```
 
@@ -324,7 +334,7 @@ gives you the right keyboard at the LUKS prompt. The installer therefore writes
 both files from the answers (Chimera itself only uses
 `/etc/default/keyboard` + console-setup).
 
-Three non-obvious things this installer handles, all found by testing:
+Four non-obvious things this installer handles, all found by testing:
 
 1. **`--kernel-cmdline` does not exist** in booster 0.13. The init reads the
    real kernel command line at boot, supplied by the bootloader; the generator
@@ -343,6 +353,15 @@ Three non-obvious things this installer handles, all found by testing:
 
    The installer moves `apk-dist` out of the tree while the image is built and
    restores it immediately afterwards.
+4. **The disk driver has to be in `modules_force_load`, not just `ext4`.** When
+   booster cannot see the root device it does not fail: `mount_timeout` defaults
+   to *wait for ever*, so the boot is completely silent — no panic, no serial
+   line, idle CPU, and a correctly signed UKI. That looked exactly like a Secure
+   Boot problem and cost three installs. With a LUKS root the crypttab path
+   loads the storage modules on the way, which is why only unencrypted installs
+   hung. `booster.log=debug,console` on the kernel command line is the switch
+   that shows it (it stops right after `loading keymap file /console/keymap` and
+   `dmesg` never mentions `vda`).
 
 ### Kernel upgrades
 
@@ -697,14 +716,18 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | zram | verified: `zram-device@zram0` comes up on boot with the drop-in in `/etc/dinit-zram.d/` |
 | root login over the serial console | verified: the installer writes `agetty-serial` when the cmdline has `ttyS0` |
 | two-phase install (`TWO_PHASE=yes`) | verified end to end: phase 1, reboot, `~/finish-chimera-setup.sh` (2m09s), reboot into the booster UKI |
-| Secure Boot signing | verified with OVMF in setup mode: keys created and enrolled, UKIs signed (`Signed: ✓ Signed`), firmware then rejects unsigned media; `sbctl status` reports `Secure Boot: ✓ Enabled` |
+| Secure Boot, end to end | verified on the installed machine: `Setup Mode: ✓ Disabled`, `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`, both UKIs in the `sbctl` database, `sbctl verify` clean (no ✗), and `BdsDxe: starting Boot0005 "Chimera Linux" … \EFI\Linux\chimera.efi` → `Enter passphrase` → `Unlocking...` |
 | bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
 | `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
 | `SCREENLOCK=yes` (physlock) | verified: builds against elogind (`HAVE_SYSTEMD=0 HAVE_ELOGIND=1`), setuid bit set, PAM service in `/usr/lib/pam.d/physlock`, `super+l` bound; locking a VT shows `root: Password:` and it unlocks through `system-login` |
 | `KMSCON=yes` | verified: kmscon v10.1.2 on tty1 serving a login, session registered by elogind, and bswc starts and draws while kmscon keeps tty1 (swc-launch takes a free VT) |
 | `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports`, `/usr/local/bin/cports-build`, and `base-cbuild-host` (the metapackage the cports Usage.md documents) added to the package list; a full `cports-build <pkg>` has not been run |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
-| kernel pruning | implemented in `chimera-kernel-refresh` (removes images, loader entries and per-kernel UKIs of kernels no longer in `/usr/lib/modules`); not yet exercised on a real kernel upgrade |
+| kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
+| no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
+| tty1 autologin | verified: `boot.d/agetty` is enabled, so `autologin` actually starts a session (before, the unit was written but never linked in and the machine had no getty at all) |
+| `FILEMANAGER=luciole` | verified on an installed system: luciole 0.1.0 runs on musl under bswc (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole |
+| `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL, so the base must not end in `/x86_64`; both a v2 (gzip) and a v3 (ADB) index now work |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
 | notifications | mako (dunst is X11-only here and could not start) |
 

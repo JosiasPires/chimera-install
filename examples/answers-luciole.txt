@@ -1,0 +1,45 @@
+# Desktop install with luciole as file manager and portal file picker.
+#
+# luciole is not in Chimera's repositories, so it can only come from an apk
+# overlay (DESKTOP_SOURCE=prebuilt). The installer also writes
+# ~/.config/xdg-desktop-portal/portals.conf preferring the luciole FileChooser
+# backend over gtk, and keeps gtk as the fallback for every other portal.
+#
+# Copy it, change DISK and the passwords, then:
+#     sh chimera-install.sh -a answers-luciole.txt
+DISK=/dev/vda
+FIRMWARE=uefi
+BOOTLOADER=efistub
+SECUREBOOT=no
+FDE=yes
+FDE_PASS=changeme
+INITRAMFS=booster
+BOOT_FALLBACK=yes
+HOSTNAME_T=chimera
+TIMEZONE=America/Sao_Paulo
+KEYMAP=br-abnt2
+LOCALE=pt_BR.UTF-8
+ROOT_PASS=changeme
+USER_NAME=user
+USER_PASS=changeme
+USER_GROUPS=wheel,video,input,render,audio,network
+USER_SHELL=/bin/bash
+NETSTACK=iwd
+DESKTOP=yes
+DESKTOP_SOURCE=prebuilt
+# apk appends /<arch> itself, so keep the arch directory here (a repository URL
+# without it is derived internally when the overlay is used as a repository)
+PREBUILT_REPO=https://josiaspires.github.io/chimera-suckless/user/x86_64
+DRM_DRIVER=auto
+AUTOLOGIN=yes
+ROFI=yes
+NOTIFIER=mako
+MOJITO=yes
+WAWA=yes
+WALLPAPER=yes
+FILEMANAGER=luciole
+SPACEMONO=yes
+SSHD=no
+SYSLOG=no
+EDITOR=nano
+BROWSER=none

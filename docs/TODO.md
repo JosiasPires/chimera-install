@@ -6,7 +6,7 @@ mantinha como pendentes vários itens já implementados e testados (teste com
 que ajudava. O histórico virou a seção [Lições](#5-lições), que guarda o que
 custou tempo e continua valendo.
 
-Última atualização: 02/12/2026.
+Última atualização: 03/12/2026.
 
 ---
 
@@ -25,6 +25,8 @@ ou de captura VNC — não de inspeção de código.
 | Secure Boot, ponta a ponta | dentro da máquina instalada: `Setup Mode: ✓ Disabled`, `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`, `sbctl list-files` com as duas UKIs, `sbctl verify` **limpo** (3 assinadas, nenhum ✗) |
 | boot pela UKI assinada com booster | `BdsDxe: starting Boot0005 "Chimera Linux" … \EFI\Linux\chimera.efi`, `Enter passphrase for cryptroot`, `Unlocking...`, nenhuma linha `Begin: Loading essential drivers` |
 | ESP sem kernel cru | depois da UKI, `/boot/vmlinuz-<kver>` é removido (a imagem embute kernel+initrd): o ESP fica com `EFI/Linux/{chimera,chimera-rescue}.efi`, `EFI/BOOT/BOOTX64.EFI`, `booster-<kver>.img` e, só com `BOOT_FALLBACK=yes`, `initrd.img-<kver>` |
+| boot sem FDE | verificado depois do conserto do `modules_force_load`: `vda` enumerado, `/dev/vda2` montado, `[  OK  ] elogind`, `login:` no serial |
+| autologin no tty1 | verificado: `boot.d/agetty` ligado e a sessão do usuário sobe (antes o unit era escrito e nunca iniciado) |
 | desktop (prebuilt: bswc/neuswc/neuwld/wawa/mojito/rofi) | capturas de desktop, bar, rofi, emoji, thunar, foot, librewolf |
 | zram | `zram-device@zram0` no boot, `swapon --show` |
 | `SCREENLOCK=yes` (physlock) | compila com `HAVE_SYSTEMD=0 HAVE_ELOGIND=1`, setuid, PAM em `/usr/lib/pam.d/physlock`, trava o VT (`root: Password:`) e destrava com a senha |
@@ -45,7 +47,8 @@ Rodados numa instalação `TWO_PHASE=yes` + `DESKTOP=yes` +
 | --- | --- |
 | `cports-build` | **verificado de ponta a ponta.** `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) e `./cbuild pkg user/pfetch` (5 s) geraram `pfetch-0.0_git20240101-r0.apk`; `apk add --allow-untrusted` instalou e `pfetch` roda. O `cports-build` do instalador foi reescrito com esse fluxo. |
 | microcode | **verificado até a UKI.** Com `ucode-amd-full` instalado, `/boot/amd-ucode.img` (305.152 B) e a UKI passou a ter exatamente esse tamanho a mais (26.265.088 → 26.570.240). O kernel da VM não aplica microcode, então a aplicação em si continua não observável. |
-| poda de kernels | **parcial.** Instalei `linux-lts` (hook gerou imagem e UKI), removi e a imagem sumiu — mas quem removeu foi o hook do próprio Chimera (`50-initramfs.sh` varre `/boot/initrd.img-*`). A nossa poda cuida do que ele não varre: `booster-<kver>.img`, `loader/entries/*.conf` e `EFI/Linux/*-<kver>.efi`, que só existem com `BOOT_FALLBACK=yes` ou systemd-boot. A função foi exercitada contra um `/boot` real com artefatos falsos (removeu imagem, entrada e UKI, preservou o kernel em uso e `chimera.efi`); falta o ciclo completo numa instalação com fallback. |
+| poda de kernels | **verificada com kernel real.** `apk add linux-lts` gerou `booster-6.18.66-0-generic.img` e reconstruiu as duas UKIs; `apk del linux-lts` registrou `Pruning obsolete kernel: 6.18.66-0-generic`, apagou imagem, `config` e `initrd` daquele kernel e reconstruiu as UKIs de volta para o 7.3.7 (com `.prev` preservada). |
+| `FILEMANAGER=luciole` | **verificado no sistema instalado.** luciole 0.1.0 (musl) roda sob bswc (`connected compositor=yes`, EGL 1.5, 185 MiB RSS), abre janela, registra `org.freedesktop.FileManager1` e `dev.noctalia.luciole`, e o portal responde `FileChooser version 4` com `portals.conf` preferindo luciole. |
 | matriz #4, #5, #6 | **não rodados.** grub+FDE, sem FDE e initramfs-tools+systemd-boot. |
 
 Três bugs apareceram só porque esses testes rodaram:

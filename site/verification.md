@@ -24,17 +24,18 @@ capture — not from reading the code. The same list lives in
 | `KMSCON=yes` | kmscon v10.1.2 on tty1 serving a login, session registered by elogind, bswc draws while kmscon keeps tty1 |
 | `CPORTS_TEMPLATES=yes` | templates, `cports-build` and `base-cbuild-host` in the target |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
+| `cports-build` | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg user/pfetch` (5 s) produced an `.apk` that installed and ran |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; bswc 17 MB RSS |
 | boot to login | 8.5 s (LUKS unlock 3.8 s) |
 
 ## Implemented, not yet exercised end to end
 
-- **A full `cports-build <pkg>`** — the installer side is verified, the complete
-  cbuild run is not.
-- **Microcode at boot** — the fusing is there and the image contains it, but a
-  VM exposes no CPU microcode, so only the wiring can be checked.
-- **Boot matrix rows** — grub + FDE, no-FDE, and initramfs-tools + systemd-boot
-  have not been installed.
+- **Microcode at boot** — the fusing is there and the image contains it (the UKI
+  grows by exactly the size of `/boot/amd-ucode.img`), but a VM exposes no CPU
+  microcode, so only the wiring can be checked.
+- **Boot matrix rows** — grub + FDE and initramfs-tools + systemd-boot have not
+  been installed. (No-FDE is covered: EFISTUB + UKI + booster on a plain ext4
+  root, booting to a login prompt.)
 
 ## Known limits
 

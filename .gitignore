@@ -2,3 +2,11 @@ local-test/
 build/
 node_modules/
 site/packages.md
+
+# editor/OS junk
+.DS_Store
+*.swp
+*.log
+.cache/
+site/.vitepress/cache/
+site/.vitepress/dist/

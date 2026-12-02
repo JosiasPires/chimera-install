@@ -1,0 +1,36 @@
+name: check
+
+# Static checks only. The shellcheck pass is informational: this repository is
+# developed on Artix, where shellcheck is not packaged, so a hard failure here
+# would flag issues nobody can reproduce locally. `mksh -n`/`sh -n` are exact.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  parse:
+    name: syntax (sh + mksh)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install mksh
+        run: sudo apt-get update && sudo apt-get install -y mksh
+      - name: make check
+        run: make check
+
+  lint:
+    name: shellcheck (informational)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: run it
+        run: |
+          shellcheck -s sh -e SC2086,SC1090,SC1091,SC3045,SC3054,SC2016 \
+            chimera-install.sh tools/*.sh extras/*.sh
