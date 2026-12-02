@@ -632,7 +632,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
 | `SCREENLOCK=yes` (physlock) | verified: builds against elogind (`HAVE_SYSTEMD=0 HAVE_ELOGIND=1`), setuid bit set, PAM service in `/usr/lib/pam.d/physlock`, `super+l` bound; locking a VT shows `root: Password:` and it unlocks through `system-login` |
 | `KMSCON=yes` | verified: kmscon v10.1.2 on tty1 serving a login, session registered by elogind, and bswc starts and draws while kmscon keeps tty1 (swc-launch takes a free VT) |
-| `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports` and `/usr/local/bin/cports-build`; the real build needs `apk add base-cbuild-host` (not bundled) |
+| `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports`, `/usr/local/bin/cports-build`, and `base-cbuild-host` (the metapackage the cports Usage.md documents) added to the package list; a full `cports-build <pkg>` has not been run |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | implemented in `chimera-kernel-refresh` (removes images, loader entries and per-kernel UKIs of kernels no longer in `/usr/lib/modules`); not yet exercised on a real kernel upgrade |
 | `NEUMENU=yes` | implemented: builds neumenu and binds `super+a` to `~/bin/appmenu.sh` (app list + choice); not exercised end to end |

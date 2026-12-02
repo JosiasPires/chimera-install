@@ -1032,6 +1032,10 @@ package_list() {
     # Both are one "dinitctl enable" away if you want them.
     _pkgs="$_pkgs syslog-ng chrony"
     [ "$SSHD" = yes ] && _pkgs="$_pkgs openssh"
+    # cports Usage.md: cbuild needs python3, apk-tools, git and bwrap, and the
+    # metapackage for a Chimera build host is base-cbuild-host. Without it
+    # cports-build can do nothing, so CPORTS_TEMPLATES=yes brings it along.
+    [ "$CPORTS_TEMPLATES" = yes ] && _pkgs="$_pkgs base-cbuild-host"
     case $EDITOR_BIN in
         nano) : ;;
         *) _pkgs="$_pkgs $EDITOR_BIN" ;;
@@ -3784,11 +3788,12 @@ neuswc, neuipc (the compositor), mojito (bar), wawa (wallpaper), hst
 
 cbuild must run as a normal user (it uses bubblewrap), never as root:
 
-    doas apk add base-cbuild-host     # python3, apk-tools, bwrap, git
     cports-build bswc
     doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
 
-(starting cbuild, see "Using cports" -> Usage.md in the cports repository)
+cbuild itself comes from base-cbuild-host, which the installer adds when you
+answer yes to the cports templates question (see "Using cports" -> Usage.md in
+the cports repository for what it needs).
 
 The already-built versions of the compositor stack are available from the
 prebuilt overlay (PREBUILT_REPO in the installer), which needs no compiling.

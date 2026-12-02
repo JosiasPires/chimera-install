@@ -41,7 +41,7 @@ ou de captura VNC — não de inspeção de código.
 | --- | --- |
 | poda de kernels antigos | implementada em `chimera-kernel-refresh`; provar instalando dois kernels, removendo um e vendo sumir imagem, entrada e UKI |
 | `NEUMENU=yes` de ponta a ponta | compila o pacote e o `super+a` aponta para `~/bin/appmenu.sh`; falta abrir o menu numa sessão real |
-| `cports-build` de verdade | `doas apk add base-cbuild-host` e um `cports-build <pkg>` completo |
+| `cports-build` de verdade | o `base-cbuild-host` já entra na lista quando `CPORTS_TEMPLATES=yes`; falta um `cports-build <pkg>` completo |
 | microcode no boot | só o arquivo aparece em `/boot`; a VM não expõe microcode de CPU, então se prova a fiação, não a aplicação |
 | matriz de boot #4, #5, #6 | grub+FDE, sem FDE, e initramfs-tools+systemd-boot — os únicos combos nunca instalados |
 
