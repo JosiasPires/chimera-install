@@ -89,6 +89,32 @@ extraídos da UKI direto no `qemu-system-x86_64` com
 `booster.log=debug,console`; se parar depois de `loading keymap file
 /console/keymap` e o `dmesg` não mostrar `vda`, é isso.
 
+### 2.1.2 O overlay de .apk no GitHub Actions
+
+Os dez pacotes compilam aqui, um a um, com `cbuild` (`neuipc`, `neuwld`,
+`neuswc`, `bswc`, `hst`, `mojito`, `wawa`, `pfetch`, `wallust`, `luciole`). No
+runner do GitHub, o job `apks` ainda falha, e o motivo já está isolado:
+
+```
+* execve: Permission denied
+ERROR: lib/apk/exec/sd-tools-0.99.0-r4.trigger: exited with error 127
+ERROR: lib/apk/exec/glib-2.90.1-r0.trigger: exited with error 127
+ERROR: lib/apk/exec/base-shells-0.2-r0.trigger: exited with error 127
+ERROR: lib/apk/exec/shadow-4.17.2-r0.trigger: exited with error 127
+4 errors; 891.9 MiB in 165 packages
+=> neuwld: ERROR: failed to install dependencies
+```
+
+São os *triggers* do apk dentro do sandbox do cbuild: as 91 dependências
+instalam e só os scripts de trigger morrem com EPERM. O cbuild traduz isso como
+`failed to update bldroot`. As mesmas operações (`apk update`, `apk upgrade
+--available`) rodam sem erro fora do sandbox no mesmo runner, então o problema
+está no `enter()` do cbuild, não no repositório nem nas templates.
+
+Enquanto isso: o `deploy` depende só do job `site`, então a documentação publica
+normalmente e o overlay simplesmente não é atualizado. Um build local
+(`cports/`, `./cbuild pkg user/<pkg>`) produz os `.apk` para publicar à mão.
+
 ### 2.2 Fora de escopo (decisão)
 
 - **TPM/FIDO2 para destravar o LUKS**: não haverá autounlock. Além de o

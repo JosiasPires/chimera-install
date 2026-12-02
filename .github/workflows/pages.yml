@@ -104,15 +104,11 @@ jobs:
           # bootstrap signs the bootstrap packages, so a key has to exist first
           # (runner.py exits 1 with "no signing key set" otherwise)
           ./cbuild keygen
-          # /home on the runner does not allow exec, and the bldroot lives under
-          # the checkout: every apk trigger then dies with 'execve: Permission
-          # denied' (exit 127) and cbuild reports "failed to update bldroot"
-          CB="-b /tmp/cb/bldroot -B /tmp/cb/builddir"
-          ./cbuild $CB bootstrap
+          ./cbuild bootstrap
           # the templates declare @split() subpackages (devel/static); cbuild
           # keeps a symlink per subpackage under the distdir and refuses to build
           # without it ("subpackage ... is missing a symlink")
-          ./cbuild $CB relink-subpkgs
+          ./cbuild relink-subpkgs
 
       - name: bldroot diagnostics
         # cbuild only reports "failed to update bldroot"; run the same apk
@@ -124,7 +120,7 @@ jobs:
           # as root, which is what the sandbox fakes for apk; --usermode is not
           # accepted here and would only mask the real error
           for op in "update -q" "upgrade --available"; do
-            out=$(sudo apk --root /tmp/cb/bldroot $op 2>&1)
+            out=$(sudo apk --root bldroot $op 2>&1)
             rc=$?
             echo "apk $op -> rc=$rc"
             printf '%s\n' "$out" | tail -25
@@ -182,7 +178,6 @@ jobs:
           print(" ".join(order))
           PY
           )
-          CB="-b /tmp/cb/bldroot -B /tmp/cb/builddir"
           echo "build order: $order"
           failed=""
           verbose_done=""
@@ -191,7 +186,7 @@ jobs:
             # one invocation per package: a failure must not hide the others, and
             # the reason is surfaced as an annotation so it is readable without
             # downloading the job log
-            if ! ./cbuild $CB pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
+            if ! ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
               # the useful line is usually the tool's own error, buried between
               # cbuild's progress output and a traceback
               if [ -z "$verbose_done" ]; then
