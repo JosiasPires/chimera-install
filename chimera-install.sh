@@ -4481,13 +4481,19 @@ write_install_summary() {
         echo
         echo "# what is actually installed"
         for _p in bswc neuswc neuwld luciole thunar xdg-desktop-portal \
-                  xdg-desktop-portal-gtk booster sbctl systemd-boot-ukify; do
+                  xdg-desktop-portal-gtk sbctl systemd-boot-ukify; do
             if tchroot "apk info -e $_p >/dev/null 2>&1"; then
                 echo "installed: $_p"
             else
                 echo "missing:   $_p"
             fi
         done
+        # booster is built from source, not installed as a package
+        if [ -x "$TARGET/usr/bin/booster" ]; then
+            echo "installed: booster (built from source)"
+        else
+            echo "missing:   booster"
+        fi
     } >"$TARGET/var/log/chimera-install.log" 2>&1 || true
     # the console log holds the warnings that explain the summary above
     [ -f "$LOG" ] && cp "$LOG" "$TARGET/var/log/chimera-install-console.log" 2>/dev/null || true
