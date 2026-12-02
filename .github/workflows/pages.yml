@@ -185,7 +185,11 @@ jobs:
             # one invocation per package: a failure must not hide the others, and
             # the reason is surfaced as an annotation so it is readable without
             # downloading the job log
-            if ! ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
+            # run as real root: cbuild's apk calls enter the container as a
+            # faked root through a user namespace, and on the runner that path
+            # fails ("failed to update bldroot") while the same apk operations
+            # succeed outside the sandbox
+            if ! sudo ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
               # the useful line is usually the tool's own error, buried between
               # cbuild's progress output and a traceback
               reason=$(grep -iE 'error|denied|permission|cannot|invalid|not found|refus' \
