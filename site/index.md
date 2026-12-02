@@ -3,7 +3,7 @@ layout: home
 
 hero:
   name: chimera-install
-  text: Chimera Linux, installed the lean way
+  text: Chimera Linux, installed without the usual layers
   tagline: Encrypted root, a Unified Kernel Image, no bootloader — and optionally a small Wayland desktop.
   actions:
     - theme: brand
@@ -23,7 +23,7 @@ features:
   - title: Fast
     details: 8.5 s from firmware to a login prompt in a VM, LUKS passphrase included. No bootloader, no menu, no searching for a kernel.
   - title: Small session
-    details: bswc compositor, foot, mojito bar, wawa wallpaper, rofi — no Xwayland, no display manager. 517 MiB idle, most of it kernel.
+    details: bswc compositor, foot, mojito bar, wawa wallpaper, rofi — no Xwayland, no display manager.
   - title: Honest defaults
     details: elogind and turnstiled always, logging opt-in, no automount daemon, and a verification page that separates what ran from what is only wired.
 ---

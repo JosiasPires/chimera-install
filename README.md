@@ -40,7 +40,6 @@ live medium).
 | `/boot` | inside root | separate ext4 (GRUB + LUKS), or the ESP itself (systemd-boot / UKI) |
 | Initramfs | `booster`, built from source | `initramfs-tools` (Chimera default, always available) |
 | Kernel | `linux-stable` | `linux-lts` |
-| Package profile | `standard` (`base-full`) | `minimal` (`base-bootstrap` + curated list) |
 | Shell | `mksh` | any shell present in the target |
 | Network | `iwd` + `dhcpcd` | `networkmanager`, `none` |
 | Swap | none | a swap partition of any size, **and** zram (`ram/N`, zstd) |
@@ -590,11 +589,9 @@ for when you want them gone.
 services that wait on devices. thunar mounts removable media through gvfs on
 click, or you mount by hand.
 
-**The seat is always elogind + turnstiled.** A `SEAT=none` mode existed (masking
-`elogind`, `polkitd`, `dbus-daemon`, `dinit-dbus` and `turnstiled` to save ~16 MB)
-and was removed: `swc-launch` can indeed open the DRM without a seat manager, but
-everything that expects a session — audio, notifications, screenshots, gvfs —
-degrades quietly. The default is the supported path.
+**The seat is always elogind + turnstiled.** `swc-launch` can open the DRM
+without a seat manager, but everything that expects a session — audio,
+notifications, screenshots, gvfs mounting — degrades quietly without one.
 
 ### kmscon and the desktop
 
@@ -610,7 +607,7 @@ The two do not fight over the GPU the way it looks like they should:
   kmscon's tty1, so the screen switches when the GUI comes up and returns to the
   console when it exits.
 
-Two details that cost time:
+Two details worth knowing:
 
 * `--seats` does not exist in kmscon v10; the flag is `--libseat`, and passing it
   explicitly fails here (`libseat: cannot open device /dev/dri/card0: not
@@ -683,19 +680,12 @@ a handful of megabytes.
 
 ---
 
-## 11. About disk size
+## 11. What the install keeps
 
-Disk size is **not** a goal of this project. The number that motivated it
-originally was RAM at idle, and it was misread as an installed-size target for a
-while: a `minimal` profile and a "light" disk diet existed here and were removed.
-
-What is deliberately kept is the *shape* of the install — `base-full` with a
-small package set on top, no firmware bundle unless the hardware needs it, and
-`systemd-boot-ukify` only when a UKI is actually built. There is no trimming of
-`/var/cache/apk`, `apk-dist`, locales or fonts, because none of that changes
-what runs.
-
-For the memory side, see §10.1.
+`base-full` plus a small package set on top, no firmware bundle unless the
+hardware needs it, and `systemd-boot-ukify` only when a UKI is actually built.
+Nothing is trimmed from `/var/cache/apk`, `apk-dist`, locales or fonts: it would
+not change what runs.
 
 ---
 
@@ -737,20 +727,20 @@ Known blockers and their workarounds are exactly the ones listed in
 ---
 
 
-### Requisito de DRM para o bswc
+### The render node requirement
 
-`neuswc` **exige um render node** (`/dev/dri/renderD128`) antes de criar o
-contexto — não há fallback nessa camada:
+`neuswc` **requires a render node** (`/dev/dri/renderD128`) before it creates a
+context — there is no fallback at that layer:
 
 ```
 [swc:../libswc/drm.c:299] ERROR: Could not determine render node path
 [swc:../libswc/swc.c:192] ERROR: Could not initialize video backend
 ```
 
-O fallback *dumb* existe só dentro do `neuwld`/`wld`
-(`wld_drm_create_context: Falling back to dumb DRM driver`), e por isso um
-compositor baseado em **hmc/wld (luwm)** roda numa VM com virtio-gpu puro
-enquanto o **bswc/neuswc não roda**. Em QEMU, para ter render node:
+The *dumb* fallback only exists inside `neuwld`/`wld`
+(`wld_drm_create_context: Falling back to dumb DRM driver`), which is why a
+compositor built on **hmc/wld (luwm)** runs on a VM with plain virtio-gpu while
+**bswc/neuswc does not**. In QEMU, to get a render node:
 
 ```xml
 <video>
@@ -760,8 +750,8 @@ enquanto o **bswc/neuswc não roda**. Em QEMU, para ter render node:
 </video>
 ```
 
-com `virglrenderer` no host (o device não pode ser hotplugado: `Device
-'virtio-gpu-pci' does not support hotplugging`), ou passthrough de GPU.
+with `virglrenderer` on the host (the device cannot be hotplugged: `Device
+'virtio-gpu-pci' does not support hotplugging`), or GPU passthrough.
 
 ## Troubleshooting
 

@@ -38,45 +38,10 @@ than the Debian tooling everyone knows.
 ## Why elogind if the compositor does not need it?
 
 `swc-launch` is setuid and opens the DRM and input devices itself, so a session
-manager is not required to draw pixels — a `SEAT=none` mode existed here and was
-removed. What that mode silently broke: `/run/user/<uid>`, the session bus,
-polkit, audio through pipewire, notifications, and gvfs mounting in thunar. The
-16 MB it saved were not worth a desktop that half-works.
-
-## Why 517 MB idle and not 100 MB?
-
-Because the number usually quoted is measured **on the console with no
-compositor**. Here, the userspace floor is around 30 MB and the rest is the
-kernel: Slab 63 MB, VmallocUsed 32 MB, 16 MB of modules. Stopping audio, gvfs,
-syslog-ng and chrony moves `MemAvailable` by 13 MB, not the ~70 MB their RSS
-suggests — RSS counts shared pages once per process. A custom kernel is the lever
-for memory, not a service diet.
-
-## Disk size is not a goal
-
-`LEAN`, `LIGHT` and a `minimal` profile existed and were removed: they trimmed
-`/var/cache/apk`, locales, fonts and `apk-dist`, none of which changes what runs.
-What is kept is the shape of the install — `base-full` plus a small package set.
-
-## What actually cost time
-
-- **`apk` refuses the entire transaction** if one package name does not exist
-  (`pam-devel` does not; it is `linux-pam-devel`), and that happens minutes after
-  the disk was wiped. The installer now checks every name against the index
-  before touching the disk.
-- **Chimera has no `/etc/pam.d`** — PAM services live in `/usr/lib/pam.d`.
-  Writing to the FHS path fails silently, and the lock screen simply never
-  authenticates.
-- **`sbctl` only signs `*.efi`** — the temporary `.chimera.efi.new` was ignored,
-  leaving the old image in place while the script reported success.
-- **`apk-dist` duplicates modules** during `booster build`, which fails with
-  `key snd_usb_audio maps to multiple values`. It has to be moved aside first.
-- **`swc` needs a render node**, and a VM with a `vga`/bochs device only has
-  `card0`. This was mistaken for a kmscon conflict for a while.
-- **A truncated substitution** (`INITRAMFS_TYPE="booste"`) once made the kernel
-  hook fall through to the wrong branch and report success while the UKI kept the
-  old initrd. The installer now greps every substituted value and aborts if one
-  does not match.
+manager is not needed to draw pixels. It is needed for everything around them:
+`/run/user/<uid>`, the session bus, polkit, pipewire audio, notifications and
+gvfs mounting. Without elogind those exist only while the compositor happens to
+create them, and an application that asks for them gets nothing.
 
 ## Can I use it on a machine that already boots another distro?
 

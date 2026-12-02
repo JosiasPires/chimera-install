@@ -58,7 +58,7 @@ while kmscon keeps tty1. `~/start-gui.sh` runs `kmscon-launch-gui`, which sends
 kmscon an escape asking it to release the GPU first — that matters for
 compositors that grab the *current* VT (sway through libseat), less so here.
 
-Two details that cost time: `--seats` does not exist in kmscon v10 (the flag is
+Two details worth knowing: `--seats` does not exist in kmscon v10 (the flag is
 `--libseat`, and passing it explicitly fails with *not connected to seat
 manager*, so no flags are used), and `tty0` is an alias for the current VT, not
 a VT of its own.
