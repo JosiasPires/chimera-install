@@ -316,6 +316,13 @@ def main():
     # not under a 0700 directory: libvirt-qemu has to read the images
     base = os.environ.get("CHIMERA_TEST_DIR", os.path.expanduser("~/VMs/chimera-test"))
     os.makedirs(base, mode=0o755, exist_ok=True)
+    # A full disk does not fail loudly here: qcow2 keeps growing until the guest
+    # or this script dies with ENOSPC halfway through an install. Check first.
+    need = args.disk + 6                      # GiB, plus headroom for snapshots
+    free = shutil.disk_usage(base).free // (1024 ** 3)
+    if free < need:
+        sys.exit(f"not enough space in {base}: {free} GiB free, {need} GiB needed "
+                 f"(disk {args.disk} GiB + 6); clean up with 'make clean'")
     args.workdir = tempfile.mkdtemp(prefix="chimera-test-", dir=base)
     os.chmod(args.workdir, 0o755)
     print(f"workspace: {args.workdir}")
@@ -331,10 +338,17 @@ def main():
     rc = phase1(args, vnc_port(args.name, args.vnc_port))
     if rc == 0 and args.phase2 and not args.check_only:
         rc = phase2(args)
-    print(f"logs in {args.workdir}")
     if not args.keep:
         run(LV + ["destroy", args.name], check=False)
         run(LV + ["undefine", args.name, "--nvram"], check=False)
+        if rc == 0:
+            shutil.rmtree(args.workdir, ignore_errors=True)
+        else:
+            # keep a failed run for inspection, but say so: these are ~5 GiB each
+            print(f"kept the failed workspace: {args.workdir} "
+                  f"({os.path.getsize(os.path.join(args.workdir, 'disk.qcow2')) // 2**30} GiB)")
+    else:
+        print(f"logs in {args.workdir}")
     return rc
 
 
