@@ -145,25 +145,81 @@ está EOL.
 
 ---
 
+## 1.15 O bug que comia a última letra (`${line%\r}`)
+
+O parser do arquivo de respostas fazia `line=${line%\r}`. Em shell POSIX o
+`\r` é o escape de `r`, então o comando remove um **"r" final** — não um CR.
+`INITRAMFS=booster` virava `booste`, a comparação `[ "$INITRAMFS" = booster ]`
+falhava, o instalador caía no ramo do initramfs-tools e a UKI saía com 79 MB em
+vez de 25 MB. Era exatamente o `boot: … initramfs: booste` que o resumo imprimia.
+
+Reproduzido isolando a função com `sh` e `mksh`:
+
+```
+antes:  INITRAMFS=[booste]
+depois: INITRAMFS=[booster]
+```
+
+Qualquer valor terminado em "r" era afetado. Trocado por
+`line=$(printf '%s' "$line" | tr -d '\r')`.
+
+## 1.16 `sbctl_ensure_keys` nunca era chamada
+
+A reordenação da rodada anterior levou junto a chamada: a função existia e
+ninguém a invocava. O log da instalação mostra a consequência exata —
+`open /var/lib/sbctl/keys/db/db.key: no such file or directory` em cada
+`sbctl sign`, com o install seguindo até o fim e produzindo UKIs **sem
+assinatura**. Chamada restaurada antes de `install_bootloader`.
+
+## 1.17 A UKI de resgate (e a de fallback) não era assinada
+
+`install_efistub` e `install_uki` assinavam só a imagem primária e a cópia
+removível. Com Secure Boot, o caminho de recuperação que o instalador promete é
+justamente o que o firmware recusa. As duas passaram a ser assinadas.
+
+Medido no ESP depois da instalação (tabela de certificado do PE):
+
+```
+chimera.efi          25 MiB  cert=2104 -> ASSINADO
+chimera-rescue.efi   75 MiB  cert=2104 -> ASSINADO
+```
+
+## 1.18 `sbctl sign -s` em arquivo já assinado não grava o banco
+
+`sbctl` retorna `ErrAlreadySigned` **antes** de escrever a base, então assinar o
+nome temporário e depois "registrar" o final não registrava nada: `list-files`
+ficava apontando para um caminho que deixou de existir. Agora o rename acontece
+primeiro (é atômico, o caminho de boot nunca vê arquivo parcial) e a assinatura
+com `-s` é feita no caminho final.
+
+## 1.19 `ble.sh` falhava sempre: Chimera não tem `make`
+
+O log traz `make: not found` e o `warn` de instalação do ble.sh. Passou a usar
+`gmake`.
+
+---
+
 ## 2. Aberto, com a severidade e o teste que fecha
+
 
 ### Alto
 
-- **UKI de resgate não é assinada** quando `TWO_PHASE=no`
-  (`install_efistub` e `install_uki` assinam só a primária). Com Secure Boot o
-  caminho de resgate prometido é recusado pelo firmware; o hook de refresh
-  conserta, mas só no próximo upgrade de kernel. Fechar: build com `--sb`,
-  `sbctl verify` em `chimera-rescue.efi`.
-- **`sbctl_ensure_keys` roda antes de `install_bootloader`**: inscreve as chaves
-  em setup mode antes de existir imagem assinada. Se algo falhar depois, a
-  própria mídia live deixa de bootar. Fechar: rodar a fase 1 com `--sb` e
-  inspecionar a ordem de `efibootmgr`/`sbctl status` ao final.
-- **`sbctl sign -s` sobre arquivo já assinado é no-op silencioso**
-  (`ErrAlreadySigned` retorna antes de gravar o banco), então a UKI primária
-  pode nunca entrar no `sbctl list-files`. Fechar: `sbctl list-files` depois de
-  um install limpo.
-- **`summary()` afirma que a fase 1 boota uma UKI não assinada** — o código e o
-  commit `d2de283` dizem o contrário. É texto, mas é a frase em que o usuário
+- **A máquina instalada não boota no harness, e isso não é Secure Boot.** Com o
+  ESP completo (kernel, `booster-<kver>.img`, `chimera.efi` 25 MiB assinada,
+  `chimera-rescue.efi` assinada, `BOOTX64.EFI`), o firmware para no splash do
+  TianoCore: nada no serial (`console=tty0 console=ttyS0` está no `.cmdline`),
+  nenhuma atualização de vídeo, CPU praticamente ociosa. Reproduzido com
+  `OVMF_CODE.secboot` e com o `OVMF_CODE` comum, com NVRAM nova (setup mode) e
+  com as chaves inscritas — então não é assinatura, não é inscrição e não é
+  enrolamento: o firmware não entrega o controle. Fechar exige ligar o OVMF de
+  debug (`-global isa-debugcon`) ou testar o mesmo ESP numa máquina real; é o
+  próximo passo e **não** foi resolvido nesta rodada.
+- **`sbctl_ensure_keys` roda antes de `install_bootloader`**: cria as chaves
+  (não inscreve mais), o que é necessário para assinar. A inscrição continua em
+  `sign_efi_files`/fase 2. Verificado no código; falta exercitar o fluxo de duas
+  fases com `--sb`.
+- **`summary()` afirma que a fase 1 boota uma UKI não assinada** — o código
+  assina com chaves ainda não inscritas. É texto, mas é a frase em que o usuário
   decide usar `--sb`.
 
 ### Médio
