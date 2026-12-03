@@ -606,7 +606,7 @@ EOF
     KERNEL=$MENU_RESULT
 
     menu "Initramfs" "Which initramfs generator?" "$INITRAMFS" \
-        "booster|booster, built from source (small, fast, LUKS aware)" \
+        "booster|booster (small, fast, LUKS aware; prebuilt when available)" \
         "initramfs-tools|Chimera default (safe fallback)"
     INITRAMFS=$MENU_RESULT
     DROP_INITRAMFS_TOOLS=no
@@ -4674,9 +4674,14 @@ write_install_summary() {
                 echo "missing:   $_p"
             fi
         done
-        # booster is built from source, not installed as a package
+        # booster comes from the prebuilt repository when it has it, and is
+        # built from source otherwise
         if [ -x "$TARGET/usr/bin/booster" ]; then
-            echo "installed: booster (built from source)"
+            if tchroot "apk info -e booster >/dev/null 2>&1"; then
+                echo "installed: booster (package)"
+            else
+                echo "installed: booster (built from source)"
+            fi
         else
             echo "missing:   booster"
         fi
