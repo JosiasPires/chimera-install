@@ -2628,10 +2628,11 @@ prebuilt_add() {
     _round=0
     while [ "$_round" -lt 4 ]; do
         _round=$((_round + 1))
-        rm -f "$TARGET/tmp/ov.err"
-        tchroot "apk add --repository '$_prepo' $_ptrust $_pal 2>/tmp/ov.err" && return 0
-        _pmiss=$(sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' \
-                 "$TARGET/tmp/ov.err" 2>/dev/null | sort -u | tr '\n' ' ')
+        # streamed, so a refusal from apk is visible instead of only in the log
+        tchroot_stream "apk add --repository '$_prepo' $_ptrust $_pal" && return 0
+        _pmiss=$(tail -80 "$LOG" 2>/dev/null |
+                 sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' |
+                 sort -u | tr '\n' ' ')
         [ -n "$_pmiss" ] || return 1
         for _pm in $_pmiss; do
             case $_pm in
@@ -2684,30 +2685,28 @@ install_wayland_stack_prebuilt() {
         warn "no repository key: the overlay is installed untrusted"
     fi
 
-    # 1. proper apk repository: APKINDEX.tar.gz must be a real gzip stream.
-    # Then apk knows the packages, records them and can upgrade them later.
-    # A v2 index is a gzip tar, a v3 one is ADB (it starts with "ADBd" and tar
-    # refuses it). apk reads both as a repository; only the old test did not.
-    if tchroot "curl -fsSL -o /tmp/APKINDEX.tar.gz '$_base/APKINDEX.tar.gz' &&
-                 { tar -tzf /tmp/APKINDEX.tar.gz >/dev/null 2>&1 ||
-                   apk adbdump /tmp/APKINDEX.tar.gz >/dev/null 2>&1; }"; then
-        # apk only accepts a repository without --allow-untrusted when the index
-        # itself carries a signature, so check before dropping the flag
-        if tchroot "{ tar -tzf /tmp/APKINDEX.tar.gz 2>/dev/null ||
-                      apk adbdump /tmp/APKINDEX.tar.gz 2>/dev/null; } | grep -q '.SIGN'"; then
-            prebuilt_add "$_pk" "$_repo" "$_trust" ||
-                die "could not install the stack from $_repo"
-            info "installed a signed repository: $_pk"
+    # Try the repository first and let apk answer. The old version downloaded
+    # the index, sniffed it with tar/adbdump and grepped for .SIGN before
+    # trusting apk to do the same -- and when any of that sniffing failed it
+    # took the .apk-listing fallback, which needs a gh-pages branch that an
+    # Actions-deployed Pages site does not have.
+    if prebuilt_add "$_pk" "$_repo" "$_trust"; then
+        if [ -z "$_trust" ]; then
+            info "installed from the signed repository $_base: $_pk"
         else
-            prebuilt_add "$_pk" "$_repo" "--allow-untrusted" ||
-                die "could not install the stack from $_repo"
-            info "installed from an unsigned repository ($_base): $_pk"
+            info "installed from $_base (untrusted): $_pk"
         fi
-        tchroot "rm -f /tmp/APKINDEX.tar.gz"
         install_luciole_prebuilt
         finish_wayland_stack
         return 0
     fi
+    if [ -z "$_trust" ] && prebuilt_add "$_pk" "$_repo" "--allow-untrusted"; then
+        warn "the repository key did not verify; installed untrusted from $_base"
+        install_luciole_prebuilt
+        finish_wayland_stack
+        return 0
+    fi
+    warn "apk could not install from $_repo; trying the .apk file listing"
     warn "$_base has no usable APKINDEX.tar.gz; listing the .apk files instead"
 
     # 2. fallback for a plain file listing on a GitHub Pages host: derive the API
@@ -2720,6 +2719,8 @@ install_wayland_stack_prebuilt() {
             _dir=$(printf '%s' "$_base" |
                 sed -n 's|https://[^/]*/[^/]*/\(.*\)|\1|p')
             [ -n "$_ghrepo" ] &&
+                # the ref is only a hint: an Actions-deployed Pages site has no
+                # gh-pages branch, and the files live in the artifact, not the repo
                 _api="https://api.github.com/repos/$_ghrepo/contents/$_dir?ref=gh-pages"
             ;;
     esac
