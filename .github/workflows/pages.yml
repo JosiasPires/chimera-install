@@ -25,6 +25,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write      # needed to drop a stale "github-pages" artifact before upload
 
 concurrency:
   group: pages
@@ -290,6 +291,21 @@ jobs:
           name: apks
           path: public
       - uses: actions/configure-pages@v5
+      # upload-pages-artifact always names its output "github-pages", and
+      # deploy-pages refuses to run when the run holds two of them. A retried
+      # deploy job therefore poisons the run: delete any previous one first.
+      - name: drop a stale pages artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          api="https://api.github.com/repos/${{ github.repository }}"
+          ids=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+                 "$api/actions/runs/${{ github.run_id }}/artifacts?per_page=100" |
+                 python3 -c "import json,sys; print(' '.join(str(a['id']) for a in json.load(sys.stdin).get('artifacts',[]) if a['name']=='github-pages'))")
+          for id in $ids; do
+            echo "deleting stale github-pages artifact $id"
+            curl -s -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/$id"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
