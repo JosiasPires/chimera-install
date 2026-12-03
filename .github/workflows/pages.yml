@@ -111,16 +111,43 @@ jobs:
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
         run: |
-          if [ -n "$APK_SIGN_KEY" ]; then
-            mkdir -p etc/keys
-            printf '%s\n' "$APK_SIGN_KEY" > etc/keys/ci.rsa
-            chmod 600 etc/keys/ci.rsa
-            openssl rsa -in etc/keys/ci.rsa -pubout -out etc/keys/ci.rsa.pub 2>/dev/null
-            printf '[signing]\nkey = ci.rsa\n' > etc/config.ini
-            echo "::notice title=signing key::stable key from APK_SIGN_KEY (ci.rsa)"
-          else
+          # A secret is pasted through a web form, so the three usual shapes all
+          # have to work: the PEM as-is, the PEM collapsed onto one line (with
+          # literal \n), and a base64 of the PEM. A bad secret must not take the
+          # whole deploy down either -- it is reported and the build falls back to
+          # a generated key, keeping the site and the repository publishable.
+          set +e
+          if [ -z "$APK_SIGN_KEY" ]; then
             echo "::warning title=signing key::APK_SIGN_KEY is not set; cbuild keygen generates a new key every run, so the repository key rotates on each deploy"
+            exit 0
           fi
+          mkdir -p etc/keys
+          printf '%s\n' "$APK_SIGN_KEY" > etc/keys/raw
+          echo "secret: $(wc -c < etc/keys/raw) bytes, first line: $(head -1 etc/keys/raw | cut -c1-40)"
+
+          if grep -q "BEGIN" etc/keys/raw; then
+            cp etc/keys/raw etc/keys/ci.rsa
+          else
+            base64 -d etc/keys/raw > etc/keys/ci.rsa 2>/dev/null || cp etc/keys/raw etc/keys/ci.rsa
+          fi
+          key_ok() { openssl rsa -in "$1" -noout -check >/dev/null 2>&1; }
+          # newlines flattened into the two characters \ and n
+          if ! key_ok etc/keys/ci.rsa; then
+            sed 's/\\n/\n/g' etc/keys/raw > etc/keys/flat.rsa
+            key_ok etc/keys/flat.rsa && mv etc/keys/flat.rsa etc/keys/ci.rsa
+          fi
+          if ! key_ok etc/keys/ci.rsa; then
+            echo "::error title=signing key::APK_SIGN_KEY is not a usable RSA private key. The step checked a PEM (multi-line or one line) and a base64 of it; a public key or a truncated paste fails here. Publishing with a freshly generated key instead, so the repository key rotates."
+            # never echo the value itself: a malformed private key would leak here
+            echo "secret: $(wc -c < etc/keys/raw) bytes, starts with: $(head -c 27 etc/keys/raw)"
+            rm -f etc/keys/raw etc/keys/ci.rsa
+            exit 0
+          fi
+          chmod 600 etc/keys/ci.rsa
+          openssl rsa -in etc/keys/ci.rsa -pubout -out etc/keys/ci.rsa.pub 2>/dev/null
+          printf '[signing]\nkey = ci.rsa\n' > etc/config.ini
+          rm -f etc/keys/raw
+          echo "::notice title=signing key::stable key from APK_SIGN_KEY (ci.rsa), sha256 $(openssl dgst -sha256 etc/keys/ci.rsa.pub | sed 's/^.*= //')"
 
       # Sources are fetched from codeberg/git.sr.ht and those forges rate limit
       # the shared runner IP (HTTP 429), which fails the fetch and everything that
