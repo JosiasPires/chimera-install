@@ -222,7 +222,17 @@ jobs:
         # unsigned index and forces every client into --allow-untrusted.
         run: |
           mkdir -p public/apk/user/x86_64 public/apk/keys
-          ./cbuild index user
+          set +e
+          # no argument: `cbuild index user` treats "user" as a path and answers
+          # "repository 'user' does not exist"; with none it walks every repo
+          # cbuild knows (packages/user, packages/user/debug)
+          out=$(./cbuild index 2>&1); rc=$?
+          printf '%s\n' "$out" | tail -15
+          if [ "$rc" -ne 0 ]; then
+            printf '::error title=cbuild index::%s\n' \
+              "$(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-400)"
+            exit "$rc"
+          fi
           find cports/packages -name '*.apk' -exec cp {} public/apk/user/x86_64/ \;
           cp cports/packages/user/x86_64/APKINDEX.tar.gz public/apk/user/x86_64/
           # the client needs a key file whose basename matches the name apk put
