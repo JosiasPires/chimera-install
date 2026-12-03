@@ -1581,8 +1581,9 @@ build_booster() {
     _booster_ready=no
     if [ "$DESKTOP_SOURCE" = prebuilt ] && [ -n "$PREBUILT_REPO" ]; then
         msg "Installing booster from the prebuilt repository"
-        if prebuilt_add "booster" "$(prebuilt_base)" "" ||
-           prebuilt_add "booster" "$(prebuilt_base)" "--allow-untrusted"; then
+        # a chave precisa estar aqui: o passo do stack só roda depois
+        prebuilt_install_key
+        if prebuilt_add "booster" "$(prebuilt_base)" "$_PB_TRUST"; then
             _booster_ready=yes
         else
             warn "booster is not in the prebuilt repository; building it from source"
@@ -2647,6 +2648,45 @@ install_luciole_prebuilt() {
 # apk refuses the whole transaction when one name is unknown, and the overlay
 # can lag behind this script (a package added here, published by the next CI
 # run), which used to abort an install that was otherwise fine.
+# Instala a chave do repositório prebuilt no alvo e deixa o resultado em
+# _PB_TRUST ("" = confiável, "--allow-untrusted" = sem chave).
+#
+# Roda no máximo uma vez por instalação, e de propósito antes do primeiro uso:
+# booster e wallust são instalados ANTES do passo do stack, que era quem baixava
+# a chave -- por isso eles caíam em "untrusted signature" mesmo com o índice
+# assinado. Idempotente, para poder ser chamada de qualquer um dos passos.
+_PB_KEY_DONE=no
+prebuilt_install_key() {
+    [ "$_PB_KEY_DONE" = yes ] && return 0
+    _PB_TRUST="--allow-untrusted"
+    _pkbase=$PREBUILT_REPO
+    # apk casa a assinatura com um arquivo de chave cujo nome é o que ele lê no
+    # índice, então o nome é publicado ao lado das chaves (/NAME) e o arquivo é
+    # salvo exatamente com ele. Tudo dentro do alvo: o fetch do live pode falhar
+    # calado, e o Chimera guarda as chaves em /usr/lib/apk/keys, não em /etc.
+    _keys="${_pkbase%/user/*}/keys"
+    _kname=""
+    if [ -n "$PREBUILT_KEY" ]; then
+        _kname=${PREBUILT_KEY##*/}
+        _kurl=$PREBUILT_KEY
+    else
+        # curl chega com o conjunto de pacotes; fetch (chimerautils) cobre a
+        # janela em que a chave é buscada antes de o curl existir
+        _kname=$(tchroot_out "curl -fsSL '$_keys/NAME' 2>/dev/null || fetch -qo - '$_keys/NAME'" 2>/dev/null |
+                 tr -d '\r' | head -1)
+        _kurl="$_keys/$_kname"
+    fi
+    if [ -n "$_kname" ] &&
+       tchroot "mkdir -p /usr/lib/apk/keys && { curl -fsSL -o '/usr/lib/apk/keys/$_kname' '$_kurl' || fetch -qo '/usr/lib/apk/keys/$_kname' '$_kurl'; }"; then
+        _PB_TRUST=""
+        info "repository key installed: /usr/lib/apk/keys/$_kname"
+    else
+        warn "no repository key: the overlay is installed untrusted"
+    fi
+    _PB_KEY_DONE=yes
+    return 0
+}
+
 prebuilt_add() {
     _pal="$1"; _prepo=$2; _ptrust=$3
     _round=0
@@ -2708,39 +2748,17 @@ install_wayland_stack_prebuilt() {
     [ "$SWIV" = yes ] && _pk="$_pk swiv"
     { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
 
-    # A signed repository is the goal; --allow-untrusted stays as the fallback
-    # for overlays that publish packages without a key.
-    _trust="--allow-untrusted"
-    # apk matches the signature against a key file whose basename is the name it
-    # finds in the index, so the name is published next to the keys (/NAME) and
-    # the file is saved under exactly that name
-    _keys="${_base%/user/*}/keys"
-    # Both steps run inside the target: it always has curl, while the live
-    # system's fetch may fail without a word, and Chimera keeps its own keys in
-    # /usr/lib/apk/keys (that is where apk looks), not /etc/apk/keys.
-    _kname=""
-    if [ -n "$PREBUILT_KEY" ]; then
-        _kname=${PREBUILT_KEY##*/}
-        _kurl=$PREBUILT_KEY
-    else
-        _kname=$(tchroot_out "curl -fsSL '$_keys/NAME'" 2>/dev/null | tr -d '\r' | head -1)
-        _kurl="$_keys/$_kname"
-    fi
-    if [ -n "$_kname" ] &&
-       tchroot "mkdir -p /usr/lib/apk/keys && curl -fsSL -o '/usr/lib/apk/keys/$_kname' '$_kurl'"; then
-        _trust=""
-        info "repository key installed: /usr/lib/apk/keys/$_kname"
-    else
-        warn "no repository key: the overlay is installed untrusted"
-    fi
+    # a chave já pode ter sido instalada por booster/wallust; a função é
+    # idempotente e é ela quem decide entre confiar e --allow-untrusted
+    prebuilt_install_key
+    _trust="$_PB_TRUST"
 
     # Try the repository first and let apk answer. The old version downloaded
     # the index, sniffed it with tar/adbdump and grepped for .SIGN before
     # an older overlay may not carry the AMD variant: install it on its own and
     # fall back to the main package instead of ending up without neuwld at all
     if [ "$_nwpkg" = neuwld-amd ]; then
-        if prebuilt_add "neuwld-amd" "$_repo" "$_trust" ||
-           prebuilt_add "neuwld-amd" "$_repo" "--allow-untrusted"; then
+        if prebuilt_add "neuwld-amd" "$_repo" "$_trust"; then
             info "neuwld-amd installed (notjustamdgpu: intel, nouveau and amdgpu)"
         else
             warn "neuwld-amd is not in the repository; using neuwld (no AMD backend)"
@@ -2972,10 +2990,8 @@ install_wallust() {
     _wgot=no
     if [ "$DESKTOP_SOURCE" = prebuilt ] && [ -n "$PREBUILT_REPO" ] && tchroot "command -v apk >/dev/null 2>&1"; then
         msg "Installing wallust from the prebuilt repository"
-        # the key is installed by the stack step, which runs later: try trusted,
-        # then untrusted, so this never depends on that ordering
-        if prebuilt_add "wallust" "$(prebuilt_base)" "" ||
-           prebuilt_add "wallust" "$(prebuilt_base)" "--allow-untrusted"; then
+        prebuilt_install_key
+        if prebuilt_add "wallust" "$(prebuilt_base)" "$_PB_TRUST"; then
             _wgot=yes
         else
             warn "wallust is not in the prebuilt repository; building it from source"
