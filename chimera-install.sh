@@ -1188,7 +1188,9 @@ package_list() {
     # leaves you without the cargo binary ("cargo: not found")
     # rust + cargo are separate packages, and cargo needs a C linker: Chimera
     # ships clang, not `cc`, so the linker has to be pointed at clang explicitly
-    [ "$WALLUST" = yes ] && _pkgs="$_pkgs rust cargo llvm-clang binutils"
+    # the Rust toolchain is only needed when wallust is compiled here
+    [ "$WALLUST" = yes ] && [ "$DESKTOP_SOURCE" != prebuilt ] &&
+        _pkgs="$_pkgs rust cargo llvm-clang binutils"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # wawa (wallpaper) is not in main: it comes from the prebuilt overlay or
     # from cports. wbg was dropped -- it needs wl_output.scale, which neuswc
@@ -2913,13 +2915,29 @@ BASHP
 # programs that read a generated file
 install_wallust() {
     [ "$WALLUST" = yes ] || return 0
-    msg "Building wallust"
-    tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" || {
-        warn "could not clone wallust, skipping it"; return 0; }
-    tchroot "cd /usr/local/src/wallust && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang CC=clang cargo build --release" ||
-        warn "wallust build failed (cargo), skipping it"; return 0
-    tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" || {
-        warn "could not install wallust"; return 0; }
+    # wallust is published in the prebuilt overlay: a cargo build pulls the whole
+    # Rust toolchain into the target and takes minutes, for a 2 MB binary
+    _wgot=no
+    if [ "$DESKTOP_SOURCE" = prebuilt ] && [ -n "$PREBUILT_REPO" ] && tchroot "command -v apk >/dev/null 2>&1"; then
+        msg "Installing wallust from the prebuilt repository"
+        # the key is installed by the stack step, which runs later: try trusted,
+        # then untrusted, so this never depends on that ordering
+        if prebuilt_add "wallust" "$(prebuilt_base)" "" ||
+           prebuilt_add "wallust" "$(prebuilt_base)" "--allow-untrusted"; then
+            _wgot=yes
+        else
+            warn "wallust is not in the prebuilt repository; building it from source"
+        fi
+    fi
+    if [ "$_wgot" = no ]; then
+        msg "Building wallust"
+        tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" || {
+            warn "could not clone wallust, skipping it"; return 0; }
+        tchroot "cd /usr/local/src/wallust && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang CC=clang cargo build --release" ||
+            warn "wallust build failed (cargo), skipping it"; return 0
+        tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" || {
+            warn "could not install wallust"; return 0; }
+    fi
 
     _h=""
     if [ -n "$USER_NAME" ]; then
