@@ -37,8 +37,8 @@ LOG=/tmp/chimera-install.log
 
 DISK=""
 FIRMWARE="auto"          # auto|uefi|bios
-SWAP_SIZE="0"            # 0 = none, otherwise e.g. 4G
-ZRAM="no"                # yes = compressed RAM swap via dinit-zram
+SWAP_SIZE="0"            # always 0: the only swap is zram (no disk partition)
+ZRAM="yes"               # yes = compressed RAM swap via dinit-zram (the only swap)
 ZRAM_FRAC="4"            # size = ram / ZRAM_FRAC
 FDE="no"
 FDE_PASS=""
@@ -58,7 +58,8 @@ USER_PASS=""
 USER_GROUPS="wheel,video,input,render,audio,network"
 USER_SHELL="/bin/bash"
 NETSTACK="iwd"           # iwd|networkmanager|none
-GRUB_SERIAL="yes"
+GRUB_SERIAL="no"          # yes = console=ttyS0,115200 + a getty on the serial port
+                          # (headless boxes and VMs driven by `virsh console`); answer-file only
 DESKTOP="yes"
 DRM_DRIVER="amdgpu"      # amdgpu|intel|nouveau
 DESKTOP_SOURCE="git"     # git|cports
@@ -87,24 +88,21 @@ WALLPAPER="yes"           # no = do not download a wallpaper at all
 WAYLAND_IMPL="libwayland" # libwayland|freeway
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
-NOTIFIER="mako"           # mako|dunst|none (dunst is X11-only in Chimera)
-DUNST=""                  # legacy alias: DUNST=yes in an answer file -> dunst
-MOJITO="no"               # status bar, built from git with gmake
-CHUM="no"                 # screen area selection for screenshots (git)
-SWIV="no"                 # image viewer (git)
-HST="no"                  # terminal (git)
-WAWA="no"                 # wallpaper setter (git)
-SPACEMONO="no"            # SpaceMono Nerd Font (release asset, not packaged)
-ROFI_EMOJI="no"           # rofi emoji picker (rofi script mode + wl-copy)
+NOTIFIER="mako"           # mako|none (dunst is X11-only in Chimera and is gone)
+MOJITO="yes"              # status bar, built from git with gmake
+CHUM="yes"                # screen area selection for screenshots (git)
+SWIV="yes"                # image viewer (git)
+WAWA="yes"                # wallpaper setter (git)
+SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
+ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 BROWSER="none"            # none|librewolf (super+f)
-PPD="no"                  # power-profiles-daemon (power-saver/balanced/performance)
-WLR_RANDR="no"            # wlr-randr (output mode/scale/rotation control)
-KMSCON="no"               # kmscon: userspace console on a spare VT
-SSHD="no"                    # yes = enable sshd
-SYSLOG="no"                  # yes = enable syslog-ng (/var/log/messages)
+PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
+WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
+SSHD="yes"                   # yes = enable sshd
+SYSLOG="yes"                 # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
-SCREENLOCK="no"              # yes = build swaylock 1.7 (--layer-shell) + super+l
+SCREENLOCK="yes"             # yes = build physlock (VT lock with PAM) + super+l
 CPORTS_TEMPLATES="no"        # yes = write cports templates + build script into the target
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
 # prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
@@ -207,9 +205,18 @@ have_dialog() {
 
 # ask <varname> <question> [default]
 ask() {
+    _var=$1
     _q=$2
     _d=${3-}
-    if [ -n "$_d" ]; then
+    if have_dialog; then
+        # every prompt goes through dialog: a wizard that switches between the
+        # blue TUI and a plain console line reads as two different programs
+        REPLY=$(dialog --backtitle "chimera-install $VERSION" --title "chimera-install" \
+            --inputbox "$_q" 10 72 "$_d" 3>&1 1>&2 2>&3 3>/dev/tty) ||
+            die "aborted by user"
+        [ -n "$REPLY" ] || REPLY=$_d
+        [ -n "$REPLY" ] || die "$_q is required"
+    elif [ -n "$_d" ]; then
         in_tty "$_q [$_d]: "
         [ -n "$REPLY" ] || REPLY=$_d
     else
@@ -217,28 +224,63 @@ ask() {
         while [ -z "$REPLY" ]; do in_tty "$_q (required): "; done
     fi
     log "answer $_q = $REPLY"
-    eval "$1=\$REPLY"
+    eval "$_var=\$REPLY"
 }
 
 # ask_secret <varname> <question>  (asked twice, never logged)
 ask_secret() {
+    _var=$1
+    _q=$2
+    if have_dialog; then
+        while :; do
+            _s1=$(dialog --backtitle "chimera-install $VERSION" --title "chimera-install" \
+                --insecure --passwordbox "$_q" 10 72 3>&1 1>&2 2>&3 3>/dev/tty) ||
+                die "aborted by user"
+            [ -n "$_s1" ] || { warn "empty value not allowed"; continue; }
+            _s2=$(dialog --backtitle "chimera-install $VERSION" --title "chimera-install" \
+                --insecure --passwordbox "$_q (again)" 10 72 3>&1 1>&2 2>&3 3>/dev/tty) ||
+                die "aborted by user"
+            [ "$_s1" = "$_s2" ] && break
+            warn "values do not match, try again"
+        done
+        eval "$_var=\$_s1"
+        log "answer $_q = <hidden>"
+        return 0
+    fi
     while :; do
-        in_tty_secret "$2: "
+        in_tty_secret "$_q: "
         _s1=$REPLY
         [ -n "$_s1" ] || { warn "empty value not allowed"; continue; }
-        in_tty_secret "$2 (again): "
+        in_tty_secret "$_q (again): "
         [ "$_s1" = "$REPLY" ] && break
         warn "values do not match, try again"
     done
-    eval "$1=\$_s1"
-    log "answer $2 = <hidden>"
+    eval "$_var=\$_s1"
+    log "answer $_q = <hidden>"
 }
 
 yesno() {
     _q=$1
     _d=${2-no}
-    in_tty "$_q [$_d]: "
-    [ -n "$REPLY" ] || REPLY=$_d
+    if have_dialog; then
+        if [ "$_d" = yes ]; then
+            dialog --backtitle "chimera-install $VERSION" --title "chimera-install" \
+                --yes-label "Yes" --no-label "No" --yesno "$_q" 10 72 \
+                3>&1 1>&2 2>&3 3>/dev/tty
+        else
+            dialog --backtitle "chimera-install $VERSION" --title "chimera-install" \
+                --defaultno --yes-label "Yes" --no-label "No" --yesno "$_q" 10 72 \
+                3>&1 1>&2 2>&3 3>/dev/tty
+        fi
+        case $? in
+            0) REPLY=yes ;;
+            1) REPLY=no ;;
+            *) die "aborted by user" ;;
+        esac
+    else
+        in_tty "$_q [$_d]: "
+        [ -n "$REPLY" ] || REPLY=$_d
+    fi
     log "answer $_q = $REPLY"
     case $REPLY in
         y|Y|yes|YES|s|S|sim) return 0 ;;
@@ -297,7 +339,7 @@ usage: $PROGNAME [options]
   -h        this help
 
 Answer file keys:
-  DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
+  DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
   INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
   GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
   USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
@@ -322,26 +364,20 @@ load_answers() {
         key=${line%%=*}
         val=${line#*=}
         case $key in
-            DISK|FIRMWARE|SWAP_SIZE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
+            DISK|FIRMWARE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
             KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
-            WAYLAND_IMPL|AUTOLOGIN|ROFI|DUNST|NOTIFIER|MOJITO|CHUM|SWIV|HST|WAWA| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|KMSCON|ROFI_EMOJI|BROWSER| \
+            WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER|MOJITO|CHUM|SWIV|WAWA| \
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|ROFI_EMOJI|BROWSER| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
         esac
     done <"$ANSWERS"
-    # DUNST=yes/no is the old spelling; keep old answer files working
-    case ${DUNST:-} in
-        yes) NOTIFIER=dunst ;;
-        no)  [ "$NOTIFIER" = dunst ] && NOTIFIER=mako ;;
-        "")  : ;;
-    esac
     log "loaded answers from $ANSWERS"
 }
 
@@ -416,17 +452,28 @@ EOS
 # ---------------------------------------------------------------------------
 list_disks() {
     for sysd in /sys/block/*; do
-        dev=/dev/${sysd##*/}
-        case ${sysd##*/} in
-            loop*|sr*|ram*|zram*|dm-*|md*) continue ;;
+        name=${sysd##*/}
+        dev=/dev/$name
+        case $name in
+            loop*|sr*|ram*|zram*|dm-*|md*|nbd*) continue ;;
         esac
         [ -b "$dev" ] || continue
         size=$(cat "$sysd/size" 2>/dev/null || echo 0)
         [ "$size" -gt 8388608 ] || continue
+        # anything currently mounted is the live medium, not a candidate
+        lsblk -nlo MOUNTPOINT "$dev" 2>/dev/null | grep -q . && continue
         model=$(cat "$sysd/device/model" 2>/dev/null | tr -s ' ' | sed 's/ *$//')
-        gib=$(printf '%s' "${size}" | awk '{printf "%.0f", $1*512/1073741824}')
-        mount | grep -q "^$dev" && continue
-        printf '%s|%s GiB %s\n' "$dev" "$gib" "${model:-unknown}"
+        if [ -z "$model" ]; then
+            case $name in
+                vd*)     model="virtio disk" ;;
+                nvme*)   model="NVMe" ;;
+                sd*)     model="SCSI/SATA disk" ;;
+                mmcblk*) model="eMMC/SD card" ;;
+                *)       model="disk" ;;
+            esac
+        fi
+        gib=$(awk -v s="$size" 'BEGIN{printf "%.0f", s*512/1073741824}')
+        printf '%s|%s GiB, %s\n' "$dev" "$gib" "$model"
     done
 }
 
@@ -479,8 +526,18 @@ wizard() {
     [ -n "$DISK_LIST" ] || die "no usable disk found (need >= 4 GiB)"
 
     if [ -z "$DISK" ]; then
-        menu "Target disk" "Select the disk that will be COMPLETELY ERASED:" \
-            "$(printf '%s' "$DISK_LIST" | head -1 | cut -d'|' -f1)" $DISK_LIST
+        # one argv per item: "$DISK_LIST" unquoted split "/dev/vda|25 GiB, virtio
+        # disk" into three arguments and dialog rendered three bogus rows
+        set --
+        _first=""
+        while IFS= read -r _line; do
+            [ -n "$_line" ] || continue
+            [ -n "$_first" ] || _first=${_line%%|*}
+            set -- "$@" "$_line"
+        done <<EOF
+$DISK_LIST
+EOF
+        menu "Target disk" "Select the disk that will be COMPLETELY ERASED:" "$_first" "$@"
         DISK=$MENU_RESULT
     fi
     [ -b "$DISK" ] || die "not a block device: $DISK"
@@ -498,8 +555,8 @@ wizard() {
     fi
 
     menu "Bootloader" "Which boot path do you want?" "$BOOTLOADER" \
-        "efistub|EFI stub + UKI only, no bootloader (fastest, signable, fully encrypted root)" \
-        "uki|EFI stub + UKI, with a systemd-boot menu on top" \
+        "efistub|UKI on the ESP, loaded directly by the firmware (no bootloader; fully encrypted root)" \
+        "uki|UKI + systemd-boot: a bootloader menu picks between UKIs" \
         "systemd-boot|systemd-boot + kernel/initramfs entries (UEFI)" \
         "grub|GRUB (UEFI or BIOS, most compatible)"
     BOOTLOADER=$MENU_RESULT
@@ -520,12 +577,12 @@ wizard() {
         fi
     fi
 
-    ask SWAP_SIZE "Swap partition size (0 = none)" "$SWAP_SIZE"
-    ZRAM=no
-    yesno "Set up zram (compressed RAM swap)?" yes && {
+    # no disk swap partition: zram is the swap, and it is on unless refused
+    SWAP_SIZE=0
+    yesno "zram as the only swap (compressed RAM, swappiness 100)?" yes && {
         ZRAM=yes
         ask ZRAM_FRAC "zram size as a fraction of RAM (4 = ram/4)" "$ZRAM_FRAC"
-    }
+    } || ZRAM=no
 
     if yesno "Encrypt the root partition with LUKS2 (full disk encryption)?" yes; then
         FDE=yes
@@ -590,11 +647,10 @@ wizard() {
         "none|no networking service"
     NETSTACK=$MENU_RESULT
 
-    if yesno "Set up a serial console in the bootloader?" "$GRUB_SERIAL"; then
-        GRUB_SERIAL=yes
-    else
-        GRUB_SERIAL=no
-    fi
+    # The serial console is a debug/headless feature: it adds console=ttyS0 to
+    # the cmdline and a getty on the port. A desktop with a screen does not need
+    # it, and the question only invited people to say yes to something they would
+    # never use, so it is answer-file only now (GRUB_SERIAL=yes).
 
     if yesno "Build the bswc Wayland stack (neuwld, neuswc, neuipc, bswc)?" "$DESKTOP"; then
         DESKTOP=yes
@@ -619,11 +675,10 @@ wizard() {
         DESKTOP=no
     fi
 
-    if [ "$TWO_PHASE" = no ]; then
-        if yesno "Install in two phases (base now, booster + UKI after the first boot)?" "$TWO_PHASE"; then
-            TWO_PHASE=yes
-        fi
-    fi
+    # Two-phase exists for one reason: cbuild refuses to run as root, so a
+    # desktop built from source has to finish after the first boot. With the
+    # prebuilt overlay there is nothing to defer, so the question is gone; the
+    # answer-file key still works for the cports source path.
 
     if yesno "Install fastfetch with a customised Glenda ASCII logo?" "$FASTFETCH"; then
         FASTFETCH=yes
@@ -656,13 +711,11 @@ wizard() {
         yesno "rofi (application menu, super+a)?" "$ROFI" && ROFI=yes || ROFI=no
         menu "Notifications" "Which notification daemon?" "$NOTIFIER" \
             "mako|mako (Wayland-native, layer-shell, 112 KiB)" \
-            "dunst|dunst (X11 only here: aborts without an X display)" \
             "none|none"
         NOTIFIER=$MENU_RESULT
         yesno "mojito (status bar, built with gmake)?" "$MOJITO" && MOJITO=yes || MOJITO=no
         yesno "chum (drag to select a screen area, used by super+p)?" "$CHUM" && CHUM=yes || CHUM=no
         yesno "swiv (image viewer)?" "$SWIV" && SWIV=yes || SWIV=no
-        yesno "hst (terminal, as an alternative to foot)?" "$HST" && HST=yes || HST=no
         yesno "wawa (wallpaper: fill/fit/spread/stretch/tile)?" "$WAWA" && WAWA=yes || WAWA=no
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
         [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
@@ -671,7 +724,6 @@ wizard() {
             "librewolf|librewolf (Firefox fork, packaged in Chimera)"
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
-        yesno "kmscon (userspace console with real fonts, on a spare VT)?" "$KMSCON" && KMSCON=yes || KMSCON=no
         yesno "screenlock (super+l; builds physlock, a VT lock with PAM)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
     fi
 
@@ -691,14 +743,12 @@ wizard() {
 summary() {
     _fde="no"
     [ "$FDE" = yes ] && _fde="yes (LUKS2)"
-    _swap="none"
-    [ "$SWAP_SIZE" != 0 ] && _swap=$SWAP_SIZE
     _zram="no"
     [ "$ZRAM" = yes ] && _zram="yes (ram/$ZRAM_FRAC, zstd)"
     _user="${USER_NAME:-<none>}"
     _layer="$BOOTLOADER"
-    [ "$BOOTLOADER" = uki ] && _layer="EFI stub + UKI (systemd-boot menu)"
-    [ "$BOOTLOADER" = efistub ] && _layer="EFI stub + UKI, no bootloader"
+    [ "$BOOTLOADER" = uki ] && _layer="UKI + systemd-boot menu"
+    [ "$BOOTLOADER" = efistub ] && _layer="UKI loaded by the firmware (no bootloader)"
     [ "$SECUREBOOT" = yes ] && _layer="$_layer, signed with sbctl"
     if [ "$SECUREBOOT" = yes ] && [ "$TWO_PHASE" = yes ]; then
         info "two-phase + Secure Boot: phase 1 builds and signs the UKI with"
@@ -709,7 +759,7 @@ summary() {
     TEXT="target disk      : $DISK
 firmware         : $FIRMWARE
 boot path        : $_layer
-layout           : GPT, ext4 root, swap=$_swap
+layout           : GPT, ext4 root, no disk swap
 zram             : $_zram
 full disk crypto : $_fde
 kernel           : $KERNEL
@@ -723,7 +773,6 @@ user             : $_user (shell $USER_SHELL)
 network          : $NETSTACK
 wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " ($DESKTOP_SOURCE, neuwld driver: $DRM_DRIVER)" )
 file manager     : $FILEMANAGER
-console          : $( [ "$KMSCON" = yes ] && echo "kmscon on tty1" || echo "agetty + autologin" )
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
 THIS WILL DESTROY ALL DATA ON $DISK."
@@ -1059,7 +1108,6 @@ package_list() {
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
-    [ "$KMSCON" = yes ] && _pkgs="$_pkgs kmscon"
     # wallust is not packaged: it is a Rust program built from source.
     # Chimera splits rust and cargo into two packages -- installing only `rust`
     # leaves you without the cargo binary ("cargo: not found")
@@ -1136,15 +1184,34 @@ install_packages() {
     tchroot "command -v timeout >/dev/null 2>&1" && _have_timeout=yes
     _ok=no
     _try=0
-    while [ "$_try" -lt 3 ] && [ "$_ok" = no ]; do
+    while [ "$_try" -lt 4 ] && [ "$_ok" = no ]; do
         _try=$((_try + 1))
         info "apk add (attempt $_try)"
+        # keep apk's stderr: a single name that does not exist makes apk refuse
+        # the whole transaction, and the message names it. Retrying the same
+        # list three times (what this did before) can never succeed.
+        rm -f "$TARGET/tmp/apk-add.err"
         if [ "$_have_timeout" = yes ]; then
-            tchroot "timeout ${APK_TIMEOUT:-900} apk add $_list" && _ok=yes
+            tchroot "timeout ${APK_TIMEOUT:-900} apk add $_list 2>/tmp/apk-add.err" && _ok=yes
         else
-            tchroot "apk add $_list" && _ok=yes
+            tchroot "apk add $_list 2>/tmp/apk-add.err" && _ok=yes
         fi
-        [ "$_ok" = no ] && warn "apk add attempt $_try failed; retrying"
+        [ "$_ok" = yes ] && break
+
+        _bad=$(sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' \
+               "$TARGET/tmp/apk-add.err" 2>/dev/null | sort -u | tr '\n' ' ')
+        if [ -z "$_bad" ]; then
+            warn "apk add attempt $_try failed; retrying"
+            continue
+        fi
+        warn "dropping names that are not in the repository: $_bad"
+        for _p in $_bad; do
+            case $_p in
+                "$KERNEL"|grub*|systemd-boot*|cryptsetup*|mksh|iwd*|dinit*|bash|dinit-user-spawn)
+                    die "essential package '$_p' does not exist in the repository" ;;
+            esac
+            _list=$(printf '%s\n' $_list | grep -vx "$_p" | tr '\n' ' ')
+        done
     done
     # report what is missing, and abort only for packages the boot needs
     for _p in $_list; do
@@ -2488,7 +2555,6 @@ install_wayland_stack_prebuilt() {
     _repo=$(prebuilt_base)
     _pk="neuwld neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
-    [ "$HST" = yes ] && _pk="$_pk hst"
     { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
 
     # A signed repository is the goal; --allow-untrusted stays as the fallback
@@ -2862,54 +2928,7 @@ T
 
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
 # shell starts the compositor
-# kmscon (userspace console, default in Fedora 45) holds the GPU exclusively:
-# it goes on tty2 so tty1 stays free for the compositor. Running it on tty1
-# requires kmscon-launch-gui, which releases DRM before exec.
-install_kmscon() {
-    [ "$KMSCON" = yes ] || return 0
-    msg "Configuring kmscon as the console"
-    tchroot "apk add kmscon" || { warn "could not install kmscon"; return 0; }
-    mkdir -p "$TARGET/etc/dinit.d"
-    # Measured on kmscon v10.1.2 (Chimera's version):
-    #
-    #   * --seats no longer exists; the flag is --libseat and it is on by
-    #     default. Passing --libseat explicitly fails here with
-    #     "libseat: cannot open device /dev/dri/card0: not connected to seat
-    #     manager", so the service passes nothing at all.
-    #   * kmscon insists on DRM master even on an inactive VT, so it cannot run
-    #     beside the compositor: "Error: drm_shared: Cannot set drm master for
-    #     /dev/dri/card0". It has to own the VT first and hand the GPU over.
-    #   * tty0 is not a target: it is an alias for the current VT, not a VT of
-    #     its own ("cannot enter VT 0: No such device or address").
-    #
-    # So this runs kmscon on tty1 and the desktop is started from inside it with
-    # kmscon-launch-gui, which releases the DRM before exec'ing. Measured
-    # working: kmscon on tty2 + "kmscon-launch-gui ~/start-bswc.sh" leaves
-    # bswc running and /run/user/<uid>/wayland-0 in place, on the same VT.
-    cat >"$TARGET/etc/dinit.d/kmscon" <<'KMS'
-# written by chimera-install
-#
-# The console is kmscon (freetype fonts, real keymaps, scrollback, mouse).
-# The desktop is NOT started by a getty here: log in on this console and run
-# ~/start-gui.sh, which calls kmscon-launch-gui to hand the GPU over to the
-# compositor on this same VT.
-type = process
-command = /usr/bin/kmscon --vt tty1
-depends-on = local.target
-before = login.target
-restart = true
-KMS
-    enable_service kmscon
-    info "kmscon on tty1 (run ~/start-gui.sh to start the desktop)"
-}
-
 setup_autologin() {
-    if [ "$KMSCON" = yes ]; then
-        # kmscon owns tty1: an agetty autologin there would fight it for the VT,
-        # and the desktop is meant to be launched from inside kmscon anyway
-        [ "$AUTOLOGIN" = yes ] && info "autologin skipped: kmscon owns tty1"
-        return 0
-    fi
     [ "$AUTOLOGIN" = yes ] && [ -n "$USER_NAME" ] || return 0
     msg "Configuring autologin on tty1"
     mkdir -p "$TARGET/etc/dinit.d"
@@ -4313,24 +4332,9 @@ esac
 EOA
     chmod 755 "$TARGET$_home/bin/audio"
 
-    if [ "$KMSCON" = yes ]; then
-        # start the desktop from inside the kmscon console: kmscon-launch-gui
-        # releases DRM and execs the launcher on the same VT (measured working
-        # with kmscon v10.1.2: bswc comes up and creates wayland-0)
-        cat >"$TARGET$_home/start-gui.sh" <<'EOG'
-#!/bin/sh
-# Start the desktop from the kmscon console.
-# kmscon owns the GPU while you are in the console; kmscon-launch-gui hands it
-# over and execs the compositor on this same VT. When the compositor exits you
-# are back at the console.
-exec kmscon-launch-gui "$HOME/start-bswc.sh"
-EOG
-        chmod 755 "$TARGET$_home/start-gui.sh"
-        info "desktop launcher written to $_home/start-gui.sh"
-    fi
 
 
-    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh' '$_home/start-gui.sh'" 2>/dev/null || true
+    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh'" 2>/dev/null || true
     info "wayland stack ready"
 }
 
@@ -4372,7 +4376,6 @@ finalize() {
     - log in as root (or $USER_NAME) and run 'iwctl' to join a wireless network
     - 'dinitctl list' shows the running services
 $( if [ "$KMSCON" = yes ]; then
-    echo "    - this machine uses kmscon on tty1: log in there and run ~/start-gui.sh"
    else
     echo "    - for bswc, log in on a tty and run ~/start-bswc.sh"
    fi )
@@ -4422,7 +4425,7 @@ check_packages_exist() {
     done
     if [ -n "$_missing" ]; then
         warn "these package names are not in the repository:$_missing"
-        warn "apk will refuse the whole transaction if any of them is really missing"
+        warn "they will be dropped from the transaction (a single unknown name makes apk refuse everything)"
     else
         info "all $(package_list | wc -w) package names resolve"
     fi
@@ -4572,7 +4575,6 @@ main() {
     install_shell_extras
     install_wallust
     setup_autologin
-    install_kmscon
     install_wallpaper
     install_screenlock
     install_fastfetch
