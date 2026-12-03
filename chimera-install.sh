@@ -2289,6 +2289,10 @@ case $INITRAMFS_TYPE in
     *) echo "chimera-kernel-refresh: unknown INITRAMFS_TYPE '$INITRAMFS_TYPE'" >&2; exit 1 ;;
 esac
 CMDLINE="@CMDLINE@"
+# /etc/kernel/cmdline wins when it exists: it is where the platform tooling looks,
+# and it lets the mode (video=) or any other parameter be changed with an editor
+# plus 'chimera-kernel-refresh --force', instead of editing this script
+[ -s /etc/kernel/cmdline ] && CMDLINE=$(cat /etc/kernel/cmdline)
 UCODE="@UCODE@"
 # The microcode image can appear after the install (the package may have failed
 # to download, or been added later), so look for it again instead of trusting the
@@ -2554,6 +2558,12 @@ exec /usr/local/sbin/chimera-kernel-refresh --force "$@"
 KREOF
     chmod 755 "$TARGET/etc/kernel.d/60-uki"
     info "kernel.d hook installed: /etc/kernel.d/60-uki"
+
+    # the cmdline is baked into chimera-kernel-refresh, and that script prefers
+    # this file when it exists -- so the mode and any parameter are editable with
+    # an editor plus 'chimera-kernel-refresh --force'
+    printf '%s\n' "@CMDLINE@" >"$TARGET/etc/kernel/cmdline"
+    info "kernel cmdline: /etc/kernel/cmdline (@CMDLINE@)"
 }
 
 install_bootloader() {
