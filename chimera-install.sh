@@ -4568,6 +4568,21 @@ fi
 # so it starts after the wait loop (before it, foot --server cannot connect)
 command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
 
+# open one terminal on the first workspace, the way the reference setup does:
+# the desktop used to come up with a bar and nothing to type into. footclient
+# hands the window to the server and exits, so retrying is cheap until the
+# server socket is listening.
+if command -v footclient >/dev/null 2>&1; then
+    _ft=0
+    while [ "$_ft" -lt 25 ]; do
+        footclient >/dev/null 2>&1 && break
+        _ft=$((_ft + 1))
+        sleep 0.2
+    done
+elif command -v foot >/dev/null 2>&1; then
+    foot &
+fi
+
 # notifications: mako draws with layer-shell, so it needs the compositor up
 command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
 
