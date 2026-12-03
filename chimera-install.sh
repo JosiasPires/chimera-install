@@ -3000,7 +3000,10 @@ BASHRC
 # written by chimera-install: no display manager, start the compositor on tty1
 [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
 if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/start-bswc.sh" ]; then
-    exec "$HOME/start-bswc.sh"
+    # NOT exec: if the compositor cannot start, exec ends the shell, the getty
+    # starts a new session and it loops -- with the reason scrolling away faster
+    # than anyone can read it. Running it in place leaves a shell on tty1.
+    "$HOME/start-bswc.sh"
 fi
 BASHP
         chmod 644 "$TARGET$_h/.bash_profile"
@@ -4498,11 +4501,22 @@ export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
 
+_log="$XDG_RUNTIME_DIR/bswc.log"
+
+# bswc refuses to start without a DRM render node, and a failure here used to
+# end the session (and loop); report it and stay put instead
+if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
+    echo "no /dev/dri/renderD*: bswc needs a DRM render node."
+    echo "A VM with plain virtio-gpu has none -- bswc cannot run there (luwm/wld can)."
+    echo "On bare metal check that amdgpu loaded: dmesg | grep -i amdgpu"
+    exit 0
+fi
+
 # a lean system has no syslog-ng, so /dev/log may not exist; keep a file
 if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
-    swc-launch bswc 2>&1 | logger -t bswc &
+    swc-launch bswc 2>&1 | tee -a "$_log" | logger -t bswc &
 else
-    swc-launch bswc >/tmp/bswc.log 2>&1 &
+    swc-launch bswc >"$_log" 2>&1 &
 fi
 
 # wait for the compositor socket instead of guessing with sleep
@@ -4511,6 +4525,16 @@ while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
     sleep 0.1
     _i=$((_i + 1))
 done
+
+if [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
+    echo "bswc did not come up; last lines of $_log:"
+    echo "-------------------------------------------------------------"
+    tail -n 25 "$_log" 2>/dev/null
+    echo "-------------------------------------------------------------"
+    echo "swc-launch needs the setuid helper: ls -l $(command -v swc-launch)"
+    echo "run ~/start-bswc.sh once the cause is fixed; 'exit' returns to the prompt"
+    exit 0
+fi
 
 # footclient (super+t) talks to a foot server: it needs the compositor socket,
 # so it starts after the wait loop (before it, foot --server cannot connect)
