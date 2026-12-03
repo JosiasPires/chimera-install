@@ -2565,7 +2565,9 @@ KREOF
     # kernel_cmdline, not the @CMDLINE@ placeholder: that one is replaced by sed
     # inside the generated script only, and writing it literally here would make
     # the script prefer a file whose content is "@CMDLINE@" -- a broken boot
-    printf '%s\n' "$(kernel_cmdline)" >"$TARGET/etc/kernel/cmdline"
+    mkdir -p "$TARGET/etc/kernel"
+    printf '%s\n' "$(kernel_cmdline)" >"$TARGET/etc/kernel/cmdline" || \
+        die "could not write /etc/kernel/cmdline"
     info "kernel cmdline: /etc/kernel/cmdline ($(kernel_cmdline))"
 }
 
