@@ -37,6 +37,24 @@ works but leaves them untracked.
 
 {{PACKAGES}}
 
+### neuwld and the AMD backend
+
+`neuwld` from the `main` branch implements the **intel** and **nouveau**
+backends. On an AMD GPU there is no accelerated path: `neuwld` falls back to the
+*dumb* DRM driver, so the compositor starts but draws in software. The
+`notjustamdgpu` branch adds the amdgpu backend, and it is published as a second
+package rather than replacing the first:
+
+```sh
+doas apk add neuwld-amd
+```
+
+`neuwld-amd` declares `provides = neuwld` (so `neuswc`, `neuipc`, `mojito`,
+`chum`, `swiv` and `bswc` are satisfied) and `replaces = neuwld` (so it can take
+its files). The installer selects it when the GPU reports vendor `0x1002`, or
+when you answer `amdgpu` to the GPU driver question; `auto` reads
+`/sys/class/drm/*/device/vendor`.
+
 ### luciole and libc++
 
 `luciole` is the odd one out: it is a C++23 application that needs two library
