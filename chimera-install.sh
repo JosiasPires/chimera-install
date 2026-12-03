@@ -4375,10 +4375,7 @@ finalize() {
 
     - log in as root (or $USER_NAME) and run 'iwctl' to join a wireless network
     - 'dinitctl list' shows the running services
-$( if [ "$KMSCON" = yes ]; then
-   else
-    echo "    - for bswc, log in on a tty and run ~/start-bswc.sh"
-   fi )
+    - for bswc, log in on a tty and run ~/start-bswc.sh
 
 EOF
     if [ "$YES" != 1 ] && yesno "Reboot now?" no; then
