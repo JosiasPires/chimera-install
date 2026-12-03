@@ -2619,6 +2619,32 @@ install_luciole_prebuilt() {
     fi
 }
 
+# Install from the prebuilt overlay, tolerating names it does not have yet.
+# apk refuses the whole transaction when one name is unknown, and the overlay
+# can lag behind this script (a package added here, published by the next CI
+# run), which used to abort an install that was otherwise fine.
+prebuilt_add() {
+    _pal="$1"; _prepo=$2; _ptrust=$3
+    _round=0
+    while [ "$_round" -lt 4 ]; do
+        _round=$((_round + 1))
+        rm -f "$TARGET/tmp/ov.err"
+        tchroot "apk add --repository '$_prepo' $_ptrust $_pal 2>/tmp/ov.err" && return 0
+        _pmiss=$(sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' \
+                 "$TARGET/tmp/ov.err" 2>/dev/null | sort -u | tr '\n' ' ')
+        [ -n "$_pmiss" ] || return 1
+        for _pm in $_pmiss; do
+            case $_pm in
+                neuwld|neuswc|neuipc|bswc)
+                    die "the prebuilt repository does not carry $_pm; point PREBUILT_REPO at a repository that has the stack" ;;
+            esac
+            warn "not in the prebuilt repository yet (skipping): $_pm"
+            _pal=$(printf '%s\n' $_pal | grep -vx "$_pm" | tr '\n' ' ')
+        done
+    done
+    return 1
+}
+
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
     # _base keeps the arch directory: the index URL, the GitHub API listing and
@@ -2665,12 +2691,12 @@ install_wayland_stack_prebuilt() {
         # itself carries a signature, so check before dropping the flag
         if tchroot "{ tar -tzf /tmp/APKINDEX.tar.gz 2>/dev/null ||
                       apk adbdump /tmp/APKINDEX.tar.gz 2>/dev/null; } | grep -q '.SIGN'"; then
-            tchroot "apk add --repository '$_repo' $_trust $_pk" ||
-                die "could not install $_pk from $_repo"
+            prebuilt_add "$_pk" "$_repo" "$_trust" ||
+                die "could not install the stack from $_repo"
             info "installed a signed repository: $_pk"
         else
-            tchroot "apk add --repository '$_repo' --allow-untrusted $_pk" ||
-                die "could not install $_pk from $_repo"
+            prebuilt_add "$_pk" "$_repo" "--allow-untrusted" ||
+                die "could not install the stack from $_repo"
             info "installed from an unsigned repository ($_base): $_pk"
         fi
         tchroot "rm -f /tmp/APKINDEX.tar.gz"
