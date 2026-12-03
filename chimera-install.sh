@@ -78,6 +78,8 @@ ANSWERS=""
 # spare device to keep apk's downloaded packages between installs (see
 # APK_CACHE_DEV in the answer file); empty = no cache, apk uses the target fs
 APK_CACHE_DEV=""
+# forced screen mode, written as video=<SCREEN_MODE> (CONNECTOR:WxH[@Hz])
+SCREEN_MODE=""
 # extra kernel parameters appended to the cmdline (answer-file only)
 KERNEL_EXTRA=""
 DKEEP=0                  # keep go/git after building booster
@@ -387,7 +389,7 @@ load_answers() {
             WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER|MOJITO|CHUM|SWIV|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES| \
-            APK_CACHE_DEV|KERNEL_EXTRA)
+            APK_CACHE_DEV|KERNEL_EXTRA|SCREEN_MODE)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -781,7 +783,10 @@ EOF
             "none|no browser" \
             "librewolf|librewolf (Firefox fork, packaged in Chimera)"
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
-        yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
+        # wlr-randr cannot work here: libswc implements no zwlr_output_manager_v1,
+        # so the mode has to be forced on the kernel cmdline
+        _conns=$(ls /sys/class/drm 2>/dev/null | sed -n 's/^card[0-9]*-//p' | tr '\n' ' ')
+        ask SCREEN_MODE "Screen mode (empty = the monitor's preferred).\nConnectors here: ${_conns:-none}\nFormat: CONNECTOR:WxH[@Hz], e.g. HDMI-A-1:1920x1080@60" ""
         yesno "screenlock (super+l; builds physlock, a VT lock with PAM)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
         yesno "xdg-desktop-portal + gtk backend (file pickers, print dialogs)?" "$PORTALS" && PORTALS=yes || PORTALS=no
     fi
@@ -1762,7 +1767,10 @@ kernel_cmdline() {
         _cl="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV") rw loglevel=4"
     fi
     [ "$GRUB_SERIAL" = yes ] && _cl="$_cl console=tty0 console=ttyS0,115200"
-    # escape hatch for anything the wizard does not model, e.g. a fixed mode:
+    # forced mode: libswc always takes the connector's preferred one, so the only
+    # way to pick another is here
+    [ -n "${SCREEN_MODE:-}" ] && _cl="$_cl video=$SCREEN_MODE"
+    # escape hatch for anything the wizard does not model:
     #   KERNEL_EXTRA=video=HDMI-A-1:1920x1080@60
     [ -n "${KERNEL_EXTRA:-}" ] && _cl="$_cl $KERNEL_EXTRA"
     printf '%s' "$_cl"
