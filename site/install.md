@@ -55,8 +55,9 @@ is the default in the script and needs no configuration.
 
 **Desktop** — only when the Wayland stack is enabled: the DRM driver, the source
 of the packages, the shell extras (ble.sh, starship), file manager, and the
-optional tools (rofi, notification daemon, bar, screenshot helper, hst,
-wawa, fonts, browser), plus kmscon and the screenlock.
+optional tools (rofi, notification daemon, bar, screenshot helper, image
+viewer, wallpaper, fonts, browser), plus the screenlock. Everything optional is
+**on by default**: the wizard asks what to leave out, not what to add.
 
 **Services and packaging**: sshd, syslog-ng, the default editor, and whether to
 leave the cports templates in the target.

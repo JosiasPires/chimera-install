@@ -47,7 +47,7 @@ live medium).
 | Kernel | `linux-stable` | `linux-lts` |
 | Shell | `mksh` | any shell present in the target |
 | Network | `iwd` + `dhcpcd` | `networkmanager`, `none` |
-| Swap | none | a swap partition of any size, **and** zram (`ram/N`, zstd) |
+| Swap | none | zram only (`ram/N`, zstd, swappiness 100) — there is no disk swap partition |
 | Terminal | `foot` | — |
 | CPU microcode | detected (AMD/Intel) and loaded early | — |
 | Desktop | bswc stack built on request | built from git or from cports templates |
@@ -115,12 +115,12 @@ sh chimera-install.sh -c
 9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
    **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — also
    becomes the portal file picker, see "File manager and file picker" below); wallust for colours.
-10. **Extra tools**, all optional: rofi and its emoji mode, the notification
-    daemon (`mako` / `dunst` / none), mojito (bar), chum (area screenshot),
-    swiv, hst (terminal), wawa (wallpaper), SpaceMono Nerd
+10. **Extra tools**, all on by default and each one can be refused: rofi and
+    its emoji mode, the notification daemon (`mako` / none), mojito (bar), chum
+    (area screenshot), swiv (image viewer), wawa (wallpaper), SpaceMono Nerd
     Font, browser (librewolf / none).
-11. **Desktop extras** — power-profiles-daemon, wlr-randr, **kmscon** (console
-    with real fonts on tty1) and the **screenlock** (physlock + `super+l`).
+11. **Desktop extras** — power-profiles-daemon, wlr-randr and the **screenlock**
+    (physlock + `super+l`).
 
 **Services and packaging**
 
@@ -147,20 +147,20 @@ Three ready-made files live in [`examples/`](examples/):
 | File | What it installs |
 | --- | --- |
 | `answers-minimal.txt` | the smallest working system (no desktop, no FDE) |
-| `answers-desktop.txt` | EFISTUB + UKI + LUKS, bswc from the prebuilt overlay, thunar, kmscon, physlock |
+| `answers-desktop.txt` | EFISTUB + UKI + LUKS, bswc from the prebuilt overlay, thunar, physlock |
 | `answers-luciole.txt` | the same desktop with **luciole** as file manager and portal file picker |
 
 Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 
 ```
-DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
+DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
 INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS BOOT_FALLBACK TWO_PHASE HOSTNAME_T
 TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
 DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
-ROFI NOTIFIER DUNST MOJITO CHUM SWIV HST WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR KMSCON SCREENLOCK SSHD SYSLOG
+ROFI NOTIFIER MOJITO CHUM SWIV WAWA SPACEMONO ROFI_EMOJI BROWSER
+PPD WLR_RANDR SCREENLOCK SSHD SYSLOG
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -262,7 +262,7 @@ Whichever the layout, `ESP_SIZE` can be overridden (`512M`, `1G`, ...).
   copy at `EFI/BOOT/BOOTX64.EFI` so the firmware still finds it.
 * BIOS: `grub-install --target=i386-pc`.
 * `/etc/default/grub` gets `console serial` + `serial --unit=0 --speed=115200`
-  when the serial console option is on.
+  when `GRUB_SERIAL=yes` is set in the answer file (there is no wizard question for it: a machine with a screen never needs a serial console, and a headless one is scripted anyway).
 * With Booster, a dedicated `/etc/grub.d/40_custom` entry is generated, because
   GRUB does not know the `booster-linux.img` naming convention:
 
@@ -473,7 +473,9 @@ algorithm = zstd
 (The helper creates the device and runs `mkswap`; the generic swap unit in
 `/etc/fstab` is what calls `swapon`.)
 
-zram and a swap partition can coexist — zram gets the higher priority.
+zram is the only swap. `vm.swappiness=100` is written to `/etc/sysctl.d`, because
+compressed RAM swap wants to be used eagerly (it is cheaper than evicting page
+cache). There is no disk swap partition, in any configuration.
 
 ### Network
 
@@ -553,7 +555,7 @@ Two honest paths to a stack you can build and patch:
 1. **Install normally** (`DESKTOP_SOURCE=prebuilt` or `git`) and answer yes to
    the *cports templates* question. The installer then leaves
    `/usr/local/src/chimera-cports` (9 templates: bswc, neuswc, neuwld, neuipc,
-   mojito, wawa, hst, pfetch, wallust), the `cports-build <pkg>` wrapper, and
+   mojito, wawa, pfetch, wallust), the `cports-build <pkg>` wrapper, and
    `base-cbuild-host` (python, apk-tools, git, bubblewrap) in the system. After
    the first boot, as your user:
 
@@ -608,27 +610,12 @@ click, or you mount by hand.
 without a seat manager, but everything that expects a session — audio,
 notifications, screenshots, gvfs mounting — degrades quietly without one.
 
-### kmscon and the desktop
+### The console
 
-`KMSCON=yes` puts kmscon on tty1 as the console and disables the tty1 autologin.
-The two do not fight over the GPU the way it looks like they should:
-
-* `swc-launch` picks a free VT (measured: `running on /dev/tty7`), switches to it
-  and takes the DRM itself. bswc then starts and draws **while kmscon keeps
-  tty1** — verified with a `foot` window on screen.
-* `kmscon-launch-gui` (the OSC `setBackground` handshake) exists for compositors
-  that grab the *current* VT, like sway through libseat. For this stack it works
-  too, but the compositor still lands on the VT `swc-launch` chose, not on
-  kmscon's tty1, so the screen switches when the GUI comes up and returns to the
-  console when it exits.
-
-Two details worth knowing:
-
-* `--seats` does not exist in kmscon v10; the flag is `--libseat`, and passing it
-  explicitly fails here (`libseat: cannot open device /dev/dri/card0: not
-  connected to seat manager`), so the unit passes no flags at all.
-* `tty0` is not a valid target — it is an alias for the current VT, not a VT of
-  its own (`cannot enter VT 0: No such device or address`).
+tty1 gets an agetty with autologin, and the shell there starts the compositor.
+There is no userspace console replacement in the image: `kmscon` is not packaged
+in Chimera (absent from `main` and `user`, and there is no template in `cports`),
+so the console is the kernel's own fbcon.
 
 ### File manager and file picker (`FILEMANAGER`)
 
@@ -725,7 +712,6 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
 | `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
 | `SCREENLOCK=yes` (physlock) | verified: builds against elogind (`HAVE_SYSTEMD=0 HAVE_ELOGIND=1`), setuid bit set, PAM service in `/usr/lib/pam.d/physlock`, `super+l` bound; locking a VT shows `root: Password:` and it unlocks through `system-login` |
-| `KMSCON=yes` | verified: kmscon v10.1.2 on tty1 serving a login, session registered by elogind, and bswc starts and draws while kmscon keeps tty1 (swc-launch takes a free VT) |
 | `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports`, `/usr/local/bin/cports-build`, and `base-cbuild-host` (the metapackage the cports Usage.md documents) added to the package list; a full `cports-build <pkg>` has not been run |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |

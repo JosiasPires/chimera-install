@@ -37,7 +37,7 @@ path to a login prompt.
 
 The desktop half is deliberately small: `bswc` (a swc fork) as compositor,
 `foot` as terminal, `mojito` as bar, `wawa` for the wallpaper, `rofi` for the
-launcher. Optional pieces — kmscon as the console, physlock as the screen lock,
+launcher. Optional pieces — physlock as the screen lock,
 a bar, a file manager — are questions in the wizard, not assumptions.
 
 ## Quick start

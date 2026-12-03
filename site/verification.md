@@ -21,7 +21,6 @@ capture — not from reading the code. The same list lives in
 | desktop | bswc, bar, rofi, emoji picker, thunar, foot, librewolf — screenshots in `docs/img/` |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
 | `SCREENLOCK=yes` | physlock builds against elogind, setuid, PAM in `/usr/lib/pam.d`, locks a VT (`root: Password:`) and unlocks through `system-login` |
-| `KMSCON=yes` | kmscon v10.1.2 on tty1 serving a login, session registered by elogind, bswc draws while kmscon keeps tty1 |
 | `CPORTS_TEMPLATES=yes` | templates, `cports-build` and `base-cbuild-host` in the target |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
 | `cports-build` | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg user/pfetch` (5 s) produced an `.apk` that installed and ran |
