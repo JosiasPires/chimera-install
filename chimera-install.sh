@@ -156,6 +156,13 @@ die() {
     log "FATAL: $*"
     printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2
     printf '\033[1;31m[error]\033[0m full log: %s\n' "$LOG" >&2
+    # $LOG lives in the live system's tmpfs, so a failed install loses its own
+    # evidence on the next reboot. The target is normally still mounted here:
+    # leave the log inside it, where it can be read from the host afterwards.
+    if [ -n "${TARGET:-}" ] && mountpoint -q "$TARGET" 2>/dev/null; then
+        mkdir -p "$TARGET/var/log" 2>/dev/null
+        cp "$LOG" "$TARGET/var/log/chimera-install.log" 2>/dev/null || true
+    fi
     exit 1
 }
 

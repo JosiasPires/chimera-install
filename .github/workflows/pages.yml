@@ -122,6 +122,14 @@ jobs:
             echo "::warning title=signing key::APK_SIGN_KEY is not set; cbuild keygen generates a new key every run, so the repository key rotates on each deploy"
           fi
 
+      # Sources are fetched from codeberg/git.sr.ht and those forges rate limit
+      # the shared runner IP (HTTP 429), which fails the fetch and everything that
+      # depends on it. A successful download is reused from here.
+      - uses: actions/cache@v4
+        with:
+          path: cports/sources
+          key: cports-sources-${{ hashFiles('cports/**/template.py') }}
+
       - name: bootstrap cbuild
         working-directory: cports
         run: |
@@ -210,7 +218,19 @@ jobs:
             # one invocation per package: a failure must not hide the others, and
             # the reason is surfaced as an annotation so it is readable without
             # downloading the job log
-            if ! ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then
+            _ok=no
+            for _att in 1 2 3; do
+              if ./cbuild pkg "user/$pkg" >"/tmp/build-$pkg.log" 2>&1; then _ok=yes; break; fi
+              # codeberg answers 429 to the runner and the fetch dies; the
+              # tarball is usually there a minute later
+              if grep -qE "429|Too Many Requests|failed to fetch" "/tmp/build-$pkg.log"; then
+                echo "::warning title=retry fetch::$pkg: upstream rate limited the source fetch (attempt $_att)"
+                sleep 45
+                continue
+              fi
+              break
+            done
+            if [ "$_ok" = no ]; then
               # the useful line is usually the tool's own error, buried between
               # cbuild's progress output and a traceback
               if [ -z "$verbose_done" ]; then
@@ -291,11 +311,13 @@ jobs:
           retention-days: 7
 
   deploy:
-    # waits for both, but still deploys when the overlay failed: `always()` plus
-    # a download that tolerates the missing artifact keeps the documentation
-    # online and leaves the previous overlay in place
+    # both must succeed. `always()` published the site *without* the apks
+    # artifact whenever the package build failed, which deletes the whole
+    # overlay from Pages -- installs then die with "no such package" against a
+    # repository that served 404. A failed build now leaves the previous
+    # deployment untouched.
     needs: [site, apks]
-    if: always() && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
