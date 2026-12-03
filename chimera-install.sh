@@ -706,7 +706,7 @@ EOF
     fi
     if yesno "$_dscan" "$DESKTOP"; then
         DESKTOP=yes
-        menu "GPU driver" "Which DRM driver should neuwld use?" "$DRM_DRIVER" \
+        menu "GPU driver" "Which DRM backend should neuwld use? (amd installs the\nnotjustamdgpu build, neuwld-amd)" "$DRM_DRIVER" \
             "auto|auto: any KMS device, accelerated or dumb (works in VMs)" \
             "amdgpu|AMD (radeonsi/amdgpu, needs mesa)" \
             "intel|Intel" \
@@ -2670,6 +2670,24 @@ prebuilt_add() {
     return 1
 }
 
+# qual é a GPU: o pacote `neuwld` publicado vem da main (intel + nouveau) e
+# num AMD o compositor fica sem aceleração, então a variante `neuwld-amd`
+# (branch notjustamdgpu) é escolhida aqui. Lê o vendor PCI do que o kernel
+# expôs em /sys/class/drm.
+gpu_vendor() {
+    _gv=""
+    for _d in /sys/class/drm/card*/device/vendor; do
+        [ -r "$_d" ] || continue
+        _gv=$(cat "$_d" 2>/dev/null)
+        case $_gv in
+            0x1002) echo amd; return 0 ;;
+            0x10de) echo nvidia; return 0 ;;
+            0x8086) echo intel; return 0 ;;
+        esac
+    done
+    echo unknown
+}
+
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
     # _base keeps the arch directory: the index URL, the GitHub API listing and
@@ -2677,7 +2695,14 @@ install_wayland_stack_prebuilt() {
     # /<arch> itself when the URL is used as a repository.
     _base=$PREBUILT_REPO
     _repo=$(prebuilt_base)
-    _pk="neuwld neuswc neuipc bswc"
+    # main (intel/nouveau) é o pacote padrão; a variante AMD é a mesma
+    # biblioteca construída da branch notjustamdgpu
+    _nwpkg="neuwld"
+    case $DRM_DRIVER in
+        amdgpu) _nwpkg="neuwld-amd" ;;
+        auto) [ "$(gpu_vendor)" = amd ] && _nwpkg="neuwld-amd" ;;
+    esac
+    _pk="$_nwpkg neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
     [ "$CHUM" = yes ] && _pk="$_pk chum"
     [ "$SWIV" = yes ] && _pk="$_pk swiv"
@@ -2711,6 +2736,18 @@ install_wayland_stack_prebuilt() {
 
     # Try the repository first and let apk answer. The old version downloaded
     # the index, sniffed it with tar/adbdump and grepped for .SIGN before
+    # an older overlay may not carry the AMD variant: install it on its own and
+    # fall back to the main package instead of ending up without neuwld at all
+    if [ "$_nwpkg" = neuwld-amd ]; then
+        if prebuilt_add "neuwld-amd" "$_repo" "$_trust" ||
+           prebuilt_add "neuwld-amd" "$_repo" "--allow-untrusted"; then
+            info "neuwld-amd installed (notjustamdgpu: intel, nouveau and amdgpu)"
+        else
+            warn "neuwld-amd is not in the repository; using neuwld (no AMD backend)"
+            _pk="neuwld${_pk#neuwld-amd}"
+        fi
+    fi
+
     # trusting apk to do the same -- and when any of that sniffing failed it
     # took the .apk-listing fallback, which needs a gh-pages branch that an
     # Actions-deployed Pages site does not have.
