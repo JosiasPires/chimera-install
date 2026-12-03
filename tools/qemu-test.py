@@ -54,11 +54,16 @@ def run(cmd, check=True):
     return r
 
 
-def build_payload(answers, workdir):
+def build_payload(answers, workdir, cache_dev=""):
     p = os.path.join(workdir, "payload")
     os.makedirs(p, exist_ok=True)
     shutil.copy(os.path.join(ROOT, "chimera-install.sh"), os.path.join(p, "install.sh"))
     shutil.copy(answers, os.path.join(p, "answers.txt"))
+    if cache_dev:
+        # the installer keeps apk's downloaded packages on this device instead of
+        # the target filesystem, so the next run reuses them
+        with open(os.path.join(p, "answers.txt"), "a", encoding="utf-8") as fh:
+            fh.write(f"APK_CACHE_DEV={cache_dev}\n")
     # the installer looks for cports/ and extras/ next to itself (a repo
     # checkout); without them the payload is not a faithful test and those
     # paths silently fall back to "not installed"
@@ -71,6 +76,30 @@ def build_payload(answers, workdir):
     return iso
 
 
+def qemu_visible(path):
+    """Make sure the file can be opened by the libvirt user.
+
+    qemu:///system runs qemu as another user, so a path under a directory
+    without o+x (a home directory, usually) fails with "Could not open ...:
+    Permission denied" long before the guest boots. Fall back to /tmp, which
+    every user can traverse.
+    """
+    d = os.path.dirname(os.path.abspath(path)) or "/"
+    if os.stat(d).st_mode & 0o001:
+        return path
+    base = os.path.basename(path)
+    # libvirt's own directory first: it is traversable already, and /tmp is often
+    # a tmpfs where a multi-gigabyte image would eat RAM
+    for alt in (os.path.join("/var/lib/libvirt/images", base),
+                os.path.join("/tmp", base)):
+        ad = os.path.dirname(alt)
+        if (os.stat(ad).st_mode & 0o001) and os.access(ad, os.W_OK):
+            print(f"warning: {d} is not searchable by other users; using {alt}")
+            return alt
+    print(f"warning: {d} is not searchable by other users and no fallback is writable")
+    return path
+
+
 def write_xml(args, workdir, payload_iso):
     nvram = os.path.join(workdir, "nvram.fd")
     shutil.copy(OVMF_VARS, nvram)
@@ -79,7 +108,7 @@ def write_xml(args, workdir, payload_iso):
     if getattr(args, "log_disk", ""):
         # a raw file the installer can write its log to with `-l /dev/vdc`,
         # so a failure can be read back from the host without OCR on VNC
-        logpath = os.path.abspath(args.log_disk)
+        logpath = os.path.abspath(qemu_visible(args.log_disk))
         if not os.path.exists(logpath):
             run(["qemu-img", "create", "-f", "raw", logpath, "64M"])
         os.chmod(logpath, 0o666)
@@ -88,6 +117,24 @@ def write_xml(args, workdir, payload_iso):
                    f"      <source file='{logpath}'/>\n"
                    "      <target dev='vdc' bus='virtio'/>\n"
                    "    </disk>")
+    cachedisk = ""
+    if getattr(args, "cache_disk", ""):
+        cpath = os.path.abspath(qemu_visible(args.cache_disk))
+        if not os.path.exists(cpath):
+            # sparse; the installer formats it on its first use (it checks blkid
+            # and runs mkfs.ext4 itself when the device carries no filesystem)
+            run(["qemu-img", "create", "-f", "raw", cpath, "8G"])
+        try:
+            os.chmod(cpath, 0o666)
+        except PermissionError:
+            # an image created by root is already world-writable; chmod would
+            # fail and that is fine
+            pass
+        cachedisk = ("<disk type='file' device='disk'>\n"
+                     "      <driver name='qemu' type='raw'/>\n"
+                     f"      <source file='{cpath}'/>\n"
+                     "      <target dev='vdd' bus='virtio'/>\n"
+                     "    </disk>")
     loader = OVMF_CODE
     if args.sb:
         loader = OVMF_CODE_SB
@@ -121,6 +168,7 @@ def write_xml(args, workdir, payload_iso):
       <boot order='1'/>
     </disk>
     {logdisk}
+    {cachedisk}
     <!-- payload on virtio, so it is always /dev/vdb in the guest -->
     <disk type='file' device='disk'>
       <driver name='qemu' type='raw'/>
@@ -316,6 +364,10 @@ def main():
                     help="extra arguments for the installer inside the live")
     ap.add_argument("--log-disk", default="",
                     help="raw file attached as /dev/vdc, for '-l /dev/vdc'")
+    ap.add_argument("--cache-disk", default="",
+                    help="raw file attached as /dev/vdd and handed to the installer "
+                         "as APK_CACHE_DEV, so apk reuses the downloaded packages "
+                         "between runs (created and formatted on first use)")
     ap.add_argument("--name", default="chimera-test")
     ap.add_argument("--iso", default=DEFAULT_ISO)
     ap.add_argument("--disk", default=24, type=int)
@@ -351,7 +403,8 @@ def main():
     os.chmod(args.workdir, 0o755)
     print(f"workspace: {args.workdir}")
 
-    payload = build_payload(args.answers, args.workdir)
+    payload = build_payload(args.answers, args.workdir,
+                            cache_dev="/dev/vdd" if getattr(args, "cache_disk", "") else "")
     xml = write_xml(args, args.workdir, payload)
     run(LV + ["destroy", args.name], check=False)
     run(LV + ["undefine", args.name, "--nvram"], check=False)

@@ -75,6 +75,9 @@ WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.jpg"
 
 YES=0
 ANSWERS=""
+# spare device to keep apk's downloaded packages between installs (see
+# APK_CACHE_DEV in the answer file); empty = no cache, apk uses the target fs
+APK_CACHE_DEV=""
 DKEEP=0                  # keep go/git after building booster
 DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
 BOOT_FALLBACK="yes"       # yes = keep an initramfs-tools entry as a rescue path
@@ -381,7 +384,8 @@ load_answers() {
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER|MOJITO|CHUM|SWIV|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER| \
-            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
+            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES| \
+            APK_CACHE_DEV)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -1032,6 +1036,23 @@ mount_target() {
             mount "$ESP_PART" "$TARGET/boot/efi" || die "could not mount the ESP"
         fi
     fi
+
+    # apk keeps every .apk it downloads under /var/cache/apk, which is worth
+    # ~1.3 GB for a desktop install -- thrown away with the target filesystem on
+    # every run. Pointing APK_CACHE_DEV at a spare device keeps them, so a
+    # repeated install only re-downloads what changed. Test harnesses use this.
+    if [ -n "$APK_CACHE_DEV" ] && [ -b "$APK_CACHE_DEV" ]; then
+        mkdir -p "$TARGET/var/cache/apk"
+        if [ -z "$(blkid -o value -s TYPE "$APK_CACHE_DEV" 2>/dev/null)" ]; then
+            mkfs.ext4 -q -F "$APK_CACHE_DEV" >>"$LOG" 2>&1 ||
+                warn "could not format the apk cache device $APK_CACHE_DEV"
+        fi
+        if mount "$APK_CACHE_DEV" "$TARGET/var/cache/apk"; then
+            info "apk cache: $APK_CACHE_DEV (packages are reused between installs)"
+        else
+            warn "could not mount the apk cache device $APK_CACHE_DEV"
+        fi
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1261,8 +1282,15 @@ install_packages() {
     tchroot "command -v timeout >/dev/null 2>&1" && _have_timeout=yes
     _ok=no
     _try=0
+    _quiet_once=""
     while [ "$_try" -lt 4 ] && [ "$_ok" = no ]; do
         _try=$((_try + 1))
+        # apk resolves and downloads the whole transaction before it prints a
+        # single line, and that download is what dominates a desktop install
+        if [ "$_try" = 1 ] && [ -z "$_quiet_once" ]; then
+            info "apk is downloading the packages: the first line appears only when the download is done"
+            _quiet_once=1
+        fi
         info "apk add (attempt $_try)"
         # keep apk's stderr: a single name that does not exist makes apk refuse
         # the whole transaction, and the message names it. Retrying the same
