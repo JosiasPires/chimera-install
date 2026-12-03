@@ -112,7 +112,7 @@ PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/user/x86_64"
 # If the repository publishes a valid APKINDEX.tar.gz, apk can add the packages
 # by name and track them; otherwise the installer falls back to listing the
 # directory through the GitHub API and installing the .apk files by URL.
-PREBUILT_KEY="https://josiaspires.github.io/chimera-install/apk/keys/ci.rsa.pub"
+PREBUILT_KEY=""              # optional explicit key URL; otherwise <repo>/keys/NAME decides
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -2560,9 +2560,23 @@ install_wayland_stack_prebuilt() {
     # A signed repository is the goal; --allow-untrusted stays as the fallback
     # for overlays that publish packages without a key.
     _trust="--allow-untrusted"
-    if [ -n "$PREBUILT_KEY" ] &&
-       tchroot "curl -fsSL -o /etc/apk/keys/ci.rsa.pub '$PREBUILT_KEY'"; then
+    # apk matches the signature against a key file whose basename is the name it
+    # finds in the index, so the name is published next to the keys (/NAME) and
+    # the file is saved under exactly that name
+    _keys="${_base%/user/*}/keys"
+    _kname=""
+    have fetch && _kname=$(fetch -qo - "$_keys/NAME" 2>/dev/null | head -1)
+    _kurl="$_keys/$_kname"
+    if [ -n "$PREBUILT_KEY" ]; then
+        _kname=${PREBUILT_KEY##*/}
+        _kurl=$PREBUILT_KEY
+    fi
+    if [ -n "$_kname" ] &&
+       tchroot "curl -fsSL -o '/etc/apk/keys/$_kname' '$_kurl'"; then
         _trust=""
+        info "repository key installed: $_kname"
+    else
+        warn "no repository key: the overlay is installed untrusted"
     fi
 
     # 1. proper apk repository: APKINDEX.tar.gz must be a real gzip stream.
