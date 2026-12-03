@@ -10,9 +10,14 @@ from another distribution:
 
 ```sh
 # inside the Chimera live environment, as root
-fetch -q -o chimera-install.sh http://your.host:8000/chimera-install.sh   # or curl, wget
+fetch -qo chimera-install.sh \
+  https://raw.githubusercontent.com/JosiasPires/chimera-install/main/chimera-install.sh
 sh chimera-install.sh
 ```
+
+The live image ships `fetch` (chimerautils); it has neither `curl` nor `wget`.
+Prebuilt `apk` packages (the Wayland stack and luciole) come from this project's
+own overlay, `https://josiaspires.github.io/chimera-install/apk/user/x86_64`.
 
 The script never touches anything outside the disk you select, and it refuses
 to run unless it finds `chimera-bootstrap` (i.e. it thinks it is on a Chimera
@@ -189,8 +194,18 @@ DESKTOP_SOURCE=git
 Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
 only), `-h`.
 
-The script reads its answers from `/dev/tty`, so `curl -fsSL URL | sh` works as
-well as `sh file.sh`.
+The script reads its answers from `/dev/tty`, so it can be piped into a shell
+just as well as run from a file. Note that the live ISO has **`fetch`**, not
+`curl`/`wget` (they are not in `base-full`):
+
+```sh
+fetch -qo /tmp/chimera-install.sh \
+  https://raw.githubusercontent.com/JosiasPires/chimera-install/main/chimera-install.sh
+sh /tmp/chimera-install.sh
+```
+
+On a system that has `curl`, `curl -fsSL <same URL> | sh` works too. Piping is
+safe for the prompts because they read and write `/dev/tty`, not stdin.
 
 ---
 

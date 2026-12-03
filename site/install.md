@@ -10,6 +10,23 @@
   ISO: it runs wherever a Chimera userland is, as long as `apk`, `chroot` and a
   network are available.
 
+## Getting the script
+
+The live image ships `fetch` from chimerautils — it has no `curl` and no `wget`:
+
+```sh
+fetch -qo chimera-install.sh \
+  https://raw.githubusercontent.com/JosiasPires/chimera-install/main/chimera-install.sh
+sh chimera-install.sh
+```
+
+On a system that does have `curl`, `curl -fsSL <same URL> | sh` works too. Piping
+is safe: the prompts read and write `/dev/tty`, never stdin.
+
+The prebuilt packages the desktop step installs come from this project's own
+overlay, `https://josiaspires.github.io/chimera-install/apk/user/x86_64` — that
+is the default in the script and needs no configuration.
+
 ## The walkthrough
 
 `sh chimera-install.sh` asks, in this order:
