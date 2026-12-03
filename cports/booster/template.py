@@ -34,4 +34,7 @@ def build(self):
 
 def install(self):
     self.install_bin("build/generator", name="booster")
-    self.install_file("build/init", "usr/lib/booster/init", mode=0o755)
+    # dest is a directory, so the file name has to be given explicitly --
+    # without `name` this lands as /usr/lib/booster/init/init and `booster build`
+    # then fails with "read /usr/lib/booster/init: is a directory"
+    self.install_file("build/init", "usr/lib/booster", name="init", mode=0o755)
