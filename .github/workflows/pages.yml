@@ -137,9 +137,10 @@ jobs:
             key_ok etc/keys/flat.rsa && mv etc/keys/flat.rsa etc/keys/ci.rsa
           fi
           if ! key_ok etc/keys/ci.rsa; then
-            echo "::error title=signing key::APK_SIGN_KEY is not a usable RSA private key. The step checked a PEM (multi-line or one line) and a base64 of it; a public key or a truncated paste fails here. Publishing with a freshly generated key instead, so the repository key rotates."
-            # never echo the value itself: a malformed private key would leak here
-            echo "secret: $(wc -c < etc/keys/raw) bytes, starts with: $(head -c 27 etc/keys/raw)"
+            # the PEM header says what was pasted (PUBLIC KEY, OPENSSH, ENCRYPTED)
+            # without exposing anything: it is the line that identifies the type
+            _hdr=$(grep -o 'BEGIN [A-Z0-9 ]*KEY' etc/keys/raw | head -1)
+            echo "::error title=signing key::APK_SIGN_KEY is not a usable RSA private key (shape: $(wc -c < etc/keys/raw) bytes, $(wc -l < etc/keys/raw) lines, header: ${_hdr:-none}). Expected '-----BEGIN PRIVATE KEY-----' from cbuild/openssl; a public key, an OpenSSH key or a truncated paste fails here. Publishing with a freshly generated key instead, so the repository key rotates."
             rm -f etc/keys/raw etc/keys/ci.rsa
             exit 0
           fi
