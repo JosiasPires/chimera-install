@@ -1575,6 +1575,20 @@ setup_microcode() {
 # initramfs
 # ---------------------------------------------------------------------------
 build_booster() {
+    # booster is not packaged in Chimera, but it IS in the prebuilt overlay: a
+    # package beats a `go build` in the target, which drags in the whole Go
+    # toolchain and takes minutes for an 8 MB binary
+    _booster_ready=no
+    if [ "$DESKTOP_SOURCE" = prebuilt ] && [ -n "$PREBUILT_REPO" ]; then
+        msg "Installing booster from the prebuilt repository"
+        if prebuilt_add "booster" "$(prebuilt_base)" "" ||
+           prebuilt_add "booster" "$(prebuilt_base)" "--allow-untrusted"; then
+            _booster_ready=yes
+        else
+            warn "booster is not in the prebuilt repository; building it from source"
+        fi
+    fi
+    if [ "$_booster_ready" = no ]; then
     msg "Building Booster from source (takes a few minutes)"
 
     tchroot "apk add go git" || die "could not install the Go toolchain"
@@ -1589,6 +1603,7 @@ build_booster() {
     tchroot "install -Dm755 /var/tmp/booster/booster-bin /usr/bin/booster" || die "install failed"
     tchroot "install -Dm755 /var/tmp/booster/init-bin /usr/lib/booster/init" || die "install failed"
     tchroot "rm -rf /var/tmp/booster"
+    fi
 
     cat >"$TARGET/etc/booster.yaml" <<EOF
 # written by chimera-install
