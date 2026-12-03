@@ -162,8 +162,14 @@ jobs:
         working-directory: cports
         run: |
           # bootstrap signs the bootstrap packages, so a key has to exist first
-          # (runner.py exits 1 with "no signing key set" otherwise)
-          ./cbuild keygen
+          # (runner.py exits 1 with "no signing key set" otherwise). When the
+          # key came from APK_SIGN_KEY it is already in place and keygen refuses
+          # to touch it: "attempt to overwrite an existing key".
+          if [ -f etc/keys/ci.rsa ]; then
+            echo "signing key: using the one from APK_SIGN_KEY, skipping keygen"
+          else
+            ./cbuild keygen
+          fi
           ./cbuild bootstrap
           # the templates declare @split() subpackages (devel/static); cbuild
           # keeps a symlink per subpackage under the distdir and refuses to build
