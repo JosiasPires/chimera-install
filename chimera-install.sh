@@ -103,6 +103,8 @@ SYSLOG="yes"                 # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
 SCREENLOCK="yes"             # yes = build physlock (VT lock with PAM) + super+l
+PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
+WIREGUARD="no"               # yes = wireguard-tools + openresolv (VPN client)
 CPORTS_TEMPLATES="no"        # yes = write cports templates + build script into the target
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
 # prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
@@ -371,7 +373,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
             WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER|MOJITO|CHUM|SWIV|WAWA| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|ROFI_EMOJI|BROWSER| \
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES)
                 eval "$key=\$val"
                 ;;
@@ -617,15 +619,53 @@ EOF
     fi
 
     ask HOSTNAME_T "Hostname" "$HOSTNAME_T"
-    ask TIMEZONE "Timezone (e.g. America/Sao_Paulo, Europe/Berlin)" "$TIMEZONE"
-    ask KEYMAP "Console keymap (us, br-abnt2, de, fr, ...)" "$KEYMAP"
+    menu "Timezone" "Region and city for the system clock" "$TIMEZONE" \
+        "America/Sao_Paulo|Brasilia time (Sao Paulo)" \
+        "America/Bahia|Brasilia time, no DST (Salvador)" \
+        "America/Fortaleza|Brasilia time, no DST (Fortaleza)" \
+        "America/Manaus|Amazon time (Manaus)" \
+        "America/Belem|Amazon time, no DST (Belem)" \
+        "America/Rio_Branco|Acre time (Rio Branco)" \
+        "America/Noronha|Fernando de Noronha" \
+        "Europe/Lisbon|Lisbon" \
+        "Europe/Berlin|Berlin" \
+        "UTC|UTC" \
+        "other|type a zoneinfo name"
+    if [ "$MENU_RESULT" = other ]; then
+        ask TIMEZONE "Timezone (zoneinfo name)" "$TIMEZONE"
+    else
+        TIMEZONE=$MENU_RESULT
+    fi
+    menu "Keymap" "Console keyboard layout" "$KEYMAP" \
+        "br-abnt2|Portuguese (Brazil, ABNT2)" \
+        "br-latin1-us|Portuguese (Brazil, US layout)" \
+        "us|English (US)" \
+        "us-intl|English (US, international)" \
+        "uk|English (UK)" \
+        "de|German" \
+        "fr|French (AZERTY)" \
+        "es|Spanish" \
+        "it|Italian" \
+        "pt-latin1|Portuguese" \
+        "other|type a keymap name"
+    if [ "$MENU_RESULT" = other ]; then
+        ask KEYMAP "Console keymap (see /usr/share/keymaps)" "$KEYMAP"
+    else
+        KEYMAP=$MENU_RESULT
+    fi
     menu "Locale" "Locale for the shell environment" "$LOCALE" \
         "C.UTF-8|C, UTF-8, minimal (recommended for musl)" \
         "en_US.UTF-8|English (US)" \
+        "en_GB.UTF-8|English (UK)" \
         "pt_BR.UTF-8|Portugues (Brasil)" \
+        "pt_PT.UTF-8|Portugues (Portugal)" \
+        "es_ES.UTF-8|Espanol (Espana)" \
+        "fr_FR.UTF-8|Francais (France)" \
+        "de_DE.UTF-8|Deutsch (Deutschland)" \
+        "it_IT.UTF-8|Italiano (Italia)" \
         "other|type it yourself"
     if [ "$MENU_RESULT" = other ]; then
-        ask LOCALE "Locale" "en_US.UTF-8"
+        ask LOCALE "Locale" "$LOCALE"
     else
         LOCALE=$MENU_RESULT
     fi
@@ -652,7 +692,12 @@ EOF
     # it, and the question only invited people to say yes to something they would
     # never use, so it is answer-file only now (GRUB_SERIAL=yes).
 
-    if yesno "Build the bswc Wayland stack (neuwld, neuswc, neuipc, bswc)?" "$DESKTOP"; then
+    if [ "$DESKTOP_SOURCE" = prebuilt ]; then
+        _dscan="Install the bswc Wayland stack (neuwld, neuswc, neuipc, bswc) from the prebuilt repository?"
+    else
+        _dscan="Build the bswc Wayland stack (neuwld, neuswc, neuipc, bswc) from source?"
+    fi
+    if yesno "$_dscan" "$DESKTOP"; then
         DESKTOP=yes
         menu "GPU driver" "Which DRM driver should neuwld use?" "$DRM_DRIVER" \
             "auto|auto: any KMS device, accelerated or dumb (works in VMs)" \
@@ -725,11 +770,13 @@ EOF
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         yesno "wlr-randr (set resolution/scale from the compositor)?" "$WLR_RANDR" && WLR_RANDR=yes || WLR_RANDR=no
         yesno "screenlock (super+l; builds physlock, a VT lock with PAM)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
+        yesno "xdg-desktop-portal + gtk backend (file pickers, print dialogs)?" "$PORTALS" && PORTALS=yes || PORTALS=no
     fi
 
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
     yesno "syslog-ng (write /var/log/messages)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
+    yesno "wireguard-tools + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
     if [ "$NETSTACK" = networkmanager ]; then
         menu "NetworkManager wifi" "Which wifi backend for NetworkManager?" "$NM_WIFI" \
             "iwd|iwd" \
@@ -1035,6 +1082,25 @@ tchroot() {
     chroot "$TARGET" /bin/sh -c "$1" >>"$LOG" 2>&1
 }
 
+# Same, but the output also goes to the console as it happens. `apk add` prints
+# "(%d/%d) Installing <pkg>" per package, and with plain tchroot that progress
+# only ever reached the log -- minutes of silence between "apk add (attempt 1)"
+# and the next step looked like a hang.
+tchroot_stream() {
+    _tf="$TARGET/tmp/.tstream.$$"
+    if ! mkfifo "$_tf" 2>/dev/null; then
+        tchroot "$1"
+        return $?
+    fi
+    tee -a "$LOG" <"$_tf" &
+    _tp=$!
+    chroot "$TARGET" /bin/sh -c "$1" >"$_tf" 2>&1
+    _rc=$?
+    wait "$_tp" 2>/dev/null
+    rm -f "$_tf"
+    return $_rc
+}
+
 # set_password <user> <password>
 # chpasswd inside the chroot writes the SHA-512 hash nowhere (both /etc/passwd
 # and /etc/shadow end up with the "x" placeholder, which makes login impossible),
@@ -1103,11 +1169,13 @@ package_list() {
         # the luciole package itself only exists in our own apk repository, so
         # it is installed by install_wayland_stack_prebuilt; here we take the
         # portal service that drives it
-        luciole) _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk" ;;
+        luciole) : ;;
     esac
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
+    [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
+    [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools openresolv"
     # wallust is not packaged: it is a Rust program built from source.
     # Chimera splits rust and cargo into two packages -- installing only `rust`
     # leaves you without the cargo binary ("cargo: not found")
@@ -1190,16 +1258,18 @@ install_packages() {
         # keep apk's stderr: a single name that does not exist makes apk refuse
         # the whole transaction, and the message names it. Retrying the same
         # list three times (what this did before) can never succeed.
-        rm -f "$TARGET/tmp/apk-add.err"
+        # streamed: the user sees apk name each package as it lands
+        echo "--- apk add (attempt $_try) ---"
         if [ "$_have_timeout" = yes ]; then
-            tchroot "timeout ${APK_TIMEOUT:-900} apk add $_list 2>/tmp/apk-add.err" && _ok=yes
+            tchroot_stream "timeout ${APK_TIMEOUT:-900} apk add $_list" && _ok=yes
         else
-            tchroot "apk add $_list 2>/tmp/apk-add.err" && _ok=yes
+            tchroot_stream "apk add $_list" && _ok=yes
         fi
         [ "$_ok" = yes ] && break
 
-        _bad=$(sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' \
-               "$TARGET/tmp/apk-add.err" 2>/dev/null | sort -u | tr '\n' ' ')
+        _bad=$(tail -120 "$LOG" 2>/dev/null |
+               sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' |
+               sort -u | tr '\n' ' ')
         if [ -z "$_bad" ]; then
             warn "apk add attempt $_try failed; retrying"
             continue
@@ -2555,6 +2625,8 @@ install_wayland_stack_prebuilt() {
     _repo=$(prebuilt_base)
     _pk="neuwld neuswc neuipc bswc"
     [ "$MOJITO" = yes ] && _pk="$_pk mojito"
+    [ "$CHUM" = yes ] && _pk="$_pk chum"
+    [ "$SWIV" = yes ] && _pk="$_pk swiv"
     { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
 
     # A signed repository is the goal; --allow-untrusted stays as the fallback
@@ -3729,11 +3801,9 @@ DUNST
 
     # --- built from git ---
     if [ "$MOJITO" = yes ]; then
+        # mojito itself comes from the prebuilt overlay; this block only writes
+        # the bar script that feeds it
         msg "mojito (status bar)"
-        tchroot "apk add gmake fontconfig-devel pixman-devel wayland-protocols" 2>/dev/null || true
-        tclone "$_x" mojito https://git.sr.ht/~dlm/mojito ||
-            warn "could not clone mojito"
-        tchroot "cd $_x/mojito && gmake && gmake install" || warn "mojito build failed"
         # the bar script mirrors the waybar layout from the reference dotfiles
         mkdir -p "$TARGET$_h/bin"
         # embedded: the old version fetched $EXTRAS_URL, which does not exist
@@ -3852,40 +3922,11 @@ BARSH
     fi
 
     if [ "$CHUM" = yes ]; then
+        # chum comes from the overlay; the screenshot script it drives needs
+        # imagemagick to crop
         msg "chum (screen area selection)"
-        # chum needs the protocol header generated by the neuswc build
-        if [ -f "$TARGET$_x/neuswc/build/protocol/swc_select-client-protocol.h" ]; then
-            mkdir -p "$TARGET/usr/include"
-            cp "$TARGET$_x/neuswc/build/protocol/swc_select-client-protocol.h" "$TARGET/usr/include/"
-        else
-            warn "swc_select-client-protocol.h not found (neuswc was not built here)"
-        fi
-        tclone "$_x" chum https://git.sr.ht/~dlm/chum ||
-            warn "could not clone chum"
-        tchroot "cd $_x/chum && bmake CC=clang && bmake install" || warn "chum build failed"
-        tchroot "apk add imagemagick" 2>/dev/null || warn "imagemagick missing (needed by the screenshot script)"
-    fi
-
-    if [ "$SWIV" = yes ]; then
-        msg "swiv (image viewer)"
-        tclone "$_x" swiv https://git.sr.ht/~pfr/swiv ||
-            warn "could not clone swiv"
-        tchroot "cd $_x/swiv && bmake CC=clang && bmake install" || warn "swiv build failed"
-    fi
-
-
-    if [ "$HST" = yes ]; then
-        msg "hst (terminal)"
-        tchroot "cd $_x && rm -rf hst && git clone --depth 1 https://git.sr.ht/~dlm/hst" ||
-            warn "could not clone hst"
-        tchroot "cd $_x/hst && bmake CC=clang && bmake install" || warn "hst build failed"
-    fi
-
-    if [ "$WAWA" = yes ]; then
-        msg "wawa (wallpaper)"
-        tchroot "cd $_x && rm -rf wawa && git clone --depth 1 https://codeberg.org/sewn/wawa" ||
-            warn "could not clone wawa"
-        tchroot "cd $_x/wawa && bmake CC=clang && bmake install" || warn "wawa build failed"
+        tchroot "apk add imagemagick" 2>/dev/null ||
+            warn "imagemagick missing (needed by the screenshot script)"
     fi
 
     if [ "$SPACEMONO" = yes ]; then
