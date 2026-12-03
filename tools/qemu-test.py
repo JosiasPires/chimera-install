@@ -135,6 +135,10 @@ def write_xml(args, workdir, payload_iso):
                      f"      <source file='{cpath}'/>\n"
                      "      <target dev='vdd' bus='virtio'/>\n"
                      "    </disk>")
+    # bswc/libswc needs /dev/dri/renderD128, and a plain virtio-gpu node has
+    # none: the guest only gets one with 3D acceleration (virgl). Without it the
+    # installed system boots into a compositor that cannot start.
+    accel = ("<acceleration accel3d='yes'/>" if getattr(args, "gl", True) else "")
     loader = OVMF_CODE
     if args.sb:
         loader = OVMF_CODE_SB
@@ -177,7 +181,7 @@ def write_xml(args, workdir, payload_iso):
     </disk>
     <serial type='pty'><target port='0'/></serial>
     <console type='pty'><target type='serial' port='0'/></console>
-    <video><model type='virtio'/></video>
+    <video><model type='virtio' heads='1' primary='yes'>{accel}</model></video>
     <interface type='network'>
       <source network='default'/>
       <model type='virtio'/>
@@ -375,6 +379,9 @@ def main():
     ap.add_argument("--user-pass", default="chimera")
     ap.add_argument("--fde-pass", default="chimera")
     ap.add_argument("--sb", action="store_true", help="secure boot in setup mode")
+    ap.add_argument("--no-gl", dest="gl", action="store_false",
+                    help="plain virtio-gpu without 3D acceleration: no "
+                         "/dev/dri/renderD* in the guest, so bswc cannot start")
     ap.add_argument("--phase2", action="store_true")
     ap.add_argument("--check-only", action="store_true",
                     help="run the installer with -c (fast smoke test)")

@@ -2758,6 +2758,13 @@ gpu_vendor() {
 
 install_wayland_stack_prebuilt() {
     msg "Installing the bswc stack from prebuilt packages"
+    # asking for the amdgpu build on a machine without an AMD GPU is a dead end:
+    # neuwld-amd has no backend for virtio_gpu (vendor 0x1af4) or for anything
+    # else, and the compositor then has nothing to open
+    if [ "$DRM_DRIVER" = amdgpu ] && [ "$(gpu_vendor)" != amd ]; then
+        warn "DRM_DRIVER=amdgpu but this machine reports no AMD GPU ($(gpu_vendor)):"
+        warn "neuwld-amd cannot drive it; use auto (or intel/nouveau) instead"
+    fi
     # _base keeps the arch directory: the index URL, the GitHub API listing and
     # the direct .apk URLs all live under it. _repo drops it because apk appends
     # /<arch> itself when the URL is used as a repository.
