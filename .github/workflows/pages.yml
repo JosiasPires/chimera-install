@@ -232,6 +232,9 @@ jobs:
           # only treats the repository as trusted when .SIGN.RSA.<name> is
           # inside the tarball and <name> is in the client's keys dir
           KEY=$(ls "$GITHUB_WORKSPACE"/cports/etc/keys/*.rsa 2>/dev/null | grep -v '\.pub$' | head -1)
+          echo "::notice title=signing key::${KEY:-none}"
+          ls -l "$GITHUB_WORKSPACE"/cports/etc/keys 2>&1 | head -5
+          ls -l "$GITHUB_WORKSPACE"/etc/keys 2>&1 | head -5
           if [ -n "$KEY" ]; then
             # sign under a fixed basename: apk stores the key name in the
             # .SIGN member and the client must hold a key file of exactly that
