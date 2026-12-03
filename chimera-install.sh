@@ -2562,8 +2562,11 @@ KREOF
     # the cmdline is baked into chimera-kernel-refresh, and that script prefers
     # this file when it exists -- so the mode and any parameter are editable with
     # an editor plus 'chimera-kernel-refresh --force'
-    printf '%s\n' "@CMDLINE@" >"$TARGET/etc/kernel/cmdline"
-    info "kernel cmdline: /etc/kernel/cmdline (@CMDLINE@)"
+    # kernel_cmdline, not the @CMDLINE@ placeholder: that one is replaced by sed
+    # inside the generated script only, and writing it literally here would make
+    # the script prefer a file whose content is "@CMDLINE@" -- a broken boot
+    printf '%s\n' "$(kernel_cmdline)" >"$TARGET/etc/kernel/cmdline"
+    info "kernel cmdline: /etc/kernel/cmdline ($(kernel_cmdline))"
 }
 
 install_bootloader() {
