@@ -3210,6 +3210,24 @@ EOF
     ln -sf /etc/dinit.d/agetty "$TARGET/etc/dinit.d/boot.d/agetty"
     info "agetty autologin for $USER_NAME on tty1 (enabled in boot.d)"
 
+    # Chimera starts an agetty only for the *active* console, so tty2..tty6 have
+    # none: switching to them shows a bare cursor. On a machine whose only
+    # session is a compositor that cannot start, that leaves no way in at all.
+    _tty=2
+    while [ "$_tty" -le 6 ]; do
+        cat >"$TARGET/etc/dinit.d/agetty-tty$_tty" <<EOF
+# written by chimera-install: plain login on tty$_tty
+type = process
+command = /usr/bin/agetty --noclear tty$_tty linux
+depends-on = local.target
+before = login.target
+restart = true
+EOF
+        ln -sf "/etc/dinit.d/agetty-tty$_tty" "$TARGET/etc/dinit.d/boot.d/agetty-tty$_tty"
+        _tty=$((_tty + 1))
+    done
+    info "login prompts on tty2-tty6"
+
     # A getty on the serial console too. Without it a headless install (or a VM
     # with no display) ends with no way to log in at all: tty1 has the autologin
     # and the kernel console goes to the last console= argument.
@@ -4342,8 +4360,11 @@ install_wallpaper() {
             _wgot=yes
             break
         fi
+        # Chimera's fetch has no -H: it takes --user-agent=, and the -H form
+        # fails with "parse error" (which is how the wallpaper never arrived and
+        # the desktop booted black)
         if have fetch && fetch -q -o "$TARGET$WALLPAPER_FILE" \
-                -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64)' "$_wu" 2>/dev/null; then
+                --user-agent='Mozilla/5.0 (X11; Linux x86_64)' "$_wu" 2>/dev/null; then
             _wgot=yes
             break
         fi
@@ -4553,6 +4574,11 @@ command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
 # wawa, the native wallpaper tool of this stack (see the wayland.fyi guide)
 [ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
     wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
+
+# the bar: bar.sh feeds mojito (lemonbar-compatible). It was written by the
+# installer but never started here, so the compositor came up as a bare black
+# screen with nothing to click on.
+[ -x "$HOME/bin/bar.sh" ] && "$HOME/bin/bar.sh" >/tmp/bar.log 2>&1 &
 
 wait
 EOS

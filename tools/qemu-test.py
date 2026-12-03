@@ -138,7 +138,15 @@ def write_xml(args, workdir, payload_iso):
     # bswc/libswc needs /dev/dri/renderD128, and a plain virtio-gpu node has
     # none: the guest only gets one with 3D acceleration (virgl). Without it the
     # installed system boots into a compositor that cannot start.
-    accel = ("<acceleration accel3d='yes'/>" if getattr(args, "gl", True) else "")
+    # virgl needs gl=on on the display backend too, otherwise qemu refuses the
+    # virtio-vga-gl device with "The display backend does not have OpenGL support"
+    _gl = getattr(args, "gl", True)
+    accel = ("<acceleration accel3d='yes'/>" if _gl else "")
+    # virgl with VNC on a headless host is done with a second, headless display
+    # that owns the GL context; a VNC backend alone has none ("The display
+    # backend does not have OpenGL support enabled")
+    egl = ("    <graphics type='egl-headless'><gl enable='yes'/></graphics>"
+           if _gl else "")
     loader = OVMF_CODE
     if args.sb:
         loader = OVMF_CODE_SB
@@ -186,6 +194,7 @@ def write_xml(args, workdir, payload_iso):
       <source network='default'/>
       <model type='virtio'/>
     </interface>
+{egl}
     <graphics type='vnc' port='{args.vnc_port}' autoport='no' listen='127.0.0.1' passwd='{VNC_PASS}'/>
   </devices>
 </domain>"""
