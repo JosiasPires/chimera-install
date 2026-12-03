@@ -78,6 +78,8 @@ ANSWERS=""
 # spare device to keep apk's downloaded packages between installs (see
 # APK_CACHE_DEV in the answer file); empty = no cache, apk uses the target fs
 APK_CACHE_DEV=""
+# extra kernel parameters appended to the cmdline (answer-file only)
+KERNEL_EXTRA=""
 DKEEP=0                  # keep go/git after building booster
 DROP_INITRAMFS_TOOLS="no" # yes = apk del initramfs-tools (booster replaces it)
 BOOT_FALLBACK="yes"       # yes = keep an initramfs-tools entry as a rescue path
@@ -385,7 +387,7 @@ load_answers() {
             WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER|MOJITO|CHUM|SWIV|WAWA| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES| \
-            APK_CACHE_DEV)
+            APK_CACHE_DEV|KERNEL_EXTRA)
                 eval "$key=\$val"
                 ;;
             *) die "unknown key in answer file: $key" ;;
@@ -1760,6 +1762,9 @@ kernel_cmdline() {
         _cl="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV") rw loglevel=4"
     fi
     [ "$GRUB_SERIAL" = yes ] && _cl="$_cl console=tty0 console=ttyS0,115200"
+    # escape hatch for anything the wizard does not model, e.g. a fixed mode:
+    #   KERNEL_EXTRA=video=HDMI-A-1:1920x1080@60
+    [ -n "${KERNEL_EXTRA:-}" ] && _cl="$_cl $KERNEL_EXTRA"
     printf '%s' "$_cl"
 }
 
@@ -4564,24 +4569,15 @@ if [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
     exit 0
 fi
 
+# everything below is a wayland client: without this it would look for
+# wayland-0 in the wrong runtime dir
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+
 # footclient (super+t) talks to a foot server: it needs the compositor socket,
 # so it starts after the wait loop (before it, foot --server cannot connect)
 command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
 
-# open one terminal on the first workspace, the way the reference setup does:
-# the desktop used to come up with a bar and nothing to type into. footclient
-# hands the window to the server and exits, so retrying is cheap until the
-# server socket is listening.
-if command -v footclient >/dev/null 2>&1; then
-    _ft=0
-    while [ "$_ft" -lt 25 ]; do
-        footclient >/dev/null 2>&1 && break
-        _ft=$((_ft + 1))
-        sleep 0.2
-    done
-elif command -v foot >/dev/null 2>&1; then
-    foot &
-fi
+
 
 # notifications: mako draws with layer-shell, so it needs the compositor up
 command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
@@ -4595,11 +4591,53 @@ command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
 # screen with nothing to click on.
 [ -x "$HOME/bin/bar.sh" ] && "$HOME/bin/bar.sh" >/tmp/bar.log 2>&1 &
 
+# user hook: ~/.config/bswc/autostart.sh runs with the session already up, so the
+# user can add a terminal, a wallpaper, whatever -- without editing this file,
+# which the installer rewrites on the next install
+[ -x "$HOME/.config/bswc/autostart.sh" ] &&
+    "$HOME/.config/bswc/autostart.sh" >/tmp/autostart.log 2>&1 &
+
 wait
 EOS
     chmod 755 "$TARGET$_home/start-bswc.sh"
     tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
     info "launcher written to $_home/start-bswc.sh"
+
+    # the user-editable half: a separate file so it survives a launcher rewrite
+    # and can hold anything session-scoped
+    mkdir -p "$TARGET$_home/.config/bswc"
+    cat >"$TARGET$_home/.config/bswc/autostart.sh" <<'EOAS'
+#!/bin/sh
+# autostart.sh -- what starts together with the compositor.
+#
+# Called by ~/start-bswc.sh once the wayland socket exists, with XDG_RUNTIME_DIR
+# and WAYLAND_DISPLAY already exported. Anything added here runs inside the
+# session and dies with it.
+#
+# Resolution: wlr-randr does NOT work on bswc. libswc implements no
+# zwlr_output_manager_v1 and always takes the connector's preferred mode, so the
+# mode has to come from the kernel cmdline instead (KERNEL_EXTRA in the answer
+# file, or edit the cmdline and rebuild the UKI):
+#   video=HDMI-A-1:1920x1080@60
+
+# a terminal on the first workspace; delete this block to boot without one
+if command -v footclient >/dev/null 2>&1; then
+    _i=0
+    while [ "$_i" -lt 25 ]; do
+        footclient >/dev/null 2>&1 && break
+        _i=$((_i + 1))
+        sleep 0.2
+    done
+fi
+
+# examples
+#mako &
+#wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
+#bswcctl ...
+EOAS
+    chmod 755 "$TARGET$_home/.config/bswc/autostart.sh"
+    tchroot "chown '$USER_NAME' '$_home/.config/bswc/autostart.sh'" 2>/dev/null || true
+    info "autostart hook written to $_home/.config/bswc/autostart.sh"
 
     # audio keeps the distribution default: pipewire, wireplumber and
     # pipewire-pulse are started by their user services at login. ~/bin/audio is
