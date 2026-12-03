@@ -112,7 +112,7 @@ PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/user/x86_64"
 # If the repository publishes a valid APKINDEX.tar.gz, apk can add the packages
 # by name and track them; otherwise the installer falls back to listing the
 # directory through the GitHub API and installing the .apk files by URL.
-PREBUILT_KEY="https://raw.githubusercontent.com/JosiasPires/chimera-suckless/main/keys/ci.rsa.pub"
+PREBUILT_KEY="https://josiaspires.github.io/chimera-install/apk/keys/ci.rsa.pub"
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -2561,7 +2561,7 @@ install_wayland_stack_prebuilt() {
     # for overlays that publish packages without a key.
     _trust="--allow-untrusted"
     if [ -n "$PREBUILT_KEY" ] &&
-       tchroot "curl -fsSL -o /etc/apk/keys/prebuilt.rsa.pub '$PREBUILT_KEY'"; then
+       tchroot "curl -fsSL -o /etc/apk/keys/ci.rsa.pub '$PREBUILT_KEY'"; then
         _trust=""
     fi
 

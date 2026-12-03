@@ -75,6 +75,19 @@ def write_xml(args, workdir, payload_iso):
     nvram = os.path.join(workdir, "nvram.fd")
     shutil.copy(OVMF_VARS, nvram)
     sb = ""
+    logdisk = ""
+    if getattr(args, "log_disk", ""):
+        # a raw file the installer can write its log to with `-l /dev/vdc`,
+        # so a failure can be read back from the host without OCR on VNC
+        logpath = os.path.abspath(args.log_disk)
+        if not os.path.exists(logpath):
+            run(["qemu-img", "create", "-f", "raw", logpath, "64M"])
+        os.chmod(logpath, 0o666)
+        logdisk = ("<disk type='file' device='disk'>\n"
+                   "      <driver name='qemu' type='raw'/>\n"
+                   f"      <source file='{logpath}'/>\n"
+                   "      <target dev='vdc' bus='virtio'/>\n"
+                   "    </disk>")
     loader = OVMF_CODE
     if args.sb:
         loader = OVMF_CODE_SB
@@ -107,6 +120,7 @@ def write_xml(args, workdir, payload_iso):
       <target dev='vda' bus='virtio'/>
       <boot order='1'/>
     </disk>
+    {logdisk}
     <!-- payload on virtio, so it is always /dev/vdb in the guest -->
     <disk type='file' device='disk'>
       <driver name='qemu' type='raw'/>
@@ -187,7 +201,8 @@ def phase1(args, port):
         time.sleep(2)
         vtype(port, "mount /dev/vdb /iso", "enter")
         time.sleep(3)
-        vtype(port, f"sh /iso/install.sh{co} -y -a /iso/answers.txt", "enter")
+        extra = f" {args.install_args}" if getattr(args, "install_args", "") else ""
+        vtype(port, f"sh /iso/install.sh{co} -y -a /iso/answers.txt{extra}", "enter")
         # give it time to reach the partitioning step
         for _ in range(args.grow_wait // 10):
             time.sleep(10)
@@ -297,6 +312,10 @@ def phase2(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--answers", required=True)
+    ap.add_argument("--install-args", default="",
+                    help="extra arguments for the installer inside the live")
+    ap.add_argument("--log-disk", default="",
+                    help="raw file attached as /dev/vdc, for '-l /dev/vdc'")
     ap.add_argument("--name", default="chimera-test")
     ap.add_argument("--iso", default=DEFAULT_ISO)
     ap.add_argument("--disk", default=24, type=int)

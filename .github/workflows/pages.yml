@@ -227,8 +227,27 @@ jobs:
           # answers "file format not supported" on v3 packages, and it also
           # refuses packages whose key it does not have. The index is the ADB
           # format, so tar cannot read it -- adbdump is the sanity check.
-          apk mkndx --allow-untrusted --output APKINDEX.tar.gz \
-              --description "chimera-install" ./*.apk
+          # sign the index with the key cbuild generated for this run: an
+          # unsigned index forces every client into --allow-untrusted, and apk
+          # only treats the repository as trusted when .SIGN.RSA.<name> is
+          # inside the tarball and <name> is in the client's keys dir
+          KEY=$(ls "$GITHUB_WORKSPACE"/cports/etc/keys/*.rsa 2>/dev/null | grep -v '\.pub$' | head -1)
+          if [ -n "$KEY" ]; then
+            # sign under a fixed basename: apk stores the key name in the
+            # .SIGN member and the client must hold a key file of exactly that
+            # name, so cbuild's generated name (it embeds the git identity)
+            # cannot be used on the consumer side
+            cp "$KEY" ci.rsa; cp "$KEY.pub" ci.rsa.pub; KEY=$PWD/ci.rsa
+            apk mkndx --allow-untrusted --sign-key "$KEY" \
+                --output APKINDEX.tar.gz --description "chimera-install" ./*.apk
+            mkdir -p ../keys
+            cp "$KEY.pub" ../keys/ci.rsa.pub
+            echo "index signed with ${KEY##*/}; public key at apk/keys/ci.rsa.pub"
+          else
+            echo "no signing key in cports/etc/keys: the index stays unsigned" >&2
+            apk mkndx --allow-untrusted --output APKINDEX.tar.gz \
+                --description "chimera-install" ./*.apk
+          fi
           apk adbdump APKINDEX.tar.gz | head -5
 
       - name: sign the index (optional)
