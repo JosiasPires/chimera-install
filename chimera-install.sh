@@ -2089,7 +2089,10 @@ sign_efi_files() {
     # sbctl prints "Setup Mode:" + tab + an icon + "Enabled" (capital E)
     if tchroot_out "sbctl status" | grep -qi 'setup mode.*enabled'; then
         info "firmware is in setup mode, running: $_enroll"
-        tchroot "$_enroll" || warn "could not enroll keys"
+        # streamed: sbctl's refusal ("Could not find any Microsoft keys",
+        # "Operation not permitted") only went to the log, so the summary said
+        # "could not enroll keys" with no reason at all
+        tchroot_stream "$_enroll" || warn "could not enroll keys (reason above)"
     else
         warn "firmware is not in setup mode; enroll the keys later with:"
         warn "  $_enroll"
@@ -2787,10 +2790,22 @@ install_wayland_impl() {
 install_shell_extras() {
     if [ "$BLE" = yes ]; then
         msg "Installing ble.sh"
+        # `gmake install` is how upstream ships it, and gmake is not in the base
+        # system: without it the install step failed with "gmake: not found"
+        # and the shell silently fell back to a plain prompt
+        tchroot "apk info -e gmake >/dev/null 2>&1 || apk add gmake" >/dev/null 2>&1 || true
         tchroot "cd /usr/local/src && rm -rf ble.sh && git clone --depth 1 --recursive https://github.com/akinomyoga/ble.sh" ||
             warn "could not clone ble.sh"
         tchroot "cd /usr/local/src/ble.sh && gmake install PREFIX=/usr" ||
-            warn "ble.sh install failed (the .bashrc still sources it if present)"
+            warn "ble.sh install failed"
+        # the loader is what .bashrc sources; upstream's install target has been
+        # unreliable, so report the actual state instead of assuming success
+        if [ -f "$TARGET/usr/share/blesh/ble.sh" ]; then
+            info "ble.sh installed at /usr/share/blesh/ble.sh"
+        else
+            warn "ble.sh loader missing (/usr/share/blesh/ble.sh); the prompt stays plain"
+        fi
+        rm -rf "$TARGET/usr/local/src/ble.sh" 2>/dev/null
     fi
 
     _h=""
@@ -4156,9 +4171,17 @@ install_wallpaper() {
     # some networks, and the two-phase test came out with a black desktop
     # because of it. Try the dotfiles photo afterwards.
     _wgot=no
+    # the live image has fetch, not curl, and upload.wikimedia.org answers 403
+    # to a client that does not look like a browser
     for _wu in "$WALLPAPER_URL" "$ROFI_IMAGE_URL"; do
         [ -n "$_wu" ] || continue
-        if have curl && curl -fsSL --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$_wu"; then
+        if have curl && curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' \
+                --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$_wu"; then
+            _wgot=yes
+            break
+        fi
+        if have fetch && fetch -q -o "$TARGET$WALLPAPER_FILE" \
+                -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64)' "$_wu" 2>/dev/null; then
             _wgot=yes
             break
         fi
