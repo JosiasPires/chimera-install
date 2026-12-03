@@ -35,4 +35,3 @@ def build(self):
 def install(self):
     self.install_bin("build/generator", name="booster")
     self.install_file("build/init", "usr/lib/booster/init", mode=0o755)
-    self.install_license("LICENSE")
