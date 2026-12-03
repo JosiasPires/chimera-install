@@ -2665,17 +2665,21 @@ install_wayland_stack_prebuilt() {
     # finds in the index, so the name is published next to the keys (/NAME) and
     # the file is saved under exactly that name
     _keys="${_base%/user/*}/keys"
+    # Both steps run inside the target: it always has curl, while the live
+    # system's fetch may fail without a word, and Chimera keeps its own keys in
+    # /usr/lib/apk/keys (that is where apk looks), not /etc/apk/keys.
     _kname=""
-    have fetch && _kname=$(fetch -qo - "$_keys/NAME" 2>/dev/null | head -1)
-    _kurl="$_keys/$_kname"
     if [ -n "$PREBUILT_KEY" ]; then
         _kname=${PREBUILT_KEY##*/}
         _kurl=$PREBUILT_KEY
+    else
+        _kname=$(tchroot_out "curl -fsSL '$_keys/NAME'" 2>/dev/null | tr -d '\r' | head -1)
+        _kurl="$_keys/$_kname"
     fi
     if [ -n "$_kname" ] &&
-       tchroot "curl -fsSL -o '/etc/apk/keys/$_kname' '$_kurl'"; then
+       tchroot "mkdir -p /usr/lib/apk/keys && curl -fsSL -o '/usr/lib/apk/keys/$_kname' '$_kurl'"; then
         _trust=""
-        info "repository key installed: $_kname"
+        info "repository key installed: /usr/lib/apk/keys/$_kname"
     else
         warn "no repository key: the overlay is installed untrusted"
     fi
