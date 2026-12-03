@@ -215,13 +215,14 @@ jobs:
           fi
 
       - name: index the repository
-        # cbuild owns the repository: `cbuild index user` reindexes and signs the
+        working-directory: cports
+        # cbuild owns the repository: `cbuild index` reindexes and signs the
         # index with the key registered in etc/config.ini (it runs `apk mkndx
         # --sign-key`, see src/cbuild/apk/cli.py). Calling apk mkndx by hand with
         # --allow-untrusted, which is what this step used to do, publishes an
         # unsigned index and forces every client into --allow-untrusted.
         run: |
-          mkdir -p public/apk/user/x86_64 public/apk/keys
+          mkdir -p ../public/apk/user/x86_64 ../public/apk/keys
           set +e
           # no argument: `cbuild index user` treats "user" as a path and answers
           # "repository 'user' does not exist"; with none it walks every repo
@@ -233,17 +234,17 @@ jobs:
               "$(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-400)"
             exit "$rc"
           fi
-          find cports/packages -name '*.apk' -exec cp {} public/apk/user/x86_64/ \;
-          cp cports/packages/user/x86_64/APKINDEX.tar.gz public/apk/user/x86_64/
+          find packages -name '*.apk' -exec cp {} ../public/apk/user/x86_64/ \;
+          cp packages/user/x86_64/APKINDEX.tar.gz ../public/apk/user/x86_64/
           # the client needs a key file whose basename matches the name apk put
           # in the signature, so publish both the key and that name
-          KEY=$(sed -n 's/^ *key *= *//p' cports/etc/config.ini | head -1)
+          KEY=$(sed -n 's/^ *key *= *//p' etc/config.ini | head -1)
           echo "::notice title=signing key::${KEY:-none}"
-          if [ -n "$KEY" ] && [ -f "cports/$KEY.pub" ]; then
-            cp "cports/$KEY.pub" public/apk/keys/
-            basename "$KEY.pub" > public/apk/keys/NAME
+          if [ -n "$KEY" ] && [ -f "$KEY.pub" ]; then
+            cp "$KEY.pub" ../public/apk/keys/
+            basename "$KEY.pub" > ../public/apk/keys/NAME
           fi
-          apk adbdump public/apk/user/x86_64/APKINDEX.tar.gz | head -5
+          apk adbdump ../public/apk/user/x86_64/APKINDEX.tar.gz | head -5
 
       - name: sign the index (optional)
         # Signing needs abuild-sign, which is not part of a cbuild bootstrap.
