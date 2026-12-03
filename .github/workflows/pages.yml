@@ -263,11 +263,11 @@ jobs:
           retention-days: 7
 
   deploy:
-    # only the site gates the deployment: if the package build fails, the
-    # documentation still goes out and the overlay simply keeps the previous
-    # contents (the apks job stays red on its own)
-    needs: [site]
-    if: github.ref == 'refs/heads/main'
+    # waits for both, but still deploys when the overlay failed: `always()` plus
+    # a download that tolerates the missing artifact keeps the documentation
+    # online and leaves the previous overlay in place
+    needs: [site, apks]
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

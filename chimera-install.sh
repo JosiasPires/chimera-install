@@ -109,7 +109,7 @@ CPORTS_TEMPLATES="no"        # yes = write cports templates + build script into 
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
 # prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
 # the chimera-suckless overlay; override to use your own repository.
-PREBUILT_REPO="https://josiaspires.github.io/chimera-suckless/user/x86_64"
+PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/user/x86_64"
 # Overridable from an answer file (PREBUILT_REPO=...) or by editing this line.
 # If the repository publishes a valid APKINDEX.tar.gz, apk can add the packages
 # by name and track them; otherwise the installer falls back to listing the

@@ -91,29 +91,28 @@ extraídos da UKI direto no `qemu-system-x86_64` com
 
 ### 2.1.2 O overlay de .apk no GitHub Actions
 
-Os dez pacotes compilam aqui, um a um, com `cbuild` (`neuipc`, `neuwld`,
-`neuswc`, `bswc`, `hst`, `mojito`, `wawa`, `pfetch`, `wallust`, `luciole`). No
-runner do GitHub, o job `apks` ainda falha, e o motivo já está isolado:
+Os dez pacotes compilam aqui, um a um, com `cbuild`: `neuipc`, `neuwld`,
+`neuswc`, `bswc`, `hst`, `mojito`, `wawa`, `pfetch`, `wallust` e `luciole`.
+
+No runner do GitHub o job falhava, e a causa era **a imagem do runner**:
+`ubuntu-latest` passou a apontar para 26.04, e lá os *triggers* do apk não
+executam dentro do sandbox do cbuild:
 
 ```
 * execve: Permission denied
-ERROR: lib/apk/exec/sd-tools-0.99.0-r4.trigger: exited with error 127
-ERROR: lib/apk/exec/glib-2.90.1-r0.trigger: exited with error 127
-ERROR: lib/apk/exec/base-shells-0.2-r0.trigger: exited with error 127
 ERROR: lib/apk/exec/shadow-4.17.2-r0.trigger: exited with error 127
 4 errors; 891.9 MiB in 165 packages
 => neuwld: ERROR: failed to install dependencies
 ```
 
-São os *triggers* do apk dentro do sandbox do cbuild: as 91 dependências
-instalam e só os scripts de trigger morrem com EPERM. O cbuild traduz isso como
-`failed to update bldroot`. As mesmas operações (`apk update`, `apk upgrade
---available`) rodam sem erro fora do sandbox no mesmo runner, então o problema
-está no `enter()` do cbuild, não no repositório nem nas templates.
+As 91 dependências instalam; só os scripts de trigger morrem com EPERM, e o
+cbuild traduz isso como `failed to update bldroot`. As mesmas operações
+(`apk update`, `apk upgrade --available`) rodam sem erro **fora** do sandbox na
+mesma máquina — ou seja, não é repositório, template nem disco.
 
-Enquanto isso: o `deploy` depende só do job `site`, então a documentação publica
-normalmente e o overlay simplesmente não é atualizado. Um build local
-(`cports/`, `./cbuild pkg user/<pkg>`) produz os `.apk` para publicar à mão.
+Correção: o job está fixado em `ubuntu-24.04`, onde os triggers executam. Se
+algum dia o 24.04 for retirado do catálogo do GitHub, o caminho é investigar o
+`enter()` do cbuild (bwrap + fakeroot) na imagem nova.
 
 ### 2.2 Fora de escopo (decisão)
 

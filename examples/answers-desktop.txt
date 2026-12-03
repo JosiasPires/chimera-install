@@ -23,7 +23,7 @@ NETSTACK=iwd
 DESKTOP=yes
 DESKTOP_SOURCE=prebuilt
 # point this at your own overlay once you publish one (see the Packages page)
-PREBUILT_REPO=https://josiaspires.github.io/chimera-suckless/user/x86_64
+PREBUILT_REPO=https://josiaspires.github.io/chimera-install/apk/user/x86_64
 DRM_DRIVER=auto
 AUTOLOGIN=yes
 ROFI=yes
