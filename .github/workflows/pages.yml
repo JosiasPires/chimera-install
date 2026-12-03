@@ -238,31 +238,23 @@ jobs:
           cp packages/user/x86_64/APKINDEX.tar.gz ../public/apk/user/x86_64/
           # the client needs a key file whose basename matches the name apk put
           # in the signature, so publish both the key and that name
-          KEY=$(sed -n 's/^ *key *= *//p' etc/config.ini | head -1)
-          echo "::notice title=signing key::${KEY:-none}"
-          if [ -n "$KEY" ] && [ -f "$KEY.pub" ]; then
-            cp "$KEY.pub" ../public/apk/keys/
-            basename "$KEY.pub" > ../public/apk/keys/NAME
+          # config.ini stores the key as a bare name, resolved against etc/keys;
+          # an absolute path is accepted too, so handle both
+          KEYN=$(sed -n 's/^ *key *= *//p' etc/config.ini | head -1)
+          echo "::notice title=signing key::${KEYN:-none}"
+          case $KEYN in
+            "")           KEYP="" ;;
+            */*)          KEYP=$KEYN ;;
+            *)            KEYP=etc/keys/$KEYN ;;
+          esac
+          if [ -n "$KEYP" ] && [ -f "$KEYP.pub" ]; then
+            cp "$KEYP.pub" ../public/apk/keys/
+            basename "$KEYP.pub" > ../public/apk/keys/NAME
+            echo "::notice title=published key::$(basename "$KEYP.pub")"
+          else
+            echo "::warning title=no key published::looked for ${KEYP:-<empty>}.pub"
           fi
           apk adbdump ../public/apk/user/x86_64/APKINDEX.tar.gz | head -5
-
-      - name: sign the index (optional)
-        # Signing needs abuild-sign, which is not part of a cbuild bootstrap.
-        # Without a signature apk needs --allow-untrusted, which the installer
-        # handles; add this step when a key exists and abuild is available.
-        # `secrets` cannot be used in an `if:` -- the expression sees nothing and
-        # the step is skipped silently -- so the secret arrives as env and the
-        # shell tests it.
-        env:
-          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
-        run: |
-          if [ -z "$APK_SIGN_KEY" ]; then
-            echo "no APK_SIGN_KEY: the index stays unsigned"
-            exit 0
-          fi
-          echo "APK_SIGN_KEY is set, but index signing is not wired up yet." >&2
-          echo "Packages built by cbuild are signed when cports/etc/config.ini has a" >&2
-          echo "[signing] section; the index needs abuild-sign." >&2
 
       - uses: actions/upload-artifact@v4
         if: always()
