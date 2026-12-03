@@ -160,7 +160,7 @@ DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
 ROFI NOTIFIER MOJITO CHUM SWIV WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR SCREENLOCK SSHD SYSLOG
+PPD WLR_RANDR PORTALS WIREGUARD SCREENLOCK SSHD SYSLOG
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -690,6 +690,18 @@ Nothing is trimmed from `/var/cache/apk`, `apk-dist`, locales or fonts: it would
 not change what runs.
 
 ---
+### The repository key
+
+The overlay at `josiaspires.github.io/chimera-install/apk` is signed. The index
+carries a `.SIGN.RSA.<name>` block and the public key is published next to a
+`NAME` file that says which name `apk` has to find in `/etc/apk/keys`; the
+installer reads `NAME`, downloads that key and saves it under that name.
+
+Without `APK_SIGN_KEY` in the repository secrets, CI generates a fresh key on
+every run, so the published name changes each deploy and a system that already
+trusts the old key stops verifying. Set the secret (PEM private key) to keep
+`ci.rsa`/`ci.rsa.pub` stable.
+
 
 ## 12. Verification status
 
