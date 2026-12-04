@@ -66,6 +66,22 @@ if ! grep -q '^main "$@"' chimera-install.sh; then
     _rc=1
 fi
 
+# Every project function that main() calls must exist. A refactor once left
+# "install_wayland_stack" in the install flow after the function was deleted;
+# the script parses, installs everything else happily, and the compositor is
+# simply never installed -- no error until a user sees a black screen.
+if ! awk '
+    FNR == NR { if (/^[a-z][a-z0-9_]*\(\)/) { n = $0; sub(/\(\).*/, "", n); defined[n] = 1 } next }
+    /^[[:space:]]+(install|setup|write|finish|sign|sbctl|finalize)[a-z0-9_]*[[:space:]]*$/ {
+        name = $1
+        if (!(name in defined)) { printf "line %d: %s is called but never defined\n", FNR, name; bad = 1 }
+    }
+    END { exit bad }
+' chimera-install.sh chimera-install.sh; then
+    echo "FAILED: a function is called in the install flow but is not defined"
+    _rc=1
+fi
+
 [ -z "$_notes" ] || echo "shellcheck (advisory):$_notes"
 echo "checked $_n script(s)"
 [ "$_rc" = 0 ] && echo "OK" || echo "FAILURES"

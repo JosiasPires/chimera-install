@@ -4471,10 +4471,10 @@ main() {
     sbctl_ensure_keys
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script
-    # the stack goes first: extras build against wld.pc/swc.pc and the protocol
-    # headers that install_wayland_stack installs, so the old order made
-    # mojito/chum/hst/swiv fail to compile
-    install_wayland_stack
+    # the stack goes first: the extras (luciole, pfetch) want the runtime and the
+    # protocol headers the compositor brings, and the old order built mojito/chum
+    # before swc.pc existed
+    install_wayland_stack_prebuilt
     install_extras
     write_install_summary
     finalize
