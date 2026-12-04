@@ -279,12 +279,17 @@ jobs:
             _pkg=$(basename "$dir")
             [ -f "$dir/template.py" ] || continue
             _hash=$( { cat "$dir/template.py"; cat "$dir"/patches/* 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)
-            _rec=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $2"\t"$3}' /tmp/manifest.old)
-            [ -n "$_rec" ] || continue
-            [ "${_rec%%\t*}" = "$_hash" ] || continue
-            _file=${_rec#*\t}
-            if curl -fsSL "$SITE/extra/x86_64/$_file" -o "packages/extra/x86_64/$_file"; then
-              echo "::notice title=reused::$_pkg ($_file)"
+            # two awk calls and not one field pair split with ${var%%\t*}: in a
+            # parameter expansion the pattern is a glob, where \t is just an
+            # escaped t, so the split lands on the last letter t of the file
+            # name and the comparison never matches (this silently disabled the
+            # whole reuse)
+            _rec_hash=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $2}' /tmp/manifest.old)
+            _rec_file=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $3}' /tmp/manifest.old)
+            [ -n "$_rec_file" ] || continue
+            [ "$_rec_hash" = "$_hash" ] || continue
+            if curl -fsSL "$SITE/extra/x86_64/$_rec_file" -o "packages/extra/x86_64/$_rec_file"; then
+              echo "::notice title=reused::$_pkg ($_rec_file)"
               printf '%s ' "$_pkg" >> /tmp/reused.txt
             fi
           done
