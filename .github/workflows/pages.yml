@@ -1,49 +1,10 @@
-    # ubuntu-24.04 by name parked this job on "waiting for a hosted runner to
-    # come online" for twenty minutes, twice, while the site job on
-    # ubuntu-latest started in seconds -- so ask for ubuntu-latest and handle
-    # whatever it is today. What matters is the AppArmor step below: Ubuntu
-    # 24.04+ restricts unprivileged user namespaces by default, bwrap needs
-    # them, and without the sysctl every exec inside the cbuild sandbox dies
-    # with "execve: Permission denied" (exit 127) -- apk triggers included.
-    # Chimera's own CI disables the same two knobs.
-name: pages
-
-# Builds the site and the apk repository, then publishes both to GitHub Pages.
-# One site serves the documentation and the packages:
-#
-#   https://<user>.github.io/<repo>/                     the docs
-#   https://<user>.github.io/<repo>/apk/extra/x86_64/    the apk repository
-#
-# Enable it once in Settings -> Pages -> Source: GitHub Actions.
-
-on:
-  push:
-    branches: [main]
-    paths:
-      - "site/**"
-      - "cports/**"
-      - "tools/**"
-      - "docs/**"
-      - ".github/workflows/pages.yml"
-  pull_request:
-    paths: ["site/**", "cports/**", "tools/**"]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-  actions: write      # needed to drop a stale "github-pages" artifact before upload
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
-env:
-  CPORTS_REF: master
-
-jobs:
-  site:
+    # 24.04 and not ubuntu-latest: latest is 26.04 now, and there every apk
+    # trigger inside the cbuild sandbox dies with "execve: Permission denied"
+    # (exit 127) while the same triggers run fine on 24.04 -- which is also the
+    # only thing Chimera's own CI uses (ubuntu-24.04 and ubuntu-24.04-arm).
+    # Disabling the AppArmor userns restriction is not what fixes it; that was
+    # already 0 when the failure repeated. The downside of pinning is queue
+    # time, which showed up during the 04 Dec Actions incident and not since.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +39,7 @@ jobs:
     # job on ubuntu-latest started in seconds. So: ask for ubuntu-latest, which
     # is the same image today, and print what we actually got so a future
     # rollout to another release is visible in the log instead of mysterious.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       # cbuild prints through Python; without this the step looks silent until
       # it finishes
