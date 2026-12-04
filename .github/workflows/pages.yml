@@ -62,10 +62,15 @@ jobs:
           retention-days: 7
 
   apks:
-    # pinned on purpose: on the 26.04 image every apk trigger inside cbuild's
-    # sandbox dies with "execve: Permission denied" (exit 127) while the same
-    # apk operations succeed outside the sandbox
-    runs-on: ubuntu-24.04
+    # ubuntu-24.04 is what this build needs (on the 26.04 image every apk
+    # trigger inside cbuild's sandbox dies with "execve: Permission denied",
+    # exit 127, while the same apk operations work outside the sandbox), but
+    # asking for that label by name left the job parked on "waiting for a hosted
+    # runner to come online" for 20 minutes and counting, twice, while the site
+    # job on ubuntu-latest started in seconds. So: ask for ubuntu-latest, which
+    # is the same image today, and print what we actually got so a future
+    # rollout to another release is visible in the log instead of mysterious.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,6 +78,12 @@ jobs:
 
       - name: host dependencies
         run: |
+          . /etc/os-release
+          echo "image: $PRETTY_NAME"
+          case "$VERSION_ID" in
+              24.04) ;;
+              *) echo "::warning::image is $PRETTY_NAME, not 24.04: if apk triggers fail with execve: Permission denied, this is why" ;;
+          esac
           sudo apt-get update -qq
           sudo apt-get install -qy python3 git bubblewrap openssl ca-certificates curl
           # cbuild needs apk-tools 3.x; Chimera publishes a static binary
