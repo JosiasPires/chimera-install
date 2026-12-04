@@ -4,27 +4,37 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 
 | Piece | What it does | Where it comes from |
 | --- | --- | --- |
-| `bswc` | dynamic tiling compositor (swc fork) | codeberg, prebuilt apk or git |
-| `neuswc` / `neuwld` / `neuipc` | the compositor toolkit and its DRM/EGL layer | git.sr.ht, same sources |
-| `foot` | terminal, with `footclient` for `super+t` | Chimera `main` |
-| `mojito` | bar; reads its content on stdin from `bar.sh` | built from source |
-| `wawa` | wallpaper | codeberg |
-| `rofi` | launcher (`super+a`), `super+v` for `:run` | Chimera `main` |
-| `mako` | notifications (dunst is X11-only here and does not start) | Chimera `main` |
-| `thunar` | file manager, mounts removable media through gvfs | Chimera `main` |
+| `charawc` | tiling compositor, one Lua config file | GitHub, built in CI and published as `.apk` |
+| `charabar` | the bar; the compositor starts, restarts and stops it | inside the `charawc` package |
+| `charactl` | drives the running session from a shell | inside the `charawc` package |
+| `neuswc` | compositor toolkit, with the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods) | GitHub, published as `.apk` |
+| `neuwld` | DRM/EGL layer; gbm through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package | GitHub, published as `.apk` |
+| `foot` | terminal | Chimera `main` |
+| `rofi` | launcher | Chimera `main` |
+| `mako` | notifications | Chimera `main` |
+| `thunar` (or `luciole`) | file manager | Chimera `main` / this overlay |
+| `grim` + `slurp` | screenshots, area and full | Chimera `main` |
+| `swaylock` | session lock | Chimera `main` |
 
-Key bindings: `super+t` terminal, `super+e` file manager, `super+a` launcher,
-`super+f` browser, `super+p` area screenshot, `super+Print` full screenshot,
-`super+l` lock.
+The bar, the wallpaper and the layout are not separate programs any more: the
+compositor draws the wallpaper itself and starts `charabar` with the values it
+validated from `~/.config/charawc/config.lua`.
+
+Key bindings: `super+Return` terminal, `super+e` file manager, `super+d` or
+`super+a` launcher, `super+q` close, `super+f` maximize, `super+shift+f`
+fullscreen, `super+h/j/k/l` focus, `super+shift+h/j/k/l` move a tiled window,
+`super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full screenshot,
+`super+Escape` lock, `super+shift+r` reload the config without ending the
+session.
 
 ## Three ways to get the packages
 
 - **`DESKTOP_SOURCE=prebuilt`** — installs `.apk` packages built in CI. Nothing
   is compiled, so it works when sr.ht is unreachable and takes seconds. This is
   what a normal install should use; see [Packages](/packages).
-- **`DESKTOP_SOURCE=git`** — clones and builds during the install. The binaries
-  land in `/usr/bin` as plain files, so `apk` does not know about them: no
-  version tracking, no upgrades, no removal.
+- **cports templates** — build the packages yourself, either on Chimera with
+  `cbuild` or with the `cports-build` helper the installer can leave behind.
+  This is what the CI does, from the same templates.
 - **cports templates** — the installer can leave `/usr/local/src/chimera-cports`
   and a `cports-build` wrapper so you can build and patch individual packages
   yourself after the first boot. Nothing is compiled at install time. See

@@ -23,7 +23,7 @@ features:
   - title: Fast
     details: 8.5 s from firmware to a login prompt in a VM, LUKS passphrase included. No bootloader, no menu, no searching for a kernel.
   - title: Small session
-    details: bswc compositor, foot, mojito bar, wawa wallpaper, rofi — no Xwayland, no display manager.
+    details: charawc compositor with its own bar and wallpaper, foot, rofi — no Xwayland, no display manager.
   - title: Honest defaults
     details: elogind and turnstiled always, logging opt-in, no automount daemon, and a verification page that separates what ran from what is only wired.
 ---
@@ -35,8 +35,8 @@ unencrypted `/boot`. Booting a UKI directly means there is nothing left on disk
 that an attacker with a screwdriver can read or replace, and it is the shortest
 path to a login prompt.
 
-The desktop half is deliberately small: `bswc` (a swc fork) as compositor,
-`foot` as terminal, `mojito` as bar, `wawa` for the wallpaper, `rofi` for the
+The desktop half is deliberately small: `charawc` as compositor — one Lua file
+for the bar, the wallpaper, the tiling and the keys —, `foot` as terminal, `rofi` for the
 launcher. Optional pieces — physlock as the screen lock,
 a bar, a file manager — are questions in the wizard, not assumptions.
 
@@ -82,7 +82,7 @@ checked against the repository index before the disk is touched.
   anything unsigned from then on.
 - A kernel hook that rebuilds the image and the UKI on every kernel update, and
   prunes the artifacts of kernels that are gone.
-- Optionally the bswc desktop, either as prebuilt `.apk` packages from this
+- Optionally the charawc desktop, as prebuilt `.apk` packages from this
   site's own repository, built from git during the install, or left as cports
   templates for you to build yourself.
 
