@@ -376,8 +376,37 @@ if (aliasError && aliasError != std::errc::no_such_file_or_directory) {
 }
 ```
 
-"Not supported" é `ENOTSUP`/`EOPNOTSUPP` (95). Os dois caminhos são nomes
-diferentes no mesmo diretório, e o diretório existia vazio — então "não consegui
+"Not supported" é `ENOTSUP`/`EOPNOTSUPP` (95). A causa está no `equivalent()`
+da libc++:
+
+```cpp
+// libcxx/src/filesystem/operations.cpp
+bool __equivalent(const path& p1, const path& p2, error_code* ec) {
+  ...
+  auto s1 = detail::posix_stat(p1.native(), st1, &ec1);
+  if (!exists(s1))
+    return err.report(errc::not_supported);   // <- ENOTSUP, não ENOENT
+  auto s2 = detail::posix_stat(p2.native(), st2, &ec2);
+  if (!exists(s2))
+    return err.report(errc::not_supported);
+  return detail::stat_equivalent(st1, st2);
+}
+```
+
+Ou seja: em caminho inexistente a libc++ responde `not_supported`, enquanto a
+libstdc++ responde `no_such_file_or_directory`. O padrão diz que
+`!exists(p1) || !exists(p2)` **é** erro, mas não diz qual `error_code` — as duas
+estão dentro da norma e mesmo assim divergem. O luciole foi escrito e testado
+onde a resposta é `ENOENT`, e o `if (aliasError != errc::no_such_file_or_directory)`
+só tolera essa. No Chimera não existe libstdc++, então o luciole roda o caminho
+da libc++: `~/.config/luciole` está vazio, `config.toml` e `settings.toml` não
+existem, e a primeira gravação morre antes de escrever qualquer byte.
+
+Consequência prática: não é "só na primeira vez" — falha sempre que qualquer um
+dos dois arquivos não existe, e `config.toml` (o base) normalmente não existe no
+usuário.
+
+Os dois caminhos são nomes diferentes no mesmo diretório, então "não consegui
 inspecionar" não é razão para recusar a escrita. O template do pacote reescreve
 esse trecho em `prepare()` para limpar o erro e seguir; a substituição é
 verificada e o build **falha com mensagem clara** se o trecho mudar de lugar no

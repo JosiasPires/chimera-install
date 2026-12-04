@@ -109,9 +109,11 @@ def prepare(self):
             if _stb in _t:
                 _p.write_text(_t.replace(_stb, "stb_image_resize2.h"))
 
-    # libc++ on musl answers ENOTSUP (EOPNOTSUPP, 95) out of
-    # std::filesystem::equivalent(), and the settings writer treats every error
-    # other than ENOENT as fatal: saving never happens and the user sees
+    # libc++ answers errc::not_supported (ENOTSUP, 95) from
+    # std::filesystem::equivalent() when either path does not exist, where
+    # libstdc++ answers no_such_file_or_directory; the standard calls that case
+    # an error but does not fix which error_code. The settings writer only
+    # tolerates ENOENT, so on a libc++ build the first save dies with
     # "settings.toml: cannot inspect base configuration: Not supported".
     # config.toml and settings.toml are two different names in one directory,
     # so an inconclusive answer is not a reason to refuse the write.
