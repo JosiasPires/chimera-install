@@ -15,9 +15,9 @@ luciole: Wayland dispatch failed
 ```
 
 Per `xdg-shell`, a grabbing popup whose parent is another popup requires the
-parent to have taken an explicit grab; otherwise the compositor must raise
-`invalid_grab`. luciole reaches that state deliberately, so the application dies
-on every compositor that enforces the rule.
+parent to have taken an explicit grab; otherwise "an error will be raised" (the
+compositor we test with reports it as `invalid_grab`). luciole reaches that state
+deliberately, so the application dies on any compositor that enforces the rule.
 
 ## Environment
 
@@ -85,14 +85,16 @@ From `xdg-shell.xml`, `xdg_popup.grab`:
 > another xdg_popup with an explicit grab. […] If the parent is a popup that did
 > not take an explicit grab, an error will be raised.
 
-So a compositor that follows the protocol will kill the client here. Two
-compositors we tried differ: the one that enforces it kills luciole, and the ones
-that are lenient hide the bug.
+So a compositor that follows the protocol will kill the client here. The one we
+test with (neuswc) enforces it and kills luciole; a lenient compositor simply
+hides the bug.
 
-Note also the second half, which a workaround has to satisfy: once the child
-grabs, the compositor checks that the child's parent is the *topmost grabbing
-popup* (`xdg_wm_base.error 2, "grabbing popup is not a child of the topmost"`).
-Marking the parent as grabbed is not enough — it has to be in the grab chain.
+Note also the second half, which a workaround has to satisfy — this part is how
+**neuswc** implements it, not something xdg-shell spells out: once the child
+grabs, it requires the child's parent to be the topmost *grabbing* popup and
+posts `xdg_wm_base.error 2` ("grabbing popup is not a child of the topmost")
+otherwise. Marking the parent as grabbed is not enough — it has to be in the grab
+chain.
 
 ## Suggested fix
 
@@ -107,8 +109,7 @@ Any one of these keeps the protocol happy:
    policy — a non-grabbing parent can only be a leaf.
 3. **Do not grab the child.** Make the submenu inherit the parent's grab policy:
    if the parent did not grab, the submenu does not either, and both are
-   dismissed by the parent's own mechanism. This is what other toolkits do for
-   menus that are not modal.
+   dismissed by the parent's own mechanism.
 
 Option 1 is the smallest change and keeps the current dismiss behaviour.
 

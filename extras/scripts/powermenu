@@ -9,7 +9,7 @@ case "$CHOSEN" in
     UEFI)     loginctl reboot --firmware-setup ;;
     Shutdown) loginctl poweroff ;;
     "Log Out")
-        bswcctl quit 2>/dev/null || pkill -x bswc
+        charactl quit 2>/dev/null || pkill -x charawc
         ;;
     *) exit 1 ;;
 esac

@@ -50,7 +50,7 @@ export default defineConfig({
       text: "Edit this page",
     },
     footer: {
-      message: "Free software, MIT licensed.",
+      message: "Free software, BSD-2-Clause licensed.",
       copyright:
         "Built from the same repository the installer lives in, so the site cannot document a version that does not exist.",
     },

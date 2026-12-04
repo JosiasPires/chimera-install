@@ -10,6 +10,10 @@ pkgname = "neuswc"
 pkgver = "0.1_git20261014"
 pkgrel = 10
 build_style = "meson"
+# the bridge is deliberately off, and this has to say so: the meson option
+# defaults to auto, so a transitive xwayland.pc in the build environment would
+# compile X11 support into the package without anyone noticing
+configure_args = ["-Dxwayland=disabled"]
 hostmakedepends = ["meson", "pkgconf"]
 makedepends = [
     "libdrm-devel",

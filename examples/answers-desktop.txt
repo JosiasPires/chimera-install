@@ -1,5 +1,5 @@
-# Desktop install: EFISTUB + UKI, encrypted root, bswc stack from prebuilt
-# packages, autologin, kmscon on tty1 and the physlock screen lock.
+# Desktop install: EFISTUB + UKI, encrypted root, the charaWC stack from the
+# prebuilt packages, autologin on tty1 and the swaylock session lock.
 # Copy it, change DISK and the passwords, then:
 #     sh chimera-install.sh -a answers-desktop.txt
 DISK=/dev/vda
@@ -26,7 +26,7 @@ PREBUILT_REPO=https://josiaspires.github.io/chimera-install/apk/extra/x86_64
 DRM_DRIVER=auto
 AUTOLOGIN=yes
 ROFI=yes
-NOTIFIER=mako
+NOTIFIER=dunst
 LOCKER=swaylock
 SCREENSHOT=grim
 WALLPAPER=yes
@@ -34,5 +34,5 @@ FILEMANAGER=thunar
 SPACEMONO=yes
 SSHD=no
 SYSLOG=no
-EDITOR=nano
+EDITOR_BIN=nano
 BROWSER=none

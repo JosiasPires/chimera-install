@@ -63,13 +63,15 @@ stack than a window that has nothing to do with it.
 
 ## Why
 
-`compositor_view_set_parent()` calls `restore_view_children()`, which inserts a
-child directly above its parent. `raise_window()` — called on a click, on the
-pointer press that *opens* a menu — then moves the window to the top, above its
-own child. And a client repaints the menu on every pointer motion (hover
-highlight), so the menu keeps appearing where it just drew and disappearing
-where the page repainted over it: from the user's side the menu blinks with the
-pointer position.
+A child view is inserted directly above its parent, and that is all
+`restore_view_children()` does — `raise_window()` is careful with children (it
+takes them out with `take_view_children()` and re-inserts them above the parent
+afterwards, so raising a window never pushes it over its own child). What is
+missing is the other half: when a window that is *not* the parent is raised above
+it, the child stays where it was, below that window. So a menu opened from the
+window underneath ends up below the window that is on top — and because the
+client repaints the menu on every pointer motion (hover highlight), the visible
+slice blinks as the pointer moves.
 
 ## Two things that do not work (so nobody repeats them)
 
@@ -77,8 +79,9 @@ pointer position.
   (`wl_list_remove` + `wl_list_insert(&compositor.views, ...)`) does make the
   menu show up, but the region it covered is not repainted, so it blinks on
   every commit — worse than the original bug.
-* `view->always_top = true` alone changes nothing: it is only consulted by
-  `view_insertion_point()`, which does not run when a child view is mapped.
+* `view->always_top = true` alone changes nothing: it only orders views within
+  their own layer, in `raise_window()`/`restack_view_for_layer()`, and neither
+  runs on the path where a child view is attached.
 
 ## Patch
 
@@ -126,9 +129,9 @@ still covers it.
 
 ## Notes
 
-* `README.md` lists *experimental subsurface support*; `CONFIG.md` documents
-  stacking only for windows (the word "menu" does not appear in it). This looks
-  like the gap where the bug lived.
+* `README.md` lists *experimental subsurface support*, and the compositor's
+  `charawc/CONFIG.md` documents stacking only for windows (the word "menu" does
+  not appear in it). This looks like the gap where the bug lived.
 * If the intended semantics is "a child inherits its parent's place in the
   stack", then the patch is a deliberate deviation: it keeps menus above the
   windows instead. Happy to rework it if you would rather solve it in

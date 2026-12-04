@@ -7,6 +7,14 @@
 > `wawa`, `swiv`, `chum`, `hst`, `physlock` nem `wallust` compilado com cargo.
 > As entradas abaixo que citam esses nomes descrevem o que havia **naquele
 > momento**; para o comportamento atual, `README.md` §10 e `site/stack.md`.
+>
+> **Nota (04/12/2026).** `CPORTS_TEMPLATES` e o wrapper `cports-build` também
+> saíram (commit fd5ef24): não existe mais instalação de templates no alvo, e a
+> seção que os descreve é histórica. O overlay tem **sete** pacotes — `booster`,
+> `charawc`, `luciole`, `neuswc`, `neuwld`, `wallust` em `cports/extra` e o
+> template de categoria em `cports/main` —, não os dez que o texto abaixo lista.
+> `neuipc` não existe. E o `mako` continua sendo um daemon Wayland válido (está no
+> `main` do Chimera); o padrão do instalador é `dunst`.
 
 Documento de estado, não diário. Substitui o antigo TODO cronológico, que
 mantinha como pendentes vários itens já implementados e testados (teste com
@@ -14,7 +22,7 @@ mantinha como pendentes vários itens já implementados e testados (teste com
 que ajudava. O histórico virou a seção [Lições](#5-lições), que guarda o que
 custou tempo e continua valendo.
 
-Última atualização: 03/12/2026.
+Última atualização: 04/12/2026.
 
 ---
 
@@ -57,7 +65,7 @@ Rodados numa instalação `TWO_PHASE=yes` + `DESKTOP=yes` +
 | microcode | **verificado até a UKI.** Com `ucode-amd-full` instalado, `/boot/amd-ucode.img` (305.152 B) e a UKI passou a ter exatamente esse tamanho a mais (26.265.088 → 26.570.240). O kernel da VM não aplica microcode, então a aplicação em si continua não observável. |
 | poda de kernels | **verificada com kernel real.** `apk add linux-lts` gerou `booster-6.18.66-0-generic.img` e reconstruiu as duas UKIs; `apk del linux-lts` registrou `Pruning obsolete kernel: 6.18.66-0-generic`, apagou imagem, `config` e `initrd` daquele kernel e reconstruiu as UKIs de volta para o 7.3.7 (com `.prev` preservada). |
 | `FILEMANAGER=luciole` | **verificado no sistema instalado.** luciole 0.1.0 (musl) roda sob bswc (`connected compositor=yes`, EGL 1.5, 185 MiB RSS), abre janela, registra `org.freedesktop.FileManager1` e `dev.noctalia.luciole`, e o portal responde `FileChooser version 4` com `portals.conf` preferindo luciole. |
-| matriz #4, #5, #6 | **não rodados.** grub+FDE, sem FDE e initramfs-tools+systemd-boot. |
+| matriz #4, #5 | **não rodados.** grub+FDE e initramfs-tools+systemd-boot. (Sem FDE foi coberto: EFISTUB + UKI + booster em ext4 puro, até o prompt de login.) |
 
 Três bugs apareceram só porque esses testes rodaram:
 
@@ -99,8 +107,8 @@ extraídos da UKI direto no `qemu-system-x86_64` com
 
 ### 2.1.2 O overlay de .apk no GitHub Actions
 
-Os dez pacotes compilam aqui, um a um, com `cbuild`: `neuipc`, `neuwld`,
-`neuswc`, `neuwld`, `charawc`, `booster`, `wallust` e `luciole`.
+Os pacotes compilam aqui, um a um, com `cbuild`: `neuwld`, `neuswc`, `charawc`,
+`booster`, `wallust` e `luciole` (e o template de categoria em `cports/main`).
 
 No runner do GitHub o job falhava, e a causa era **a imagem do runner**:
 `ubuntu-latest` passou a apontar para 26.04, e lá os *triggers* do apk não
@@ -156,8 +164,9 @@ assinatura e o boot morreria no firmware.
 (`SEAT=none`) foi **removido**: `swc-launch` abre o DRM sem seat manager, mas
 áudio, notificações, screenshots e gvfs dependem de sessão e degradam calados.
 
-**Notificações**: `mako`. O `dunst` empacotado é X11-only
-(`Couldn't initialize X11 output`).
+**Notificações**: `dunst` (padrão) ou `mako`. A nota antiga de que o `dunst`
+empacotado seria X11-only está errada desde o 1.13: ele passou a falar
+`zwlr_layer_shell_v1`, que o `charawc` implementa.
 
 **Papel de parede**: `wawa` (nativo da stack); `wbg` exigia patch e ficou como
 alternativa histórica.
@@ -171,10 +180,11 @@ compositor ficou sem explicação por uma sessão inteira.
 idle, mal interpretado por um tempo como tamanho instalado. `LEAN`, `LIGHT` e
 `PROFILE=minimal` existiram e foram removidos; `base-full` é a única base.
 
-**cports**: `CPORTS_TEMPLATES=yes` **não instala** nada da stack — deixa os 9
-templates em `/usr/local/src/chimera-cports`, o wrapper `cports-build` e o
-`base-cbuild-host` (python, apk-tools, git, bubblewrap) para você compilar e
-patchear bswc/mojito/hst depois, como usuário. Quem só quer o desktop usa
+**cports** (histórico — a opção e o wrapper saíram em 04/12):
+`CPORTS_TEMPLATES=yes` **não instalava** nada da stack, só deixava os templates
+em `/usr/local/src/chimera-cports` e o `cports-build` para compilar como usuário.
+Hoje isso é manual: `apk add base-cbuild-host`, clonar o cports, copiar os
+templates e `./cbuild pkg` (ver `cports/README.md`). Quem só quer o desktop usa
 `prebuilt` ou `git`. `DESKTOP_SOURCE=cports` deixou de existir como opção de
 instalação: o `cbuild` recusa rodar como root, e o wizard oferecia a opção para
 depois morrer com o disco já escrito.
@@ -263,7 +273,7 @@ com a stack antiga.
 chimera-install.sh          instalador (POSIX sh, wizard + answer file, duas fases)
 tools/check.sh              sh -n / dash -n / shellcheck, guardas de estilo
 tools/qemu-test.py          harness de VM: instala, responde prompts, valida fim
-Makefile                    check, smoke, e2e, e2e-sb, clean
+Makefile                    check, smoke, e2e, e2e-sb, site, clean
 cports/extra/               templates (charawc, neuswc, neuwld, booster,
                             luciole, wallust) para cbuild
 cports/main/                template da categoria extra
@@ -273,7 +283,7 @@ extras/                     rofi (tema + emoji) e fontes; captura é grim+slurp,
 examples/answers-*.txt      answer files de exemplo (rastreados no git)
 local-test/                 answer files e scripts das minhas rodadas; ignorado
                             pelo .gitignore, não vai para o repositório
-docs/img/                   capturas usadas na documentação
+docs/img/                   (removido) capturas da stack antiga, sem uso
 docs/REVIEW.md              revisão de qualidade do instalador
 site/*.md                   páginas do site (VitePress)
 site/.vitepress/            config + tema gruvbox-material (claro e escuro)

@@ -1,7 +1,9 @@
 # Popups do `xdg-shell` não aparecem (`charawc` / `neuswc`)
 
-Estado: **investigado, não corrigido.** Um menu de contexto de aplicação Wayland
-(ex.: clique direito no LibreWolf) não é desenhado em lugar nenhum da tela.
+Estado: **corrigido** no `neuswc` (patch `0001-child-views-above-parent.patch`,
+`pkgrel 10`), e o crash do Luciole que apareceu no caminho também
+(`0002-popup-parent-without-grab.patch`). O texto abaixo é o registro da
+investigação, na ordem em que ela aconteceu — inclusive as hipóteses que caíram.
 
 ## Correção importante: o menu é subsurface, não popup
 
@@ -43,9 +45,11 @@ charactl list_windows      # continua com 2 janelas: foot e librewolf
 
 ## Evidência
 
-1. **É um `xdg_popup`, não um toplevel.** `charactl list_windows` não ganha
-   entrada nova quando o menu abre, e o log do cliente mostra
-   `xdg_surface#NN.get_popup(new id xdg_popup#…, xdg_surface#…, xdg_positioner#…)`.
+1. **~~É um `xdg_popup`, não um toplevel.~~ Errado — ver a correção no topo.**
+   O que o `WAYLAND_DEBUG` mostrou depois: `get_popup` = 0 e
+   `get_subsurface` = 2. O menu é desenhado pelo próprio cliente numa
+   subsurface; a superfície `#50`, que é pai das duas, é a janela
+   (`xdg_surface#53.get_toplevel` = 1, `set_window_geometry(20,20,560,750)`).
    Ou seja: não é o tiling transformando o menu numa janela.
 
 2. **O compositor configura o popup com coordenadas plausíveis.**
@@ -125,8 +129,10 @@ para um popup — os únicos `view_show` do tree estão em `subsurface.c`,
 
 Já descartado:
 
-- **empilhamento** — popups entram como filhas acima do pai
-  (`restore_view_children`), e a falta de desenho é total, não parcial;
+- **~~empilhamento~~** — esta linha dizia que empilhamento estava descartado
+  porque "a falta de desenho é total, não parcial". Estava errada: era o
+  empilhamento. Filhas entram acima do pai, mas abaixo de **qualquer** janela que
+  esteja acima do pai, e é exatamente o comportamento parcial que se via;
 - **toplevel azulejado** — `charactl list_windows` não muda;
 - **dano perdido** — repaint completo não revela;
 - **posição errada** — não há pixels do menu em nenhum lugar da tela.
@@ -189,8 +195,8 @@ repetida numa instalação limpa antes de virar conclusão.
 
 ## Próximo passo, se for mexer
 
-Patch em `libswc` (o template do `neuswc` em `cports/extra/neuswc/`, com o
-patch em `files/`), não em `charawc`:
+Patch em `libswc` (o template do `neuswc` em `cports/extra/neuswc/`, com os
+patches em `patches/`), não em `charawc`:
 
 1. em `view_show()`, exigir buffer também quando a view tem pai e não é janela
    (espelhando o caso da subsurface);
@@ -205,8 +211,11 @@ biblioteca nova — e a verificação é a comparação de pixels descrita acima
 ## O crash do Luciole é outra coisa
 
 `settings.toml: cannot inspect base configuration` vem da camada de configuração
-do próprio Luciole, e os menus que derrubam o app são popovers GTK4 dele. O
-compositor só posiciona popups; não há indício de que ele participe do crash.
+do próprio Luciole, e os menus que derrubam o app são popups `xdg-shell` dele (o
+Luciole fala Wayland direto, sem GTK e sem Qt). Nesta leitura inicial eu achei
+que o compositor não participava do crash; nas seções 3 e 4 abaixo está o que o
+`WAYLAND_DEBUG` mostrou depois — o compositor participava sim, recusando um grab
+fora de ordem.
 O pacote já patcheia duas facilidades ausentes no libc++ do Chimera
 (`cports/extra/luciole/files/libcxx_compat.h`); um crash ao abrir um `GtkDropDown`
 precisa de backtrace do app antes de qualquer conclusão.
@@ -294,8 +303,9 @@ Duas coisas foram aprendidas na marra:
   aparecer, mas sem repintar a região antiga — e como o cliente commita a
   superfície do menu a cada movimento do mouse, o resultado é o menu piscando
   conforme a posição do ponteiro;
-- **`always_top = true` sozinho não resolve**: ele só influencia
-  `view_insertion_point`, que não é chamado quando a filha é mapeada.
+- **`always_top = true` sozinho não resolve**: ele só muda a ordem dentro da
+  mesma camada, em `raise_window`/`restack_view_for_layer`, e nada disso roda no
+  caminho em que a filha é anexada.
 
 A camada OVERLAY é a escolha certa pelo desenho do próprio compositor:
 `STACK_LAYER_OVERLAY` (6) fica acima das janelas e abaixo de
@@ -321,9 +331,11 @@ bloqueio continua cobrindo tudo.
 
 ## Ainda em aberto
 
-Os dois casos relatados junto com este (o crash do Luciole ao abrir menus GTK4
-e o `settings.toml: cannot inspect base configuration`) continuam sem
-diagnóstico — são camada do aplicativo, não do empilhamento.
+Os dois casos relatados junto com este não estavam "sem diagnóstico por serem
+camada de aplicativo": os dois foram diagnosticados e corrigidos — o crash era
+violação de grab do próprio Luciole (seção seguinte) e o `settings.toml` era o
+`ENOTSUP` da libc++ vindo de `std::filesystem::equivalent()` (seção depois
+dessa).
 
 ## Segunda correção: popup filha de popup sem grab não mata mais o cliente
 

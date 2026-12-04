@@ -34,7 +34,9 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # cancelling mid-upload leaves Pages pointing at a half-written artifact; the
+  # official Pages template keeps it false for the same reason
+  cancel-in-progress: false
 
 env:
   CPORTS_REF: master
@@ -270,27 +272,44 @@ jobs:
             echo "::notice title=reuse::no manifest published yet, building everything"
             exit 0
           }
+          # the manifest used to record the branch name ("master"), which never
+          # changes: a base system update therefore never invalidated a package
           _ref_old=$(sed -n 's/^ref\t//p' /tmp/manifest.old | head -1)
-          if [ "$_ref_old" != "$CPORTS_REF" ]; then
-            echo "::notice title=reuse::cports ref moved ($_ref_old -> $CPORTS_REF), building everything"
+          _ref_now=$(git rev-parse HEAD)
+          if [ "$_ref_old" != "$_ref_now" ]; then
+            echo "::notice title=reuse::cports moved ($_ref_old -> $_ref_now), building everything"
             exit 0
           fi
           for dir in ../overlay/cports/extra/*/; do
             _pkg=$(basename "$dir")
             [ -f "$dir/template.py" ] || continue
-            _hash=$( { cat "$dir/template.py"; cat "$dir"/patches/* 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)
+            # everything the template reads, not just template.py and patches/:
+            # files/ carries the compat header the luciole prepare() injects, and
+            # it changed without invalidating the package
+            _hash=$(find "$dir" -type f ! -name '*.apk' -print0 | sort -z |
+                    xargs -0 cat | sha256sum | cut -d' ' -f1)
             # two awk calls and not one field pair split with ${var%%\t*}: in a
             # parameter expansion the pattern is a glob, where \t is just an
             # escaped t, so the split lands on the last letter t of the file
             # name and the comparison never matches (this silently disabled the
             # whole reuse)
             _rec_hash=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $2}' /tmp/manifest.old)
-            _rec_file=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $3}' /tmp/manifest.old)
-            [ -n "$_rec_file" ] || continue
+            # field 4 is the whole file list for the package (main + -devel, -dbg,
+            # -doc, -static). Downloading only field 3 used to delete every
+            # subpackage from the published repository on the next deploy, which
+            # then broke any rebuild that needed one of them.
+            _rec_files=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $4}' /tmp/manifest.old)
+            [ -n "$_rec_files" ] || continue
             [ "$_rec_hash" = "$_hash" ] || continue
-            if curl -fsSL "$SITE/extra/x86_64/$_rec_file" -o "packages/extra/x86_64/$_rec_file"; then
-              echo "::notice title=reused::$_pkg ($_rec_file)"
+            _ok=yes
+            for _f in $_rec_files; do
+              curl -fsSL "$SITE/extra/x86_64/$_f" -o "packages/extra/x86_64/$_f" || _ok=no
+            done
+            if [ "$_ok" = yes ]; then
+              echo "::notice title=reused::$_pkg ($_rec_files)"
               printf '%s ' "$_pkg" >> /tmp/reused.txt
+            else
+              rm -f packages/extra/x86_64/*.apk
             fi
           done
 
@@ -373,14 +392,14 @@ jobs:
               if [ -z "$verbose_done" ]; then
                 # the first failure carries the trigger/apk lines: they are the
                 # only diagnostic channel that needs no authentication
-                reason=$(grep -iE 'trigger|error|denied|no such|not found|cannot' \
+                reason=$( { grep -iE 'trigger|error|denied|no such|not found|cannot' \
                          "/tmp/build-$pkg.log" | grep -vE '=> +/home|File "' \
-                         | tail -14 | tr '\n' ' ')
+                         | tail -14 | tr '\n' ' ' ; } || true)
                 verbose_done=1
               else
-                reason=$(grep -iE 'error|denied|permission|cannot|invalid|refus' \
+                reason=$( { grep -iE 'error|denied|permission|cannot|invalid|refus' \
                          "/tmp/build-$pkg.log" | grep -vE '=> +/home|File "' \
-                         | tail -3 | tr '\n' ' ' | cut -c1-700)
+                         | tail -3 | tr '\n' ' ' | cut -c1-700 ; } || true)
               fi
               echo "::error title=build failed: $pkg::${reason:-see the log}"
               tail -25 "/tmp/build-$pkg.log"
@@ -401,19 +420,26 @@ jobs:
         # unsigned index and forces every client into --allow-untrusted.
         run: |
           mkdir -p ../public/apk/extra/x86_64 ../public/apk/keys
-          set +e
+          # set +e used to stay on for the rest of the step, so a failed cp of
+          # the index published a repository without APKINDEX and the job stayed
+          # green; the status is captured explicitly instead
           # no argument: `cbuild index user` treats "user" as a path and answers
           # "repository 'user' does not exist"; with none it walks every repo
           # cbuild knows (packages/user, packages/user/debug)
-          out=$(./cbuild index 2>&1); rc=$?
+          rc=0
+          out=$(./cbuild index 2>&1) || rc=$?
           printf '%s\n' "$out" | tail -15
           if [ "$rc" -ne 0 ]; then
             printf '::error title=cbuild index::%s\n' \
               "$(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-400)"
             exit "$rc"
           fi
-          find packages -name '*.apk' -exec cp {} ../public/apk/extra/x86_64/ \;
-          cp packages/extra/x86_64/APKINDEX.tar.gz ../public/apk/extra/x86_64/
+          find packages -name '*.apk' -exec cp {} ../public/apk/extra/x86_64/ \; || {
+            echo "::error title=index::could not copy the .apk files into public/"; exit 1; }
+          cp packages/extra/x86_64/APKINDEX.tar.gz ../public/apk/extra/x86_64/ || {
+            echo "::error title=index::no APKINDEX.tar.gz to publish"; exit 1; }
+          [ -f ../public/apk/extra/x86_64/APKINDEX.tar.gz ] || {
+            echo "::error title=index::the published repository has no index"; exit 1; }
           # the client needs a key file whose basename matches the name apk put
           # in the signature, so publish both the key and that name
           # config.ini stores the key as a bare name, resolved against etc/keys;
@@ -441,17 +467,28 @@ jobs:
         working-directory: cports
         run: |
           {
-            printf 'ref\t%s\n' "$CPORTS_REF"
+            printf 'ref\t%s\n' "$(git rev-parse HEAD)"
             for dir in ../overlay/cports/extra/*/; do
               _pkg=$(basename "$dir")
               [ -f "$dir/template.py" ] || continue
-              _hash=$( { cat "$dir/template.py"; cat "$dir"/patches/* 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)
+              # everything the template reads, not just template.py and patches/:
+            # files/ carries the compat header the luciole prepare() injects, and
+            # it changed without invalidating the package
+            _hash=$(find "$dir" -type f ! -name '*.apk' -print0 | sort -z |
+                    xargs -0 cat | sha256sum | cut -d' ' -f1)
               _pn=$(sed -n 's/^pkgname *= *"\(.*\)"/\1/p' "$dir/template.py")
               _pv=$(sed -n 's/^pkgver *= *"\(.*\)"/\1/p' "$dir/template.py")
               _pr=$(sed -n 's/^pkgrel *= *\([0-9]*\).*/\1/p' "$dir/template.py")
               _file="${_pn:-$_pkg}-${_pv}-r${_pr:-0}.apk"
               [ -f "packages/extra/x86_64/$_file" ] || continue
-              printf '%s\t%s\t%s\n' "$_pkg" "$_hash" "$_file"
+              # every .apk this template produced (main, -devel, -dbg, -doc)
+              # subpackages are named <pkgname>-<sub>-<pkgver>-r<n>.apk, so the
+              # pattern needs both shapes: the main file and every -devel/-dbg
+              _all=$(cd packages/extra/x86_64 &&
+                     ls -1 "${_pn:-$_pkg}-${_pv}-r${_pr:-0}"*.apk \
+                           "${_pn:-$_pkg}-"*"-${_pv}-r${_pr:-0}"*.apk 2>/dev/null |
+                     tr '\n' ' ')
+              printf '%s\t%s\t%s\t%s\n' "$_pkg" "$_hash" "$_file" "$_all"
             done
           } > ../public/apk/build-manifest.txt
           cat ../public/apk/build-manifest.txt

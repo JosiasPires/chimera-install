@@ -86,6 +86,10 @@ def build_payload(answers, workdir, cache_dev=""):
         # the target filesystem, so the next run reuses them
         with open(os.path.join(p, "answers.txt"), "a", encoding="utf-8") as fh:
             fh.write(f"APK_CACHE_DEV={cache_dev}\n")
+            # the image belongs to the harness and is often blank: the
+            # installer only formats a cache device when this is set, so that
+            # a real user pointing APK_CACHE_DEV somewhere never loses data
+            fh.write("APK_CACHE_FORMAT=yes\n")
     # the installer looks for cports/ and extras/ next to itself (a repo
     # checkout); without them the payload is not a faithful test and those
     # paths silently fall back to "not installed"

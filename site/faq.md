@@ -31,9 +31,10 @@ produced an unsigned UKI would brick the boot on a Secure Boot machine.
 
 booster is a single Go binary that builds a 12 MB image with only the modules the
 machine needs (it reads `/etc/booster.yaml`), against 65 MB for initramfs-tools.
-It also handles LUKS2 with argon2id natively. The cost is a build during install
-(and one more reboot if you use `TWO_PHASE=yes`), and the fact that it is newer
-than the Debian tooling everyone knows.
+It also handles LUKS2 with argon2id natively. The cost is one more package to
+install — it comes from this project's `.apk`, and is compiled from source only
+when the overlay does not carry it, or in the second stage of `TWO_PHASE=yes` —
+and the fact that it is newer than the Debian tooling everyone knows.
 
 ## Why elogind if the compositor does not need it?
 

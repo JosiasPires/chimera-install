@@ -18,6 +18,6 @@ url = "https://josiaspires.github.io/chimera-install/"
 def install(self):
     self.install_file(
         self.files_path / "extra.list",
-        "etc/apk/repositories.d",
+        "usr/lib/apk/repositories.d",
         name="10-repo-extra.list",
     )

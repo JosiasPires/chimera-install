@@ -10,9 +10,9 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `neuswc` | compositor toolkit, with the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods) | GitHub, published as `.apk` |
 | `neuwld` | DRM/EGL layer; gbm through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package | GitHub, published as `.apk` |
 | `foot` | terminal | Chimera `main` |
-| `rofi` | launcher | Chimera `main` |
-| `mako` | notifications | Chimera `main` |
-| `thunar` (or `luciole`) | file manager | Chimera `main` / this overlay |
+| `rofi` | launcher | Chimera `user` |
+| `dunst` (or `mako`) | notifications | Chimera `user` (`mako` is in `main`) |
+| `thunar` (or `luciole`) | file manager | Chimera `user` / this overlay |
 | `grim` + `slurp` | screenshots, area and full | Chimera `main` |
 | `swaylock` | session lock | Chimera `main` |
 

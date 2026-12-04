@@ -70,9 +70,9 @@ base-full-kernel   ->   base-full          (base-kernel, base-kernel-udev)
 ## dinit specifics
 
 * Services live in `/usr/lib/dinit.d`, admin links in `/etc/dinit.d/boot.d`.
-* `dinitctl enable <svc>` only works while `dinit` is running, so an installer
-  running in a chroot creates the symlink itself; that is documented behaviour
-  and equivalent.
+* `dinitctl enable <svc>` only works while `dinit` is running, so the installer
+  uses `dinitctl --offline enable` inside the chroot: that writes the link and
+  validates that the service resolves, without a running dinit.
 * Packages ending in `-dinit-links` install default-enabled links under
   `/usr/lib/dinit.d/boot.d` (elogind, dbus, udevd, turnstile…), so those do not
   need to be enabled manually.
@@ -125,7 +125,7 @@ base-full-kernel   ->   base-full          (base-kernel, base-kernel-udev)
 | Thing | Size |
 | --- | --- |
 | `base-full` + kernel + firmware + extras (installed tree) | ~1.7 GiB during package installation, before cleanup |
-| Booster image (`/boot/booster-linux.img`) | 12 MiB |
+| Booster image (`/boot/booster-<kver>.img`) | 12 MiB |
 | `initrd.img-<kver>` written by the kernel hook (initramfs-tools) | ~64 MiB |
 | Go toolchain (build-time only) | ~120 MiB |
 

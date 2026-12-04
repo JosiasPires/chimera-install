@@ -2,6 +2,9 @@ local-test/
 build/
 node_modules/
 site/packages.md
+public/
+*.apk
+__pycache__/
 
 # editor/OS junk
 .DS_Store

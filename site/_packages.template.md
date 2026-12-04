@@ -1,14 +1,20 @@
 # Packages
 
 The compositor stack is not in Chimera's repositories, so it is published here as
-a small apk repository, built from the templates in [`cports/`](https://github.com/)
+a small apk repository, built from the templates in [`cports/`](https://github.com/JosiasPires/chimera-install/tree/main/cports)
 by CI on every change.
 
 ## Using the repository
 
 ```sh
-echo "https://USER.github.io/chimera-install/apk/extra/x86_64" |
-    doas tee /etc/apk/repositories
+# the key first: without it apk refuses the repository as untrusted
+doas sh -c 'mkdir -p /usr/lib/apk/keys &&
+    curl -fsSL https://josiaspires.github.io/chimera-install/apk/keys/ci.rsa.pub \
+        -o /usr/lib/apk/keys/ci.rsa.pub'
+# drop a file in repositories.d instead of overwriting /etc/apk/repositories:
+# that file holds Chimera's own main and user repositories
+doas sh -c 'echo "v3 https://josiaspires.github.io/chimera-install/apk/extra/x86_64" \
+    > /etc/apk/repositories.d/03-chimera-install.list'
 doas apk update
 doas apk add neuwld neuswc charawc
 ```

@@ -2,7 +2,7 @@
 
 An interactive, single-file installer for a **lean Chimera Linux** system built
 around a **pure Wayland** desktop (charawc / neuswc / neuwld), with optional full
-disk encryption, a Booster initramfs, three different boot paths, zram swap,
+disk encryption, a Booster initramfs, four different boot paths, zram swap,
 `bash` as the login shell, `iwd` for wireless and `foot` as the terminal.
 
 It is meant to be fetched and run from the Chimera live ISO (base image), not
@@ -38,12 +38,12 @@ live medium).
 | Area | Default | Alternatives |
 | --- | --- | --- |
 | Firmware | auto-detected | `uefi`, `bios` |
-| Bootloader | `grub` | `systemd-boot`, `uki` (EFI stub + unified kernel image) |
-| Secure Boot | off | `sbctl` signing of the UKI / bootloader (`uki`, `systemd-boot`) |
+| Bootloader | `efistub` (UKI, no bootloader) | `uki` (UKI + systemd-boot menu), `systemd-boot`, `grub` |
+| Secure Boot | off | `sbctl` signing of the UKI (`uki`, `efistub`; the systemd-boot path is not offered it) |
 | Root filesystem | `ext4` | — |
 | Encryption | LUKS2, argon2id, root only | off |
 | `/boot` | inside root | separate ext4 (GRUB + LUKS), or the ESP itself (systemd-boot / UKI) |
-| Initramfs | `booster`, built from source | `initramfs-tools` (Chimera default, always available) |
+| Initramfs | `booster`, from this project's `.apk` (source build only if the overlay lacks it) | `initramfs-tools` (Chimera default, always available) |
 | Kernel | `linux-stable` | `linux-lts` |
 | Shell | `bash` | any shell present in the target |
 | Network | `iwd` + `dhcpcd` | `networkmanager`, `none` |
@@ -69,7 +69,7 @@ pre-seeded from a file (see [§4](#4-non-interactive-answer-files)).
   * Wireless: the live image has NetworkManager. Use `nmtui`, or
     `apk add iwd && iwctl`.
 * Root privileges (the live image logs in as `root` / `chimera`).
-* A disk of at least ~6 GiB (systemd-boot/UKI layouts need a 1 GiB ESP).
+* A disk of at least 8 GiB (the installer warns below that; the ESP takes 512 MiB, or 1 GiB with GRUB).
 
 The installer prints an environment check you can run without touching disks:
 
@@ -94,8 +94,8 @@ sh chimera-install.sh -c
    The two UKI paths then offer Secure Boot signing and, if enabled, whether to
    enroll **Microsoft's certificates** too (default: yes — without them, option
    ROMs, GPU firmware and shim-based chains stop loading).
-4. **Swap partition** size (`0` for none) and **zram** (on by default, size as a
-   fraction of RAM).
+4. **zram** (on by default, size as a fraction of RAM). There is no disk swap
+   partition: this installer does not create one.
 
 **System**
 
@@ -115,7 +115,7 @@ sh chimera-install.sh -c
    **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — it also
    becomes the portal file picker, see "File manager and file picker" below).
 10. **Extra tools**, each one can be refused: rofi and its emoji mode, the
-    notification daemon (`mako` / none), SpaceMono Nerd Font, browser (librewolf
+    notification daemon (`dunst`, `mako` or none), SpaceMono Nerd Font, browser (librewolf
     / none). The bar is `charabar`, which the compositor starts with the values
     from its own config, so it is not a separate question; the same goes for the
     wallpaper.
@@ -146,7 +146,7 @@ Three ready-made files live in [`examples/`](examples/):
 
 | File | What it installs |
 | --- | --- |
-| `answers-minimal.txt` | the smallest working system (no desktop, no FDE) |
+| `answers-minimal.txt` | the smallest working system (no desktop, encrypted root) |
 | `answers-desktop.txt` | EFISTUB + UKI + LUKS, charawc from the prebuilt overlay, thunar, swaylock, grim |
 | `answers-luciole.txt` | the same desktop with **luciole** as file manager and portal file picker |
 
@@ -211,8 +211,11 @@ safe for the prompts because they read and write `/dev/tty`, not stdin.
 
 ## 5. Disk layout
 
-GPT in every case. One 1 MiB BIOS-boot partition is always created (harmless on
-UEFI, required by GRUB on BIOS/GPT).
+GPT in every case. The 1 MiB BIOS-boot partition only exists in the GRUB
+layout, where BIOS/GPT needs it; with EFISTUB, UKI or systemd-boot the ESP is
+partition 1 (firmware only falls back to removable-media boot on a disk whose ESP
+is easy to find, and a BIOS-boot stub in front of it stopped OVMF from trying the
+disk at all).
 
 ### GRUB (`BOOTLOADER=grub`)
 
@@ -236,12 +239,10 @@ and, if you do enable it, GRUB asks for the passphrase *and then* the initramfs
 asks again. Keeping `/boot` on a plain ext4 partition gives exactly one prompt,
 handled by Booster.
 
-### systemd-boot / UKI (`BOOTLOADER=systemd-boot|uki`)
+### systemd-boot / UKI / EFISTUB (`BOOTLOADER=systemd-boot|uki|efistub`)
 
 ```
-p1  1 MiB    BIOS boot
-p2  1 GiB    ESP (FAT32)            -> /boot
-p3  [swap]   Linux swap           (optional)
+p1  512 MiB  ESP (FAT32)            -> /boot
 pN  rest     ext4 root (or LUKS2 → ext4)
 ```
 
@@ -264,13 +265,13 @@ Whichever the layout, `ESP_SIZE` can be overridden (`512M`, `1G`, ...).
 * `/etc/default/grub` gets `console serial` + `serial --unit=0 --speed=115200`
   when `GRUB_SERIAL=yes` is set in the answer file (there is no wizard question for it: a machine with a screen never needs a serial console, and a headless one is scripted anyway).
 * With Booster, a dedicated `/etc/grub.d/40_custom` entry is generated, because
-  GRUB does not know the `booster-linux.img` naming convention:
+  GRUB cannot find the image by name on its own (`booster-<kver>.img`):
 
 ```
 menuentry "Chimera Linux (linux-stable, booster)" {
     search --no-floppy --fs-uuid --set=root <uuid of /boot, or of / when /boot is inside root>
     linux /boot/vmlinuz-<kver> root=UUID=<root fs uuid> rw loglevel=4
-    initrd /boot/booster-linux.img
+    initrd /boot/booster-<kver>.img
 }
 ```
 
@@ -278,25 +279,41 @@ menuentry "Chimera Linux (linux-stable, booster)" {
 
 * `bootctl --esp-path=/boot install` (plus `--no-variables` when the live
   session has no EFI variables).
-* `/boot/loader/loader.conf` with `default chimera.conf`, `timeout 3`.
-* Two entries are written by the installer instead of relying on
-  `gen-systemd-boot`, so the Booster image is picked up reliably:
-  `/boot/loader/entries/chimera.conf` and `chimera-rescue.conf` (adds
-  `single`).
+* `/boot/loader/loader.conf` with `default 00-booster-<kver>` (or the first
+  `chimera-*.conf` entry when `BOOT_FALLBACK=no`), `timeout 3`, `console-mode max`
+  and `editor no`.
+* `gen-systemd-boot` writes the entries for the initramfs-tools image; the
+  installer adds exactly one of its own, `/boot/loader/entries/00-booster-<kver>.conf`,
+  so the Booster image is the default without touching the generated ones.
 
-### 6.3 EFI stub + UKI
+### 6.3 EFI stub + UKI (`BOOTLOADER=efistub`)
 
 * `ukify build --linux /usr/lib/modules/<kver>/boot/vmlinuz-<kver>
-  --initrd /boot/booster-linux.img --cmdline "…" --uname <kver>
-  --output /boot/EFI/Linux/chimera-<kver>.efi` (package `systemd-boot-ukify`).
-  The kernel is read from the module tree inside the encrypted root, and
-  `/boot/vmlinuz-<kver>` is deleted once the signed image exists — see §"I
-  don't want the raw kernel on the ESP" below.
-* `bootctl install` so the firmware boot chain has a menu that discovers
-  `EFI/Linux/*.efi` automatically, plus an `efibootmgr` entry (`Chimera UKI`)
-  for booting the image directly via the EFI stub.
-* The initramfs is embedded in the UKI, the kernel command line is baked in —
-  the `.efi` file is self-contained, which is also what makes it signable.
+  --initrd /boot/booster-<kver>.img --cmdline "…" --uname <kver>
+  --output /boot/EFI/Linux/chimera.efi` (package `systemd-boot-ukify`). The
+  kernel is read from the module tree inside the encrypted root.
+* **Two fixed names**, `chimera.efi` and `chimera-rescue.efi`: a kernel upgrade
+  replaces the image in place, so the NVRAM entry never has to change. The
+  previous image is kept as `chimera.efi.prev`.
+* **No `bootctl`**: nothing is installed on the ESP to hold a menu. `efibootmgr`
+  creates the entries themselves (`Chimera Linux`, `Chimera Linux rescue`, the
+  rescue one first in `BootOrder`), and the same signed image is copied to
+  `EFI/BOOT/BOOTX64.EFI` for the removable-media path.
+* `/boot/vmlinuz-<kver>` is deleted once the signed image exists — see §"I don't
+  want the raw kernel on the ESP" below.
+
+### 6.4 UKI plus a systemd-boot menu (`BOOTLOADER=uki`)
+
+Same `ukify` command, different output: `/boot/EFI/Linux/00-booster-<kver>.efi`
+plus `chimera-<kver>-rescue.efi` when `BOOT_FALLBACK=yes`. Here `bootctl
+--esp-path=/boot install` runs, so the firmware has a menu that discovers
+`EFI/Linux/*.efi` by itself, and the installer sets it as the default entry.
+A new kernel means a new file name, which `gen-systemd-boot`/`bootctl` pick up
+without help.
+
+In both paths the initramfs is embedded in the UKI and the kernel command line is
+baked in — the `.efi` file is self-contained, which is also what makes it
+signable.
 
 ### 6.4 Secure Boot (`SECUREBOOT=yes`)
 
@@ -386,12 +403,14 @@ v3 has no commit hooks, so nothing would regenerate the image or the UKI after a
 kernel upgrade. The kernel package's own hook only refreshes the
 initramfs-tools image.
 
-That is why the installer writes `/usr/local/sbin/chimera-kernel-refresh` and a
-dinit oneshot (`kernel-refresh`) that runs it at boot:
+That is why the installer writes `/usr/local/sbin/chimera-kernel-refresh` and
+hooks it into `/etc/kernel.d/60-uki`: Chimera's `base-kernel` trigger runs every
+executable in that directory after it installs a kernel, which is the same place
+`initramfs-tools` hooks itself in. There is no dinit service for this.
 
 * it exits immediately when `/boot` already has an image/UKI for the installed
   kernel version;
-* otherwise it rebuilds `/boot/booster-linux.img` (moving `apk-dist` aside) and
+* otherwise it rebuilds `/boot/booster-<kver>.img` (moving `apk-dist` aside) and
   then either rebuilds the UKI with `ukify` (same cmdline, `--microcode` when a
   microcode image is present) or rewrites the systemd-boot entry / GRUB custom
   entry to point at the new kernel.
@@ -407,8 +426,9 @@ Because booster has no initramfs-tools hooks, **CPU microcode** cannot ride
 along inside its image. The installer installs Chimera's `ucode-amd-full` /
 `ucode-intel-full` (chosen from `/proc/cpuinfo`) and chains that cpio image in
 front of the initramfs in every boot path — `initrd /amd-ucode.img
-/boot/booster-linux.img` for GRUB, an extra `initrd` line for systemd-boot, and
-`--initrd /boot/amd-ucode.img:/boot/booster-linux.img` for `ukify`. With
+/boot/booster-<kver>.img` for GRUB, an extra `initrd` line for systemd-boot, and
+`--microcode` (or `--initrd /boot/amd-ucode.img:/boot/booster-<kver>.img`) for
+`ukify`. With
 `INITRAMFS=initramfs-tools` the regular `ucode-*-initramfs-tools` hooks do it
 the Chimera way instead.
 
@@ -453,18 +473,21 @@ prompt also honours your keyboard.
 ### zram
 
 `dinit-chimera` has first-class zram support (`zram-device` service plus the
-`/etc/dinit-zram.d` config snippets). The installer writes
-`/etc/dinit-zram.conf`:
+`/etc/dinit-zram.d` snippets). The installer writes
+`/etc/dinit-zram.d/zram0.conf`:
 
 ```
 [zram0]
-size = (/ ram 4)
+size = 1536M
 algorithm = zstd
 ```
 
-`ram` is `MemTotal` in bytes and the value is an arithmetic expression, so
-`(/ ram 4)` means a quarter of RAM. It then enables `zram-device` in
-`/etc/dinit.d/boot.d` and adds the swap entry that actually activates it:
+The value is **already resolved** at install time from `MemTotal / ZRAM_FRAC`,
+because the packaged dinit-chimera (0.99.25) passes it straight to
+`/sys/block/zram0/disksize` and rejects the arithmetic form `(/ ram 4)` that
+newer releases document ("Invalid argument"). It then enables
+`zram-device@zram0` — the instance name is part of the service name — and adds
+the swap entry that actually activates it:
 
 ```
 /dev/zram0 none swap defaults,pri=100 0 0
@@ -577,11 +600,13 @@ on with the `master` layout.
 
 ### 10.3 Session, lock and screenshots
 
-`~/start-charawc.sh` runs `swc-launch charawc` on the tty, waits for the wayland
-socket, exports it, and then runs `~/.config/charawc/autostart.sh` — the file to
-edit for extra programs. It also starts a session D-Bus daemon, because `mako`
-and the portals need one and the compositor's own session entry is not used
-here.
+`~/start-charawc.sh` runs `swc-launch charawc` on the tty, starts a session
+D-Bus daemon (the notification daemon and the portals need one, and the
+compositor's own session entry is not used here) and waits for the compositor.
+Programs that should come up with the session go in `exec_once` inside
+`~/.config/charawc/config.lua`: the compositor starts them itself, keeps them
+across a reload and stops them when it exits — the launcher owns nothing but the
+compositor, and there is no `autostart.sh`.
 
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
 groups for this part. `super+Escape` locks with `swaylock` — Chimera does not
@@ -741,10 +766,10 @@ repository instead of compiling it when that hash still matches; when the
 `cports` ref moves, everything is rebuilt. To force a full rebuild, run the
 workflow by hand with `rebuild_all` checked.
 
-The `sources` and `bldroot` directories are cached between runs for the same
-reason: the bldroot is a chroot whose makedepends (`GTK4`, `libc++` and friends
-for `luciole`) are installed through `apk`, and rebuilding it on every push was
-minutes of pure repetition.
+Only `cports/sources` is cached: the downloaded tarballs survive between runs.
+The `bldroot` — a chroot with every makedepend installed through `apk` — is
+deliberately **not** cached: it is ~820 MB, and tar aborts on `/etc/shadow`
+(0000 permissions), so it is rebuilt on every run.
 
 
 ## 13. Verification status
@@ -756,7 +781,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | Live ISO boot, network, `apk update` from live | verified |
 | LUKS2 + ext4 + `chimera-bootstrap` (network install) | verified |
 | Package installation from both repositories (`main` + `user`) | verified |
-| Booster built from source and image generated (12 MiB, `dm_crypt`) | verified |
+| Booster (from the published `.apk`; source build exercised as fallback) and image generated (12 MiB, `dm_crypt`) | verified |
 | Separate `/boot` layout for GRUB + FDE | verified |
 | GRUB UEFI/BIOS install | verified up to the `efivars` caveat (see Troubleshooting) |
 | systemd-boot / UKI install | verified: firmware -> systemd-boot (removable path) -> UKI -> booster -> dinit -> login prompt on ttyS0 |
@@ -770,7 +795,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
 | `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs the compositor's session-lock protocol, which `charawc` implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
-| the package repository | verified end to end: CI builds every template in `cports/extra`, publishes a signed index at `/apk/extra/x86_64`, and an install pulls `neuwld neuswc charawc` (plus `luciole`, `mako`, `rofi`, `grim`, `slurp`, `swaylock` when selected) and records them in the apk database |
+| the package repository | verified end to end: CI builds every template in `cports/extra`, publishes a signed index at `/apk/extra/x86_64`, and an install pulls `neuwld neuswc charawc` (plus `luciole`, `dunst`/`mako`, `rofi`, `grim`, `slurp`, `swaylock` when selected) and records them in the apk database |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
@@ -778,10 +803,10 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
 | `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL, so the base must not end in `/x86_64`; both a v2 (gzip) and a v3 (ADB) index now work |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
-| notifications | mako (Wayland-native, layer-shell; dunst also has a Wayland backend since 1.13, but mako is what the session starts) |
+| notifications | dunst (Wayland-native via layer-shell since 1.13); mako is the alternative the wizard offers, and it also works |
 
 Known blockers and their workarounds are exactly the ones listed in
-[Troubleshooting](#troubleshooting).
+[Troubleshooting](#14-troubleshooting).
 
 ---
 
@@ -916,9 +941,9 @@ Lessons that cost a rebuild each time they are forgotten:
 * `udev-libs` is not enough to build against — `libudev.pc` ships in
   `udev-devel`.
 * the package is `opendoas`, not `doas`.
-* `main` is the base system and `user` is everything else (`iwd`,
-  `sway`, `foot`, `dunst`, `librewolf`). The installer enables both, and it has
-  to: half the desktop comes from `user`.
+* `main` is the base system and `user` is everything else (`iwd`, `rofi`,
+  `thunar`, `dunst`, `librewolf`; `sway` and `foot`, confusingly, are in `main`).
+  The installer enables both, and it has to: half the desktop comes from `user`.
 * on a live system, `apk search -x <name>` is exact and `apk search <term>` is
   not.
 

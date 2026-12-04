@@ -4,8 +4,9 @@
 
 - Chimera Linux live ISO, booted in the mode you want to keep (UEFI is required
   for anything other than GRUB).
-- x86_64, at least 4 GiB of disk, network access for `chimera-bootstrap` and the
-  package repositories (`main` and `user`).
+- x86_64, at least 8 GiB of disk (the installer refuses to call less than that
+  comfortable), network access for `chimera-bootstrap` and the package
+  repositories (`main` and `user`).
 - Root shell in the live environment. The installer does not need to be on the
   ISO: it runs wherever a Chimera userland is, as long as `apk`, `chroot` and a
   network are available.
@@ -56,13 +57,15 @@ is the default in the script and needs no configuration.
 **Desktop** — only when the Wayland stack is enabled: which DRM backend
 `neuwld` should prefer, the file manager, and the optional pieces — rofi (with
 its emoji mode), the notification daemon, SpaceMono Nerd Font, a browser, the
-screen lock, screenshots and the portals. Everything optional is **on by
-default**: the wizard asks what to leave out, not what to add. The bar and the
-wallpaper are not questions: they are part of the compositor's config.
+screen lock, screenshots and the portals. Most of it is **on by default** (the
+wizard asks what to leave out); the browser and the file manager start at `none`
+and have to be picked. The bar and the wallpaper are not questions: they are part
+of the compositor's config.
 
 **Services**: sshd, syslog-ng and the default editor. There is no packaging
-question: the desktop packages come from this project's repository and nothing
-is compiled on the target.
+question: the desktop packages come from this project's repository and none of
+them is compiled on the target (`TWO_PHASE=yes` is the exception: its second
+stage builds booster).
 
 A summary is shown before anything is written.
 
@@ -105,9 +108,8 @@ extra reboot and about two minutes.
 
 | Path | What |
 | --- | --- |
-| ESP (1 GiB, vfat) | `/EFI/Linux/chimera.efi` (the UKI), `/EFI/BOOT/BOOTX64.EFI` (same file), `/EFI/Linux/chimera.efi.prev`, `booster-<kver>.img`. The raw kernel is **not** kept: the UKI embeds it, and the copy only earned an unsigned-binary warning from `sbctl verify` |
+| ESP (512 MiB, vfat; 1 GiB with GRUB) | `/EFI/Linux/chimera.efi` (the UKI), `/EFI/BOOT/BOOTX64.EFI` (same file), `/EFI/Linux/chimera.efi.prev`, `booster-<kver>.img`. The raw kernel is **not** kept: the UKI embeds it, and the copy only earned an unsigned-binary warning from `sbctl verify` |
 | LUKS2 container | ext4 root, the whole rest of the disk |
-| swap partition | optional, only if you asked for one |
 
 With `BOOT_FALLBACK=yes` a second, initramfs-tools based image and a rescue UKI
 are kept, so a broken booster does not leave you without a way in.

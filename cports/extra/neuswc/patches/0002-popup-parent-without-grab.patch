@@ -1,25 +1,37 @@
 --- a/libswc/xdg_shell.c
 +++ b/libswc/xdg_shell.c
-@@ -1584,9 +1584,28 @@
+@@ -1583,11 +1583,13 @@
+ 		                       "grab requested after the popup was mapped");
  		return;
  	}
- 	if (parent_popup && !parent_popup->grabbed) {
+-	if (parent_popup && !parent_popup->grabbed) {
 -		wl_resource_post_error(resource, XDG_POPUP_ERROR_INVALID_GRAB,
 -		                       "parent popup did not take an explicit grab");
 -		return;
-+		/*
-+		 * The protocol says this is an invalid_grab error, and a client that
-+		 * never grabbed its menu does deserve it -- but real clients do it:
-+		 * luciole 1.0.0 creates a context menu with grab = false
-+		 * (browser_page.cpp sets grab = dismiss == OutsideClick) and then
-+		 * opens a submenu of it, which does grab. Killing the application
-+		 * helps nobody, so adopt the parent: mark it grabbed and put it in
-+		 * the grab chain, so the submenu hangs off it and dismissing the
-+		 * chain takes the whole menu down.
-+		 */
-+		if (!pointer || !keyboard) {
-+			popup_dismiss(popup);
-+			return;
+-	}
++	/* A grabbing popup whose parent never grabbed is an invalid_grab error
++	 * per xdg-shell, and this used to post it -- but real clients do exactly
++	 * that: luciole 1.0.0 creates a context menu with grab = false
++	 * (browser_page.cpp: grab = dismiss == OutsideClick) and then opens a
++	 * submenu of it, which does grab. Killing the application helps nobody,
++	 * so the parent is adopted into the grab chain below, after the refusal
++	 * checks. */
+ 	popup->grabbed = true;
+ 
+ 	/* A grab has to answer something the user just did to this client. A
+@@ -1599,6 +1601,26 @@
+ 		return;
+ 	}
+ 
++	/* Adopt the parent now that the grab is known to be accepted: doing it
++	 * before these checks left the parent marked grabbed and linked into
++	 * popup_grab.popups when the child was then refused, which is an orphan
++	 * chain until the next click. A chain that belongs to another client is
++	 * finished first, or the parent would be inserted into somebody else's
++	 * grab (popup_grab.client would keep pointing at them). */
++	if (parent_popup && !parent_popup->grabbed) {
++		if (!wl_list_empty(&popup_grab.popups) && popup_grab.client != client) {
++			popup_grab_dismiss(NULL);
 +		}
 +		parent_popup->grabbed = true;
 +		if (wl_list_empty(&popup_grab.popups)) {
@@ -29,6 +41,8 @@
 +			popup_grab_watch_pointer(pointer);
 +		}
 +		wl_list_insert(&popup_grab.popups, &parent_popup->grab_link);
- 	}
- 	popup->grabbed = true;
- 
++	}
++
+ 	top = popup_grab_topmost();
+ 	if (parent_popup) {
+ 		/* The parent grabbed and has not been dismissed, so it is in the

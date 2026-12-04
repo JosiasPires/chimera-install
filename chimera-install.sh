@@ -95,7 +95,7 @@ FILEMANAGER="none"        # none|thunar|luciole
 WALLPAPER="yes"           # no = do not download a wallpaper at all
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
-NOTIFIER="mako"           # mako|none (Wayland-native; dunst works too since 1.13)
+NOTIFIER="dunst"          # dunst|mako|none (both speak zwlr_layer_shell_v1)
 SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 BROWSER="none"            # none|librewolf (super+f)
@@ -103,7 +103,7 @@ PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performa
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
 SSHD="yes"                   # yes = enable sshd
-SYSLOG="yes"                 # yes = enable syslog-ng (/var/log/messages)
+SYSLOG="no"                  # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
 # session-lock client for super+l. hyprlock is what was asked for, but Chimera
@@ -113,7 +113,7 @@ LOCKER="swaylock"            # swaylock|none
 SCREENSHOT="grim"            # grim|none (grim + slurp for area grabs)
 PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
 WIREGUARD="no"               # yes = wireguard-tools + openresolv (VPN client)
-EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
+EXTRAS_URL="https://raw.githubusercontent.com/JosiasPires/chimera-install/main/extras"
 # prebuilt charaWC stack (built in CI, nothing compiled on the target). Defaults
 # the chimera-suckless overlay; override to use your own repository.
 PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/extra/x86_64"
@@ -219,11 +219,14 @@ have_dialog() {
     { [ -t 0 ] || [ -t 2 ]; } && have dialog
 }
 
-# ask <varname> <question> [default]
+# ask <varname> <question> [default] [optional]
+# optional=yes accepts an empty answer; without it an empty answer is an error,
+# which is what a required field means
 ask() {
     _var=$1
     _q=$2
     _d=${3-}
+    _opt=${4-no}
     if have_dialog; then
         # every prompt goes through dialog: a wizard that switches between the
         # blue TUI and a plain console line reads as two different programs
@@ -231,13 +234,15 @@ ask() {
             --inputbox "$_q" 10 72 "$_d" 3>&1 1>&2 2>&3 3>/dev/tty) ||
             die "aborted by user"
         [ -n "$REPLY" ] || REPLY=$_d
-        [ -n "$REPLY" ] || die "$_q is required"
+        [ -n "$REPLY" ] || [ "$_opt" = yes ] || die "$_q is required"
     elif [ -n "$_d" ]; then
         in_tty "$_q [$_d]: "
         [ -n "$REPLY" ] || REPLY=$_d
     else
         in_tty "$_q: "
-        while [ -z "$REPLY" ]; do in_tty "$_q (required): "; done
+        if [ "$_opt" != yes ]; then
+            while [ -z "$REPLY" ]; do in_tty "$_q (required): "; done
+        fi
     fi
     log "answer $_q = $REPLY"
     eval "$_var=\$REPLY"
@@ -389,8 +394,12 @@ load_answers() {
             AUTOLOGIN|ROFI|NOTIFIER| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
-            APK_CACHE_DEV|KERNEL_EXTRA|SCREEN_MODE)
+            APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE)
                 eval "$key=\$val"
+                # EDITOR is the name everyone reaches for; the installer reads
+                # EDITOR_BIN, so an answer file with EDITOR=nano used to be
+                # accepted and silently ignored
+                [ "$key" = EDITOR ] && EDITOR_BIN=$val
                 ;;
             WALLUST|MOJITO|CHUM|SWIV|WAWA|SCREENLOCK|HST|NEAR|WAYLAND_IMPL|KMSCON|SWAP_SIZE|DESKTOP_SOURCE|CPORTS|CPORTS_TEMPLATES)
                 # keys that no longer exist: the bar is charabar, the compositor
@@ -747,7 +756,8 @@ EOF
         msg "Extra tools (every one is optional)"
         yesno "rofi (application menu, super+a)?" "$ROFI" && ROFI=yes || ROFI=no
         menu "Notifications" "Which notification daemon?" "$NOTIFIER" \
-            "mako|mako (Wayland-native, layer-shell, 112 KiB)" \
+            "dunst|dunst (Chimera user repository)" \
+            "mako|mako (Chimera main repository, 112 KiB)" \
             "none|none"
         NOTIFIER=$MENU_RESULT
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
@@ -760,7 +770,7 @@ EOF
         # charawc speaks wlr-output-management, so wlr-randr changes the mode at
         # runtime; this only pins a mode for the boot itself
         _conns=$(ls /sys/class/drm 2>/dev/null | sed -n 's/^card[0-9]*-//p' | tr '\n' ' ')
-        ask SCREEN_MODE "Screen mode (empty = the monitor's preferred).\nConnectors here: ${_conns:-none}\nFormat: CONNECTOR:WxH[@Hz], e.g. HDMI-A-1:1920x1080@60" ""
+        ask SCREEN_MODE "Screen mode (empty = the monitor's preferred).\nConnectors here: ${_conns:-none}\nFormat: CONNECTOR:WxH[@Hz], e.g. HDMI-A-1:1920x1080@60" "" yes
         if yesno "screen lock on super+l? (swaylock; hyprlock is not packaged)" \
                 "$([ "$LOCKER" = swaylock ] && echo yes || echo no)"; then
             LOCKER=swaylock
@@ -1034,9 +1044,17 @@ mount_target() {
     # repeated install only re-downloads what changed. Test harnesses use this.
     if [ -n "$APK_CACHE_DEV" ] && [ -b "$APK_CACHE_DEV" ]; then
         mkdir -p "$TARGET/var/cache/apk"
+        # this is the only mkfs that does not follow the confirmed summary, so it
+        # never runs on its own: pointing APK_CACHE_DEV at the wrong device would
+        # erase it without a word. Format it yourself (mkfs.ext4) or set
+        # APK_CACHE_FORMAT=yes, which is what the test harness does.
         if [ -z "$(blkid -o value -s TYPE "$APK_CACHE_DEV" 2>/dev/null)" ]; then
-            mkfs.ext4 -q -F "$APK_CACHE_DEV" >>"$LOG" 2>&1 ||
-                warn "could not format the apk cache device $APK_CACHE_DEV"
+            if [ "${APK_CACHE_FORMAT:-no}" = yes ]; then
+                mkfs.ext4 -q -F "$APK_CACHE_DEV" >>"$LOG" 2>&1 ||
+                    warn "could not format the apk cache device $APK_CACHE_DEV"
+            else
+                warn "$APK_CACHE_DEV has no filesystem; not formatting it (set APK_CACHE_FORMAT=yes to allow that)"
+            fi
         fi
         if mount "$APK_CACHE_DEV" "$TARGET/var/cache/apk"; then
             info "apk cache: $APK_CACHE_DEV (packages are reused between installs)"
@@ -1143,6 +1161,7 @@ set_password() {
     else
         rm -f "$TARGET/etc/shadow.new"
         warn "user $_u not found in /etc/shadow"
+        return 1
     fi
 }
 
@@ -1318,9 +1337,16 @@ enable_service() {
         info "service enabled: $_s"
         return 0
     fi
-    ln -sf "/usr/lib/dinit.d/$_s" "$TARGET/etc/dinit.d/boot.d/$_s" 2>/dev/null ||
-        ln -sf "$_f" "$TARGET/etc/dinit.d/boot.d/$_s"
-    info "service enabled: $_s (manual symlink)"
+    # link the file that was actually found: the old first attempt pointed at
+    # /usr/lib/dinit.d/<name>@<instance>, which never exists, and `ln` does not
+    # validate its target, so it "succeeded" and the real link never happened
+    if ln -sf "$_f" "$TARGET/etc/dinit.d/boot.d/$_s" 2>/dev/null &&
+        [ -e "$TARGET/etc/dinit.d/boot.d/$_s" ]; then
+        info "service enabled: $_s (manual symlink)"
+    else
+        warn "could not enable $_s"
+        return 1
+    fi
 }
 
 configure_base() {
@@ -1386,13 +1412,15 @@ export TERMINAL
 EOF
 
     if [ -n "$ROOT_PASS" ]; then
-        set_password root "$ROOT_PASS"
+        # a hash that cannot be written leaves root locked out, and the rest of
+        # the install used to report success anyway
+        set_password root "$ROOT_PASS" || die "could not set the root password"
     fi
 
     if [ -n "$USER_NAME" ]; then
         tchroot "useradd -m -g users -G '$USER_GROUPS' -s '$USER_SHELL' '$USER_NAME'" ||
             warn "useradd failed (user may already exist)"
-        set_password "$USER_NAME" "$USER_PASS"
+        set_password "$USER_NAME" "$USER_PASS" || die "could not set the password of $USER_NAME"
     fi
 
     # dinit: enabling a service means linking it into /etc/dinit.d/boot.d
@@ -2560,10 +2588,14 @@ prebuilt_base() {
 install_luciole_prebuilt() {
     [ "$FILEMANAGER" = luciole ] || return 0
     _lbase=$(prebuilt_base)
-    if tchroot "apk add $_trust --repository '$_lbase' luciole" 2>/dev/null; then
+    # _trust and _base were globals left behind by the caller; calling this
+    # function from anywhere else aborted under set -u or lied about the URL
+    prebuilt_install_key
+    _ltrust="$_PB_TRUST"
+    if tchroot "apk add $_ltrust --repository '$_lbase' luciole" 2>/dev/null; then
         info "luciole installed from $_lbase"
     else
-        warn "luciole is not in $_base: the repository is missing it (CI publishes every template in cports/extra)"
+        warn "luciole is not in $_lbase: the repository is missing it (CI publishes every template in cports/extra)"
         return 0
     fi
 
@@ -2576,9 +2608,13 @@ install_luciole_prebuilt() {
     [ -n "$USER_NAME" ] && _lh=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
     [ -n "$_lh" ] || return 0
     mkdir -p "$TARGET$_lh/.config/xdg-desktop-portal"
+    # default=gtk is what answers every portal except the file chooser, and the
+    # ';gtk' suffix is the fallback when luciole is not running: without it the
+    # dialog simply does not appear
     cat >"$TARGET$_lh/.config/xdg-desktop-portal/portals.conf" <<'EOP'
 [preferred]
-org.freedesktop.impl.portal.FileChooser=luciole
+default=gtk
+org.freedesktop.impl.portal.FileChooser=luciole;gtk
 EOP
     chmod 644 "$TARGET$_lh/.config/xdg-desktop-portal/portals.conf"
     tchroot "chown -R '$USER_NAME' '$_lh/.config/xdg-desktop-portal'" 2>/dev/null || true
@@ -2676,6 +2712,11 @@ prebuilt_add() {
 # expôs em /sys/class/drm.
 
 install_wayland_stack_prebuilt() {
+    # DESKTOP=no means a system with no desktop at all: without this guard the
+    # "minimal" answers file still pulled charawc/neuswc/neuwld plus rofi, grim,
+    # slurp, swaylock and wl-clipboard, and could even die after the disk was
+    # already wiped when the overlay was unreachable
+    [ "$DESKTOP" = yes ] || return 0
     msg "Installing the charaWC stack from prebuilt packages"
     # _base keeps the arch directory: the index URL, the GitHub API listing and
     # the direct .apk URLs all live under it. _repo drops it because apk appends
@@ -2687,7 +2728,8 @@ install_wayland_stack_prebuilt() {
     # decides which backend to prefer -- there is no second build to pick from
     _pk="neuwld neuswc charawc"
     [ "$FILEMANAGER" = luciole ] && _pk="$_pk luciole"
-    [ "$NOTIFIER" = mako ] && _pk="$_pk mako"
+    # the notifier is not in this overlay: mako ships in Chimera main and
+    # dunst in user, so install_extras adds it with plain apk
     [ "$ROFI" = yes ] && _pk="$_pk rofi"
     [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp"
     [ "$LOCKER" = swaylock ] && _pk="$_pk swaylock"
@@ -2791,6 +2833,9 @@ install_shell_extras() {
         # system: without it the install step failed with "gmake: not found"
         # and the shell silently fell back to a plain prompt
         tchroot "apk info -e gmake >/dev/null 2>&1 || apk add gmake" >/dev/null 2>&1 || true
+        # /usr/local/src is created by install_extras, which runs later: without
+        # this mkdir the clone failed and ble.sh was silently never installed
+        tchroot "mkdir -p /usr/local/src"
         tchroot "cd /usr/local/src && rm -rf ble.sh && git clone --depth 1 --recursive https://github.com/akinomyoga/ble.sh" ||
             warn "could not clone ble.sh"
         tchroot "cd /usr/local/src/ble.sh && gmake install PREFIX=/usr" ||
@@ -3608,7 +3653,7 @@ EMOJISCRIPT
 exec rofi -modi "emoji:$HOME/.local/bin/rofi-emoji" -show emoji
 EMOJIWRAP
             chmod 755 "$TARGET$_h/.local/bin/emoji"
-            tchroot "chown -R $USER_NAME: '$TARGET$_h/.local/share/rofi-emoji' '$TARGET$_h/.local/bin/rofi-emoji'" || true
+            tchroot "chown -R '$USER_NAME' '$_h/.local/share/rofi-emoji' '$_h/.local/bin/rofi-emoji'" || true
             info "rofi emoji mode: super+a opens rofi, the emoji tab copies to the clipboard"
         fi
 
@@ -3647,7 +3692,7 @@ MAKO
             info "mako config written (super+... uses the same palette)"
             ;;
         dunst)
-            msg "dunst (X11 only: does not work without an X display)"
+            msg "dunst (notifications, Wayland-native via layer-shell since 1.13)"
             tchroot "apk add dunst" || warn "could not install dunst"
             mkdir -p "$TARGET$_h/.config/dunst"
             cat >"$TARGET$_h/.config/dunst/dunstrc" <<'DUNST'
@@ -3971,7 +4016,7 @@ EOLUA
         printf '    -- started with the session, stopped with it; `exec` runs again on every reload\n'
         printf '    exec_once = {\n'
         printf '        { "foot" },\n'
-        [ "$NOTIFIER" = mako ] && printf '        { "mako" },\n'
+        [ "$NOTIFIER" != none ] && printf '        { "%s" },\n' "$NOTIFIER"
         printf '    },\n'
         printf '}\n'
     } >>"$TARGET$_conf"
@@ -3999,7 +4044,7 @@ EOLUA
         fi
     fi
 
-    info "charawc config: $_conf (user $_user)"
+    info "charawc config: $_conf (user ${USER_NAME:-root})"
 
     # the session launcher: swc-launch takes the DRM device and the VT, so this
     # has to run on a real console, never over ssh
@@ -4309,9 +4354,9 @@ write_install_summary() {
 }
 
 main() {
-    : >"$LOG"
-    chmod 600 "$LOG"
-    log "chimera-install $VERSION started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    # the log holds every non-secret answer, so it must not be world readable;
+    # the chmod has to come after getopts, or -l left the user's file with the
+    # umask permissions
     trap cleanup EXIT INT TERM HUP
 
     check_only=0
@@ -4322,10 +4367,13 @@ main() {
             l) LOG=$OPTARG ;;
             t) TARGET=$OPTARG ;;
             c) check_only=1 ;;
-            h) usage; exit 0 ;;
+            h) _clean_exit=1; usage; exit 0 ;;
             *) usage; exit 1 ;;
         esac
     done
+    : >"$LOG"
+    chmod 600 "$LOG"
+    log "chimera-install $VERSION started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
     preflight
 
@@ -4341,6 +4389,9 @@ main() {
         info "foot=$(apk search -x foot | head -1) sbctl=$(apk search -x sbctl | head -1)"
         info "ukify=$(apk search -x systemd-boot-ukify | head -1)"
         info "kernels: $(apk search -x linux-stable | head -1) / $(apk search -x linux-lts | head -1)"
+        # a successful check is not an interruption: without this the EXIT trap
+        # printed "interrupted, cleaning up" and unmounted $TARGET
+        _clean_exit=1
         exit 0
     fi
 

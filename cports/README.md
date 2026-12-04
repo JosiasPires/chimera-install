@@ -12,7 +12,7 @@ downloads. Nothing here is built on the target machine.
 | --- | --- | --- |
 | `neuwld` | <https://github.com/paddle1407/neuwld> | DRM/EGL layer. One build for every GPU: the gbm backend asks Mesa for the renderer, so AMD, Intel and NVIDIA use the same package |
 | `neuswc` | <https://github.com/paddle1407/neuswc> | compositor toolkit; ships the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods, screencopy) |
-| `charawc` | <https://github.com/paddle1407/charawc> | the compositor, plus `charabar` and `charactl`. Vendors `libspng` and needs the `neuswc` tree for the bar's protocol headers, so `neuswc` is a second source and `prepare()` recreates the layout the Makefile expects |
+| `charawc` | <https://github.com/paddle1407/charawc> | the compositor, plus `charabar` and `charactl`. Links the system `libspng` (the copy inside the tarball is only a fallback for `build.sh`), and needs the `neuswc` tree for the bar's protocol headers, so `neuswc` is a second source and `prepare()` recreates the layout the Makefile expects |
 | `booster` | <https://github.com/anatol/booster> | initramfs generator (not packaged upstream) |
 | `luciole` | <https://github.com/noctalia-dev/luciole> | file manager; C++23, needs two types libc++ does not implement, see `files/libcxx_compat.h` |
 | `wallust` | <https://codeberg.org/explosion-mental/wallust> | colour schemes from an image. Chimera is musl and upstream publishes a static musl build, so the template unpacks that instead of dragging cargo into the build container |
@@ -40,6 +40,12 @@ git clone https://github.com/chimera-linux/cports ~/cports
 cp -r cports/extra/* ~/cports/extra/      # from this repository
 cp -r cports/main/*  ~/cports/main/
 printf '\n[build]\ncategories = main extra\n' >> ~/cports/etc/config.ini
+# luciole needs tomlplusplus-devel, which only Chimera's user repository has, and
+# the container does not get it from the host: without this line the build stops
+# with "target dependency 'tomlplusplus-devel' does not exist"
+mkdir -p ~/cports/etc/apk/repositories.d
+printf 'https://repo.chimera-linux.org/current/user\n' \
+    > ~/cports/etc/apk/repositories.d/02-user.list
 cd ~/cports
 ./cbuild keygen                            # once
 ./cbuild bootstrap                         # once
@@ -50,8 +56,8 @@ The packages land in `~/cports/packages/extra/x86_64/`. Install them either by
 adding that path to `/etc/apk/repositories.d/` and copying `etc/keys/*.pub` into
 `/etc/apk/keys`, or directly with `apk add --allow-untrusted <file>.apk`.
 
-The installer can leave a checkout and a `cports-build <pkg>` wrapper in
-`/usr/local/src/chimera-cports` for exactly this, after the first boot.
+The installer no longer leaves a checkout or a wrapper behind: the clone above
+is the supported way to reproduce a build by hand.
 
 ## Template conventions
 
@@ -60,8 +66,11 @@ cbuild is strict, and each of these cost a build:
 * the primary block has a fixed order — `pkgname pkgver pkgrel depends
   pkgdesc license url source source_paths sha256`. `sha256` goes last, and the
   linter says which line is out of place.
-* a package with a `license` needs a license *file* installed
-  (`self.install_license`), or the build fails at packaging.
+* a `license` whose text Chimera's `base-files` does **not** already ship (MIT,
+  BSD, ...) needs the file installed (`self.install_license`) or packaging fails;
+  the licenses `base-files` covers (Apache-2.0, GPL-*, LGPL-*, MPL-*) must not be
+  installed. `booster` (Apache-2.0, no `install_license`) is the counterexample
+  that makes the rule look absolute when it is not.
 * when a source is unpacked next to another file, cbuild no longer flattens the
   single top-level directory, so `source_paths` is needed to keep the paths
   predictable.
@@ -84,7 +93,10 @@ every file in that directory before the build, sorted by name.
 the source instead, the libc++ gap header and a settings guard that treats
 `ENOTSUP` from `std::filesystem::equivalent()` as fatal (the user sees
 "cannot inspect base configuration: Not supported" and nothing is ever saved).
-Both rewrites fail the build with a clear message if the upstream text moves.
+The settings rewrite is guarded: if the upstream text moves, the build stops with
+a message naming the file. The compat-header rewrites are best-effort — a pattern
+that disappears simply leaves that file alone, which shows up later as a compile
+error rather than at prepare time.
 
 The whole story, the measurements and the two approaches that were tried and
 rejected are in [docs/popups.md](../docs/popups.md). When bumping `neuswc`,
