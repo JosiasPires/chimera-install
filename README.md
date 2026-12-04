@@ -539,6 +539,17 @@ export TERMINAL=foot MOZ_ENABLE_WAYLAND=1
 exec bswc
 ```
 
+### `gaps` and the bar
+
+`gaps` is the only inset bswc has, and it doubles as the space reserved for the
+bar: bswc tiles over the whole output and ignores the exclusive zone the bar
+requests through layer-shell. The bar sits at `1920x30+4+4`, so it covers the top
+34 pixels — with `set gaps 10` the windows slide underneath it.
+
+Keep `gaps` above the bar height (the default is 50; 40 is a good minimum if you
+want tight gaps). Changing the bar height means changing both:
+`MOJITO_HEIGHT` in `~/bin/bar.sh` and `set gaps` in `~/.config/bswc/bswc.conf`.
+
 `swc` opens the DRM device directly, so the user needs `video`, `render` and
 `input` — that is why they are in the default `USER_GROUPS`. No seat manager
 (seatd/elogind) is required for swc-based compositors.

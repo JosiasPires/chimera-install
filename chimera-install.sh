@@ -2712,6 +2712,7 @@ install_luciole_prebuilt() {
 # a chave -- por isso eles caíam em "untrusted signature" mesmo com o índice
 # assinado. Idempotente, para poder ser chamada de qualquer um dos passos.
 _PB_KEY_DONE=no
+_PB_REPO_SAVED=""
 prebuilt_install_key() {
     [ "$_PB_KEY_DONE" = yes ] && return 0
     _PB_TRUST="--allow-untrusted"
@@ -2749,7 +2750,19 @@ prebuilt_add() {
     while [ "$_round" -lt 4 ]; do
         _round=$((_round + 1))
         # streamed, so a refusal from apk is visible instead of only in the log
-        tchroot_stream "apk add --repository '$_prepo' $_ptrust $_pal" && return 0
+        if tchroot_stream "apk add --repository '$_prepo' $_ptrust $_pal"; then
+            # apk only learns the repository from --repository for this one
+            # command: without persisting it, every later 'apk add' warns that
+            # these packages are "no longer available from a repository" and
+            # 'apk upgrade' can never update the stack
+            if [ -z "$_PB_REPO_SAVED" ]; then
+                tchroot "mkdir -p /etc/apk/repositories.d &&
+                    printf '%s\\n' '$_prepo' > /etc/apk/repositories.d/03-chimera-install.list" &&
+                    info "repository saved: /etc/apk/repositories.d/03-chimera-install.list ($_prepo)"
+                _PB_REPO_SAVED=yes
+            fi
+            return 0
+        fi
         _pmiss=$(tail -80 "$LOG" 2>/dev/null |
                  sed -n 's/^  \([^ ]*\) (no such package).*/\1/p' |
                  sort -u | tr '\n' ' ')
