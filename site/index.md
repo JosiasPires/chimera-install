@@ -17,7 +17,7 @@ features:
   - title: EFISTUB + UKI
     details: The firmware loads one signed file from the ESP and the kernel unlocks the root itself. Nothing that decides what boots sits outside the encrypted container.
   - title: booster
-    details: Built from source during the install, it produces a 12 MB initramfs with only the modules the machine needs — against 65 MB for initramfs-tools.
+    details: A 12 MB initramfs with only the modules the machine needs — against 65 MB for initramfs-tools — and native LUKS2/argon2id unlock, so the initramfs needs no cryptsetup binary.
   - title: Secure Boot
     details: sbctl creates the keys, enrolls them (plus Microsoft's, so option ROMs and GPU firmware keep loading) and signs the UKI. Kernel updates stay signed through a hook.
   - title: Fast
@@ -81,9 +81,10 @@ checked against the repository index before the disk is touched.
   anything unsigned from then on.
 - A kernel hook that rebuilds the image and the UKI on every kernel update, and
   prunes the artifacts of kernels that are gone.
-- Optionally the charawc desktop, as prebuilt `.apk` packages from this
-  site's own repository, built from git during the install, or left as cports
-  templates for you to build yourself.
+- Optionally the charawc desktop: `charawc`, `charabar` and `charactl` plus
+  `neuswc`/`neuwld`, as `.apk` packages from this site's own repository. The
+  installer compiles nothing; `cports/` in the repository is where those
+  packages are built, by CI.
 
 Continue with [Install](/install), or read [Verification](/verification) to see
 what has actually been executed and what has not.
