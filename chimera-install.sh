@@ -3,7 +3,7 @@
 # chimera-install -- interactive Chimera Linux installer
 #
 # A single-file installer for a lean Chimera Linux system aimed at a
-# pure-Wayland desktop (bswc / neuswc / neuwld), with:
+# pure-Wayland desktop (charawc / neuswc / neuwld), with:
 #
 #   * GPT partitioning (UEFI or BIOS), ext4 root, optional swap, optional zram
 #   * optional full disk encryption (LUKS2, argon2id) with the console keymap
@@ -13,7 +13,7 @@
 #     (with optional Secure Boot signing through sbctl)
 #   * mksh as login shell, iwd + dhcpcd (or NetworkManager) for the network
 #   * foot as the terminal
-#   * optional source build of neuwld -> neuswc -> neuipc -> bswc, or the same
+#   * the charaWC stack as prebuilt packages (built in CI), or cports
 #     packages through the cports templates shipped with this repository
 #
 # Runs from a Chimera live ISO (base image) as root:
@@ -90,33 +90,33 @@ FASTFETCH="yes"           # yes = install fastfetch with the Glenda ASCII art
 BLE="yes"                 # yes = install ble.sh (bash line editor)
 STARSHIP="yes"            # yes = install starship prompt
 FILEMANAGER="none"        # none|thunar|luciole
-WALLUST="no"              # yes = build wallust and wire it to foot/thunar/blesh/starship
 WALLPAPER="yes"           # no = do not download a wallpaper at all
 WAYLAND_IMPL="libwayland" # libwayland|freeway
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
 NOTIFIER="mako"           # mako|none (dunst is X11-only in Chimera and is gone)
-MOJITO="yes"              # status bar, built from git with gmake
-CHUM="yes"                # screen area selection for screenshots (git)
-SWIV="yes"                # image viewer (git)
-WAWA="yes"                # wallpaper setter (git)
 SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
+# charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
 SSHD="yes"                   # yes = enable sshd
 SYSLOG="yes"                 # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
-SCREENLOCK="yes"             # yes = build physlock (VT lock with PAM) + super+l
+# session-lock client for super+l. hyprlock is what was asked for, but Chimera
+# does not package it; swaylock speaks the same zwlr_session_lock protocol that
+# charawc implements.
+LOCKER="swaylock"            # swaylock|none
+SCREENSHOT="grim"            # grim|none (grim + slurp for area grabs)
 PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
 WIREGUARD="no"               # yes = wireguard-tools + openresolv (VPN client)
 CPORTS_TEMPLATES="no"        # yes = write cports templates + build script into the target
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
-# prebuilt bswc stack (built in CI, nothing compiled on the target). Defaults to
+# prebuilt charaWC stack (built in CI, nothing compiled on the target). Defaults
 # the chimera-suckless overlay; override to use your own repository.
-PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/user/x86_64"
+PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/extra/x86_64"
 # Overridable from an answer file (PREBUILT_REPO=...) or by editing this line.
 # If the repository publishes a valid APKINDEX.tar.gz, apk can add the packages
 # by name and track them; otherwise the installer falls back to listing the
@@ -385,10 +385,10 @@ load_answers() {
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
-            TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLUST|WALLPAPER| \
-            WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER|MOJITO|CHUM|SWIV|WAWA| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER| \
-            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|SCREENLOCK|CPORTS_TEMPLATES| \
+            TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
+            WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER| \
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
+            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|CPORTS_TEMPLATES| \
             APK_CACHE_DEV|KERNEL_EXTRA|SCREEN_MODE)
                 eval "$key=\$val"
                 ;;
@@ -516,7 +516,10 @@ wizard() {
             FIRMWARE=uefi
         fi
         case $DESKTOP_SOURCE in
-            git|prebuilt) ;;
+            prebuilt) ;;
+            git)
+                die "DESKTOP_SOURCE=git is gone: the charaWC stack is published as
+     packages. Use prebuilt, or build cports/extra yourself with cbuild." ;;
             cports)
                 # cbuild refuses to run as root, so this can never work inside
                 # the installer. Failing here is honest; failing after the base
@@ -708,9 +711,9 @@ EOF
     # never use, so it is answer-file only now (GRUB_SERIAL=yes).
 
     if [ "$DESKTOP_SOURCE" = prebuilt ]; then
-        _dscan="Install the bswc Wayland stack (neuwld, neuswc, neuipc, bswc) from the prebuilt repository?"
+        _dscan="Install the charaWC Wayland stack (neuwld, neuswc, charawc) from the prebuilt repository?"
     else
-        _dscan="Build the bswc Wayland stack (neuwld, neuswc, neuipc, bswc) from source?"
+        _dscan="Build the charaWC Wayland stack (neuwld, neuswc, charawc) from source?"
     fi
     if yesno "$_dscan" "$DESKTOP"; then
         DESKTOP=yes
@@ -756,8 +759,7 @@ EOF
         "none|none"
     FILEMANAGER=$MENU_RESULT
 
-    yesno "Install wallust (colours generated from the wallpaper)?" "$WALLUST" && WALLUST=yes || WALLUST=no
-    if [ "$WALLUST" = yes ] && ! yesno "Download a default wallpaper (the wallust source image)?" "$WALLPAPER"; then
+    if ! yesno "Download a default wallpaper?" "$WALLPAPER"; then
         WALLPAPER=no
     fi
 
@@ -773,21 +775,28 @@ EOF
             "mako|mako (Wayland-native, layer-shell, 112 KiB)" \
             "none|none"
         NOTIFIER=$MENU_RESULT
-        yesno "mojito (status bar, built with gmake)?" "$MOJITO" && MOJITO=yes || MOJITO=no
-        yesno "chum (drag to select a screen area, used by super+p)?" "$CHUM" && CHUM=yes || CHUM=no
-        yesno "swiv (image viewer)?" "$SWIV" && SWIV=yes || SWIV=no
-        yesno "wawa (wallpaper: fill/fit/spread/stretch/tile)?" "$WAWA" && WAWA=yes || WAWA=no
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
         [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
         menu "Browser" "Which browser for super+f?" none \
             "none|no browser" \
             "librewolf|librewolf (Firefox fork, packaged in Chimera)"
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
-        # wlr-randr cannot work here: libswc implements no zwlr_output_manager_v1,
-        # so the mode has to be forced on the kernel cmdline
+        # charawc speaks wlr-output-management, so wlr-randr changes the mode at
+        # runtime; this only pins a mode for the boot itself
         _conns=$(ls /sys/class/drm 2>/dev/null | sed -n 's/^card[0-9]*-//p' | tr '\n' ' ')
         ask SCREEN_MODE "Screen mode (empty = the monitor's preferred).\nConnectors here: ${_conns:-none}\nFormat: CONNECTOR:WxH[@Hz], e.g. HDMI-A-1:1920x1080@60" ""
-        yesno "screenlock (super+l; builds physlock, a VT lock with PAM)?" "$SCREENLOCK" && SCREENLOCK=yes || SCREENLOCK=no
+        if yesno "screen lock on super+l? (swaylock; hyprlock is not packaged)" \
+                "$([ "$LOCKER" = swaylock ] && echo yes || echo no)"; then
+            LOCKER=swaylock
+        else
+            LOCKER=none
+        fi
+        if yesno "screenshots on super+p and Print? (grim + slurp)" \
+                "$([ "$SCREENSHOT" = grim ] && echo yes || echo no)"; then
+            SCREENSHOT=grim
+        else
+            SCREENSHOT=none
+        fi
         yesno "xdg-desktop-portal + gtk backend (file pickers, print dialogs)?" "$PORTALS" && PORTALS=yes || PORTALS=no
     fi
 
@@ -1211,14 +1220,6 @@ package_list() {
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
     [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools openresolv"
-    # wallust is not packaged: it is a Rust program built from source.
-    # Chimera splits rust and cargo into two packages -- installing only `rust`
-    # leaves you without the cargo binary ("cargo: not found")
-    # rust + cargo are separate packages, and cargo needs a C linker: Chimera
-    # ships clang, not `cc`, so the linker has to be pointed at clang explicitly
-    # the Rust toolchain is only needed when wallust is compiled here
-    [ "$WALLUST" = yes ] && [ "$DESKTOP_SOURCE" != prebuilt ] &&
-        _pkgs="$_pkgs rust cargo llvm-clang binutils"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # wawa (wallpaper) is not in main: it comes from the prebuilt overlay or
     # from cports. wbg was dropped -- it needs wl_output.scale, which neuswc
@@ -1242,23 +1243,6 @@ package_list() {
     if [ "$NETSTACK" = networkmanager ] && [ "$NM_WIFI" = wpa_supplicant ]; then
         _pkgs="$_pkgs wpa_supplicant"
     fi
-    # physlock is built from source (not packaged): a C program that needs PAM.
-    # The names are checked against the index first -- "pam-devel" does not
-    # exist in Chimera (it is linux-pam-devel) and one unknown name aborts the
-    # whole apk transaction, which is how a feature test died after 4 minutes.
-    if [ "$SCREENLOCK" = yes ]; then
-        # linux-pam-devel and elogind-devel supply pam_appl.h, pam_misc.h and
-        # sd-login.h (elogind installs the later under systemd/ as well);
-        # linux-headers gives linux/vt.h
-        for _p in clang git bmake linux-pam-devel elogind-devel linux-headers; do
-            if [ -n "$(apk search -x "$_p" 2>/dev/null)" ]; then
-                _pkgs="$_pkgs $_p"
-            else
-                warn "package $_p not found in the repositories; the physlock build will fail"
-            fi
-        done
-    fi
-
     [ "$FDE" = yes ] && _pkgs="$_pkgs cryptsetup cryptsetup-scripts"
     [ "$ZRAM" = yes ] && _pkgs="$_pkgs util-linux-zramctl"
 
@@ -1445,8 +1429,8 @@ EOF
     _svc_dir="$TARGET/etc/dinit.d/boot.d"
     mkdir -p "$_svc_dir"
     # syslog-ng and chrony are installed but deliberately NOT enabled: on this
-    # stack nothing needs a log daemon (the bswc launcher falls back to
-    # /tmp/bswc.log when /dev/log is missing) and the clock is not worth
+    # stack nothing needs a log daemon (the launcher falls back to
+    # $XDG_RUNTIME_DIR/charawc.log when /dev/log is missing) and the clock is not worth
     # 7 MB of RSS. Enable them with "dinitctl enable syslog-ng|chrony".
     if [ "$SYSLOG" = yes ]; then
         enable_service syslog-ng
@@ -1767,8 +1751,8 @@ kernel_cmdline() {
         _cl="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV") rw loglevel=4"
     fi
     [ "$GRUB_SERIAL" = yes ] && _cl="$_cl console=tty0 console=ttyS0,115200"
-    # forced mode: libswc always takes the connector's preferred one, so the only
-    # way to pick another is here
+    # a pinned mode: wlr-randr handles this at runtime, video= makes it survive
+    # the boot
     [ -n "${SCREEN_MODE:-}" ] && _cl="$_cl video=$SCREEN_MODE"
     # escape hatch for anything the wizard does not model:
     #   KERNEL_EXTRA=video=HDMI-A-1:1920x1080@60
@@ -2589,96 +2573,9 @@ install_bootloader() {
 }
 
 # ---------------------------------------------------------------------------
-# optional: bswc wayland stack
+# optional: charaWC wayland stack
 # ---------------------------------------------------------------------------
-install_wayland_stack() {
-    [ "$DESKTOP" = yes ] || return 0
-
-    if [ "$DESKTOP_SOURCE" = cports ]; then
-        install_wayland_stack_cports
-        return 0
-    fi
-    if [ "$DESKTOP_SOURCE" = prebuilt ]; then
-        install_wayland_stack_prebuilt
-        return 0
-    fi
-
-    msg "Building the bswc Wayland stack from source"
-
-    _deps="wayland wayland-protocols libinput libxkbcommon pixman libdrm \
-    udev-libs udev-devel mesa mesa-dri mesa-libgallium mesa-devel \
-    fontconfig freetype \
-    fontconfig-devel freetype-devel \
-    fonts-dejavu llvm-clang binutils bmake meson ninja pkgconf git \
-    wayland-devel libinput-devel libxkbcommon-devel pixman-devel libdrm-devel \
-    zlib-ng-compat-devel"
-    # freeway replaces libwayland and is built with BSD make
-    [ "$WAYLAND_IMPL" = freeway ] && _deps="$_deps libexpat-devel bmake wayland-protocols"
-    for _d in $_deps; do
-        tchroot "apk add '$_d'" && info "dep ok: $_d" ||
-            warn "could not install build dependency '$_d'"
-    done
-
-    # mesa-devel is not optional: neuwld's amdgpu backend (notjustamdgpu branch)
-    # links against gbm/egl/glesv2 and renders through EGL, so its meson setup
-    # fails without those .pc files
-    _src=/usr/local/src
-    tchroot "mkdir -p $_src"
-
-    msg "  -> neuwld"
-    # neuwld has three branches: main (intel, nouveau), amdgpu (unmaintained now)
-    # and notjustamdgpu, which is main + amdgpu -- the one to use on AMD
-    _nw_branch=""
-    [ "$DRM_DRIVER" = amdgpu ] && _nw_branch="--branch notjustamdgpu"
-    tclone "$_src" neuwld https://git.sr.ht/~shrub900/neuwld "$_nw_branch" ||
-        die "could not clone neuwld (sr.ht refused 4 times)"
-    # The Alpine-era guide tells AMD users to switch to the `amdgpu` branch, but
-    # that guide is old: try `main` first and only fall back to the branch when
-    # main does not know the driver (it is a frozen fork, main keeps moving).
-    # the option is "drivers" (an array), and neuwld always links dumb.c:
-    # wld_drm_create_context() falls back to the dumb DRM driver when no
-    # accelerated driver matches (and WLD_DRM_DUMB=1 forces it), so virtio-gpu,
-    # qxl and other generic KMS devices work too
-    case $DRM_DRIVER in
-        auto) _meson_args="-Ddrivers=auto" ;;
-        *) _meson_args="-Ddrivers=$DRM_DRIVER" ;;
-    esac
-    # -Ddrivers=auto picks every backend available in the branch, so the build
-    # works on main (intel/nouveau), on notjustamdgpu (plus amdgpu) and on any
-    # other KMS device through the dumb fallback. Naming a driver explicitly
-    # fails on branches that do not carry it (main has no amdgpu choice).
-    tchroot "cd $_src/neuwld && meson setup build --prefix=/usr $_meson_args && ninja -C build && meson install -C build" ||
-        die "neuwld build failed"
-
-    msg "  -> neuswc"
-    tclone "$_src" neuswc https://git.sr.ht/~shrub900/neuswc ||
-        die "could not clone neuswc (sr.ht refused 4 times)"
-    # xwayland defaults to "auto" and would be enabled if xwayland.pc exists;
-    # this stack is Wayland only by design
-    tchroot "cd $_src/neuswc && meson setup build --prefix=/usr -Dxwayland=disabled && ninja -C build && meson install -C build" ||
-        die "neuswc build failed"
-
-    msg "  -> neuipc"
-    tclone "$_src" neuipc https://codeberg.org/binkd/neuipc ||
-        die "could not clone neuipc"
-    tchroot "cd $_src/neuipc && meson setup build --prefix=/usr && ninja -C build && meson install -C build" ||
-        die "neuipc build failed"
-
-    msg "  -> bswc"
-    tclone "$_src" bswc https://codeberg.org/binkd/bswc ||
-        die "could not clone bswc"
-    # DERIVE=1 both drops the X11 packages and adds -static, and Chimera ships
-    # no static libs; clearing PKGS_X11 gives a dynamic build with no X11 bridge.
-    # The Makefile has no install target either, so install the binaries by hand.
-    tchroot "cd $_src/bswc && bmake CC=clang PKGS_X11=" || die "bswc build failed"
-    tchroot "cd $_src/bswc && install -Dm755 bswc /usr/bin/bswc && install -Dm755 bswcctl /usr/bin/bswcctl" ||
-        die "could not install bswc"
-    # the config itself is written to ~/.config by finish_wayland_stack
-
-    finish_wayland_stack
-}
-
-# Prebuilt path: the bswc stack as .apk packages built in CI. Nothing is
+# The stack comes as .apk packages built in CI. Nothing is
 # compiled here, so it works when sr.ht is unreachable and takes seconds.
 # luciole is published only by this overlay and may not be there yet. A missing
 # file manager is not a reason to abort an install that is otherwise fine.
@@ -2769,7 +2666,7 @@ prebuilt_add() {
         [ -n "$_pmiss" ] || return 1
         for _pm in $_pmiss; do
             case $_pm in
-                neuwld|neuswc|neuipc|bswc)
+                neuwld|neuswc|charawc)
                     die "the prebuilt repository does not carry $_pm; point PREBUILT_REPO at a repository that has the stack" ;;
             esac
             warn "not in the prebuilt repository yet (skipping): $_pm"
@@ -2798,31 +2695,22 @@ gpu_vendor() {
 }
 
 install_wayland_stack_prebuilt() {
-    msg "Installing the bswc stack from prebuilt packages"
-    # asking for the amdgpu build on a machine without an AMD GPU is a dead end:
-    # neuwld-amd has no backend for virtio_gpu (vendor 0x1af4) or for anything
-    # else, and the compositor then has nothing to open
-    if [ "$DRM_DRIVER" = amdgpu ] && [ "$(gpu_vendor)" != amd ]; then
-        warn "DRM_DRIVER=amdgpu but this machine reports no AMD GPU ($(gpu_vendor)):"
-        warn "neuwld-amd cannot drive it; use auto (or intel/nouveau) instead"
-    fi
+    msg "Installing the charaWC stack from prebuilt packages"
     # _base keeps the arch directory: the index URL, the GitHub API listing and
     # the direct .apk URLs all live under it. _repo drops it because apk appends
     # /<arch> itself when the URL is used as a repository.
     _base=$PREBUILT_REPO
     _repo=$(prebuilt_base)
-    # main (intel/nouveau) é o pacote padrão; a variante AMD é a mesma
-    # biblioteca construída da branch notjustamdgpu
-    _nwpkg="neuwld"
-    case $DRM_DRIVER in
-        amdgpu) _nwpkg="neuwld-amd" ;;
-        auto) [ "$(gpu_vendor)" = amd ] && _nwpkg="neuwld-amd" ;;
-    esac
-    _pk="$_nwpkg neuswc neuipc bswc"
-    [ "$MOJITO" = yes ] && _pk="$_pk mojito"
-    [ "$CHUM" = yes ] && _pk="$_pk chum"
-    [ "$SWIV" = yes ] && _pk="$_pk swiv"
-    { [ "$WAWA" = yes ] || [ "$WALLPAPER" = yes ]; } && _pk="$_pk wawa"
+    # one neuwld for every GPU: its gbm backend goes through Mesa/EGL, so AMD,
+    # Intel and NVIDIA all accelerate with the same package, and DRM_DRIVER only
+    # decides which backend to prefer -- there is no second build to pick from
+    _pk="neuwld neuswc charawc"
+    [ "$FILEMANAGER" = luciole ] && _pk="$_pk luciole"
+    [ "$NOTIFIER" = mako ] && _pk="$_pk mako"
+    [ "$ROFI" = yes ] && _pk="$_pk rofi"
+    [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp"
+    [ "$LOCKER" = swaylock ] && _pk="$_pk swaylock"
+    [ "$ROFI_EMOJI" = yes ] && _pk="$_pk wl-clipboard"
 
     # a chave já pode ter sido instalada por booster/wallust; a função é
     # idempotente e é ela quem decide entre confiar e --allow-untrusted
@@ -2831,16 +2719,6 @@ install_wayland_stack_prebuilt() {
 
     # Try the repository first and let apk answer. The old version downloaded
     # the index, sniffed it with tar/adbdump and grepped for .SIGN before
-    # an older overlay may not carry the AMD variant: install it on its own and
-    # fall back to the main package instead of ending up without neuwld at all
-    if [ "$_nwpkg" = neuwld-amd ]; then
-        if prebuilt_add "neuwld-amd" "$_repo" "$_trust"; then
-            info "neuwld-amd installed (notjustamdgpu: intel, nouveau and amdgpu)"
-        else
-            warn "neuwld-amd is not in the repository; using neuwld (no AMD backend)"
-            _pk="neuwld${_pk#neuwld-amd}"
-        fi
-    fi
 
     # trusting apk to do the same -- and when any of that sniffing failed it
     # took the .apk-listing fallback, which needs a gh-pages branch that an
@@ -2920,25 +2798,6 @@ install_wayland_stack_prebuilt() {
     tchroot "rm -rf /tmp/pre"
     info "installed: $_pk"
     install_luciole_prebuilt
-    finish_wayland_stack
-}
-
-install_wayland_stack_cports() {
-    msg "Building the bswc Wayland stack with cports"
-    # cbuild exits on purpose when euid == 0 ("running as root interferes with
-    # the sandbox functionality", cports/src/early.py) and it needs bwrap, which
-    # cannot work inside this chroot. The templates are still shipped: build them
-    # as a normal user after the first boot.
-    die "DESKTOP_SOURCE=cports cannot run inside the installer: cbuild refuses to run as root. Use DESKTOP_SOURCE=git, or after the first boot run: cd /path/to/cports && ./cbuild user/neuwld user/neuswc user/neuipc user/bswc"
-    [ -n "$CPORTS" ] || die "DESKTOP_SOURCE=cports needs CPORTS=<path to a cports checkout>"
-    tchroot "[ -d '$CPORTS' ]" || die "cports checkout not found at $CPORTS"
-    tchroot "command -v cbuild" || die "cbuild is missing in the target: apk add base-cbuild-host"
-    for _p in user/neuwld user/neuswc user/neuipc user/bswc; do
-        info "cbuild $_p"
-        tchroot "cd '$CPORTS' && ./cbuild '$_p'" || die "cbuild failed for $_p"
-    done
-    tchroot "apk add neuwld neuswc neuipc bswc" ||
-        warn "install the built packages from '$CPORTS/packages/user' manually"
     finish_wayland_stack
 }
 
@@ -3047,11 +2906,11 @@ BASHRC
         cat >"$TARGET$_h/.bash_profile" <<'BASHP'
 # written by chimera-install: no display manager, start the compositor on tty1
 [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
-if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/start-bswc.sh" ]; then
+if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/start-charawc.sh" ]; then
     # NOT exec: if the compositor cannot start, exec ends the shell, the getty
     # starts a new session and it loops -- with the reason scrolling away faster
     # than anyone can read it. Running it in place leaves a shell on tty1.
-    "$HOME/start-bswc.sh"
+    "$HOME/start-charawc.sh"
 fi
 BASHP
         chmod 644 "$TARGET$_h/.bash_profile"
@@ -3062,174 +2921,6 @@ BASHP
 
 # wallust: generate colour schemes from the wallpaper and push them into the
 # programs that read a generated file
-install_wallust() {
-    [ "$WALLUST" = yes ] || return 0
-    # wallust is published in the prebuilt overlay: a cargo build pulls the whole
-    # Rust toolchain into the target and takes minutes, for a 2 MB binary
-    _wgot=no
-    if [ "$DESKTOP_SOURCE" = prebuilt ] && [ -n "$PREBUILT_REPO" ] && tchroot "command -v apk >/dev/null 2>&1"; then
-        msg "Installing wallust from the prebuilt repository"
-        prebuilt_install_key
-        if prebuilt_add "wallust" "$(prebuilt_base)" "$_PB_TRUST"; then
-            _wgot=yes
-        else
-            warn "wallust is not in the prebuilt repository; building it from source"
-        fi
-    fi
-    if [ "$_wgot" = no ]; then
-        msg "Building wallust"
-        tchroot "cd /usr/local/src && rm -rf wallust && git clone --depth 1 https://codeberg.org/explosion-mental/wallust" || {
-            warn "could not clone wallust, skipping it"; return 0; }
-        tchroot "cd /usr/local/src/wallust && CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang CC=clang cargo build --release" ||
-            warn "wallust build failed (cargo), skipping it"; return 0
-        tchroot "install -Dm755 /usr/local/src/wallust/target/release/wallust /usr/bin/wallust" || {
-            warn "could not install wallust"; return 0; }
-    fi
-
-    _h=""
-    if [ -n "$USER_NAME" ]; then
-        _h=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
-    fi
-    [ -n "$_h" ] || _h=/root
-
-    mkdir -p "$TARGET$_h/.config/wallust/templates" "$TARGET$_h/.config/foot" \
-             "$TARGET$_h/.config/gtk-3.0" "$TARGET$_h/.config/rofi" \
-             "$TARGET$_h/.config/dunst" "$TARGET$_h/.config/wallust"
-
-    # foot: an include file with the [colors] section
-    cat >"$TARGET$_h/.config/wallust/templates/foot.ini" <<'T'
-[colors]
-background={{background}}
-foreground={{foreground}}
-regular0={{color0}}
-regular1={{color1}}
-regular2={{color2}}
-regular3={{color3}}
-regular4={{color4}}
-regular5={{color5}}
-regular6={{color6}}
-regular7={{color7}}
-bright0={{color8}}
-bright1={{color9}}
-bright2={{color10}}
-bright3={{color11}}
-bright4={{color12}}
-bright5={{color13}}
-bright6={{color14}}
-bright7={{color15}}
-T
-
-    # starship: a palette block the prompt reads
-    cat >"$TARGET$_h/.config/wallust/templates/starship.toml" <<'T'
-[palettes.wallust]
-bg = "{{background}}"
-fg = "{{foreground}}"
-red = "{{color1}}"
-green = "{{color2}}"
-yellow = "{{color3}}"
-blue = "{{color4}}"
-magenta = "{{color5}}"
-cyan = "{{color6}}"
-T
-
-    # GTK3 (Thunar): override the theme colours
-    cat >"$TARGET$_h/.config/wallust/templates/gtk.css" <<'T'
-@define-color theme_bg_color {{background}};
-@define-color theme_fg_color {{foreground}};
-@define-color theme_base_color {{background}};
-@define-color theme_text_color {{foreground}};
-@define-color theme_selected_bg_color {{color4}};
-@define-color theme_selected_fg_color {{background}};
-T
-
-    # bash/ble.sh: a snippet that .bashrc sources
-    cat >"$TARGET$_h/.config/wallust/templates/sequences.sh" <<'T'
-# generated by wallust, sourced from .bashrc
-export WALLUST_BG='{{background}}'
-export WALLUST_FG='{{foreground}}'
-export WALLUST_ACCENT='{{color4}}'
-T
-
-    # variable names must match the dotfiles theme (adi1090x layout)
-cat >"$TARGET$_h/.config/wallust/templates/roficolors.rasi" <<'T'
-* {
-    font:           "SpaceMono Nerd Font 10";
-    background:     #{{background}};
-    background-alt: #{{color0}};
-    foreground:     #{{foreground}};
-    selected:       #{{color5}};
-    active:         #{{foreground}};
-    urgent:         #{{color2}};
-}
-T
-
-    cat >"$TARGET$_h/.config/wallust/templates/dunstrc" <<'T'
-[global]
-    font = SpaceMono Nerd Font 10
-    frame_width = 1
-    frame_color = "#{{color4}}"
-    corner_radius = 5
-    offset = 15x25
-    gap_size = 5
-    width = 320
-    origin = top-right
-    background = "#{{background}}ee"
-    foreground = "#{{foreground}}"
-    format = "<b>%a</b>\n%s"
-
-[urgency_normal]
-    frame_color = "#{{color2}}"
-
-[urgency_critical]
-    frame_color = "#{{color1}}"
-    timeout = 0
-T
-
-    # wallust has exactly one [templates] table: an earlier build also wrote a
-    # top-level `templates = "dir"` line, which makes the TOML invalid
-    # (duplicate key) and wallust refuses to start. `template` is a path
-    # relative to ~/.config/wallust/, and the files live under templates/.
-    cat >"$TARGET$_h/.config/wallust/wallust.toml" <<'T'
-# written by chimera-install -- run: wallust run ~/wallpaper.jpg
-[templates]
-foot      = { template = "templates/foot.ini",       target = "~/.config/foot/colors.ini" }
-rofi      = { template = "templates/roficolors.rasi", target = "~/.config/rofi/colors.rasi" }
-dunst     = { template = "templates/dunstrc",        target = "~/.config/dunst/dunstrc" }
-mako      = { template = "templates/mako.conf",       target = "~/.config/mako/config" }
-gtk       = { template = "templates/gtk.css",        target = "~/.config/gtk-3.0/gtk.css" }
-starship  = { template = "templates/starship.toml",  target = "~/.config/wallust/starship-palette.toml" }
-shell     = { template = "templates/sequences.sh",   target = "~/.config/wallust/sequences.sh" }
-T
-
-    # mako has no include, so its wallust template carries the whole file: the
-    # layout stays put and only the colours follow the wallpaper
-    cat >"$TARGET$_h/.config/wallust/templates/mako.conf" <<'T'
-font=SpaceMono Nerd Font 10
-background-color={{background}}
-text-color={{foreground}}
-border-color={{color4}}
-border-size=1
-border-radius=5
-width=320
-margin=25
-padding=10
-anchor=top-right
-default-timeout=5000
-max-visible=5
-
-[urgency=critical]
-border-color={{color1}}
-default-timeout=0
-T
-
-    # foot only reads it if the include is there
-    if [ ! -f "$TARGET$_h/.config/foot/foot.ini" ]; then
-        printf 'include=%s/.config/foot/colors.ini\n' "$_h" >"$TARGET$_h/.config/foot/foot.ini"
-    fi
-    tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
-    info "wallust: run 'wallust run <wallpaper>' to recolour foot, thunar, bash and starship"
-}
-
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
 # shell starts the compositor
 setup_autologin() {
@@ -3285,14 +2976,14 @@ AGSER
         info "serial getty on ttyS0"
     fi
 
-    # bswc needs a DRM render node; without one it dies with "Could not
+    # charawc needs a DRM device; without one it dies with "Could not
     # determine render node path" and the tty1 autologin loops (getty restarts
     # the session each time it exits). Warn instead of shipping a desktop that
     # cannot start.
     if [ -n "$(find /dev/dri -name 'renderD*' 2>/dev/null | head -1)" ]; then
         info "DRM render node found"
     else
-        warn "no /dev/dri/renderD* on this machine: bswc cannot start (it needs a DRM render node)"
+        warn "no /dev/dri/card* on this machine: charawc cannot start (it needs a DRM device)"
     fi
 }
 
@@ -4035,135 +3726,7 @@ DUNST
             ;;
     esac
 
-    # --- built from git ---
-    if [ "$MOJITO" = yes ]; then
-        # mojito itself comes from the prebuilt overlay; this block only writes
-        # the bar script that feeds it
-        msg "mojito (status bar)"
-        # the bar script mirrors the waybar layout from the reference dotfiles
-        mkdir -p "$TARGET$_h/bin"
-        # embedded: the old version fetched $EXTRAS_URL, which does not exist
-        cat >"$TARGET$_h/bin/bar.sh" <<'BARSH'
-#!/bin/sh
-# mojito bar, laid out like the waybar config in JosiasPires/dotfiles:
-#   modules-left   : clock           (format "{:%H:%M, %d/%m/%Y}")
-#   modules-center : workspace tags  (runes, the focused one highlighted)
-#   modules-right  : network, temperature, battery
-# Same palette as the dotfiles: 282828 background, D4BE98 text, D8A657 focused
-# tag, and a 3px bottom border in 3C3836.
-#
-# mojito is lemonbar-compatible: %{l}/%{c}/%{r} sections, %{F#rrggbb} colour.
-# It reads one line per frame from stdin and redraws.
 
-FONT=${MOJITO_FONT:-"SpaceMono Nerd Font:size=13"}
-HEIGHT=${MOJITO_HEIGHT:-30}
-BG=${MOJITO_BG:-282828}
-FG=${MOJITO_FG:-D4BE98}
-TAG_ACTIVE=${MOJITO_TAG_ACTIVE:-D8A657}
-TAG_BG=${MOJITO_TAG_BG:-3C3836}
-BORDER=${MOJITO_BORDER:-3C3836}
-
-# The dotfiles use Runic labels (ᚠ ᚢ ᚦ ᚨ ᚱ); mojito draws with one font and no
-# fallback, so those glyphs come out blank unless the chosen font carries them.
-# Numbers are the safe default; set MOJITO_TAGS='ᚠ ᚢ ᚦ ᚨ ᚱ' to try runes.
-TAGS=${MOJITO_TAGS:-'1 2 3 4 5 6 7 8 9'}
-
-WIDTH=${MOJITO_WIDTH:-$(
-    m=$(cat /sys/class/drm/*/modes 2>/dev/null | head -1)
-    if [ -n "$m" ]; then echo "${m%%x*}"; else echo 1920; fi
-)}
-
-get_net() {
-    for d in /sys/class/net/*; do
-        n=${d##*/}
-        [ "$n" = lo ] && continue
-        [ "$(cat "$d/operstate" 2>/dev/null)" = up ] || continue
-        printf '%s' "$n"
-        return
-    done
-    printf 'offline'
-}
-
-get_temp() {
-    for z in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp1_input; do
-        [ -r "$z" ] || continue
-        t=$(cat "$z" 2>/dev/null)
-        case $t in ''|*[!0-9]*) continue ;; esac
-        [ "$t" -gt 1000 ] && t=$((t / 1000))
-        printf '%s°C' "$t"
-        return
-    done
-    printf 'n/a'
-}
-
-get_bat() {
-    for cap in /sys/class/power_supply/BAT*/capacity; do
-        [ -r "$cap" ] || continue
-        c=$(cat "$cap" 2>/dev/null)
-        case $c in ''|*[!0-9]*) continue ;; esac
-        if [ "$c" -ge 90 ]; then i='󰂂'
-        elif [ "$c" -ge 70 ]; then i='󰂀'
-        elif [ "$c" -ge 50 ]; then i='󰁾'
-        elif [ "$c" -ge 30 ]; then i='󰁼'
-        else i='󰁺'
-        fi
-        printf '%s%% %s' "$c" "$i"
-        return
-    done
-    printf ''
-}
-
-# bswc answers "ok <current> <total>" to `bswcctl get_workspace`
-get_ws() {
-    _w=$(bswcctl get_workspace 2>/dev/null) || { echo '0 0'; return; }
-    case $_w in
-        ok\ *) set -- $_w; echo "$2 $3" ;;
-        *) echo '0 0' ;;
-    esac
-}
-
-render_tags() {
-    cur=$1
-    total=$2
-    case $total in ''|*[!0-9]*) total=5 ;; esac
-    [ "$total" -gt 0 ] || total=5
-    i=0
-    for rune in $TAGS; do
-        i=$((i + 1))
-        [ "$i" -gt "$total" ] && break
-        if [ "$i" = "$cur" ]; then
-            # waybar marks the focused tag with an underline in color3; a bg
-            # block plus the accent colour reads much better on a text bar
-            printf '%%{B#%s}%%{F#%s} %s %%{B#%s}%%{F#%s} ' \
-                "$TAG_BG" "$TAG_ACTIVE" "$rune" "$BG" "$FG"
-
-        else
-            printf '%%{F#%s}%s ' "$FG" "$rune"
-        fi
-    done
-    printf '%%{F#%s}' "$FG"
-}
-
-while :; do
-    set -- $(get_ws)
-    printf '%%{l}  %s   %%{c} %s  %%{r} %s   %s   %s \n' \
-        "$(date '+%H:%M, %d/%m/%Y')" \
-        "$(render_tags "$1" "$2")" \
-        "$(get_net)" "$(get_temp)" "$(get_bat)"
-    sleep 2
-done | mojito -p -f "$FONT" -g "${WIDTH}x${HEIGHT}+4+4" \
-        -B "$BG" -F "$FG" -u 3 -U "$BORDER"
-BARSH
-        chmod 755 "$TARGET$_h/bin/bar.sh"
-    fi
-
-    if [ "$CHUM" = yes ]; then
-        # chum comes from the overlay; the screenshot script it drives needs
-        # imagemagick to crop
-        msg "chum (screen area selection)"
-        tchroot "apk add imagemagick" 2>/dev/null ||
-            warn "imagemagick missing (needed by the screenshot script)"
-    fi
 
     if [ "$SPACEMONO" = yes ]; then
         msg "SpaceMono Nerd Font"
@@ -4190,24 +3753,31 @@ BARSH
         fi
     fi
 
-    # screenshot scripts (swcsnap ships with neuswc, chum is only needed for
-    # the area selection)
-    mkdir -p "$TARGET$_h/bin"
-    cat >"$TARGET$_h/bin/fullscreenshot.sh" <<'SH'
+    # screenshots: grim speaks wlr-screencopy, which charawc implements, and
+    # slurp picks the area. ${XDG_RUNTIME_DIR:-/run/user} is not involved.
+    mkdir -p "$TARGET$_h/.local/bin"
+    cat >"$TARGET$_h/.local/bin/screenshot-full.sh" <<'SH'
 #!/bin/sh
 set -u
 OUT=${1:-"$HOME/Pictures/screenshots/$(date +%Y-%m-%dT%H-%M-%S).png"}
-TMP="${TMPDIR:-/tmp}/swcsnap-$$.ppm"
 mkdir -p "$(dirname "$OUT")"
-command -v swcsnap >/dev/null 2>&1 || { echo "swcsnap missing" >&2; exit 1; }
-swcsnap image "$TMP" || exit 1
-magick "$TMP" "$OUT" || cp "$TMP" "$OUT"
-rm -f "$TMP"
+command -v grim >/dev/null 2>&1 || { echo "grim missing" >&2; exit 1; }
+grim "$OUT" && printf '%s\n' "$OUT"
 SH
-    chmod 755 "$TARGET$_h/bin/fullscreenshot.sh"
+    chmod 755 "$TARGET$_h/.local/bin/screenshot-full.sh"
+    cat >"$TARGET$_h/.local/bin/screenshot-area.sh" <<'SH'
+#!/bin/sh
+set -u
+OUT=${1:-"$HOME/Pictures/screenshots/$(date +%Y-%m-%dT%H-%M-%S).png"}
+mkdir -p "$(dirname "$OUT")"
+command -v grim >/dev/null 2>&1 || { echo "grim missing" >&2; exit 1; }
+command -v slurp >/dev/null 2>&1 || { echo "slurp missing" >&2; exit 1; }
+geom=$(slurp) || exit 1
+grim -g "$geom" "$OUT" && printf '%s\n' "$OUT"
+SH
+    chmod 755 "$TARGET$_h/.local/bin/screenshot-area.sh"
     # power menu (rofi + loginctl, works with elogind under dinit)
     [ "$ROFI" = yes ] && extra_file "scripts/powermenu" "$_h/.local/bin/powermenu"
-    [ "$CHUM" = yes ] && extra_file "scripts/selectscreenshot.sh" "$_h/bin/selectscreenshot.sh"
 
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "extras installed"
@@ -4277,11 +3847,17 @@ if [ ! -x "$_root/cbuild" ]; then
     git clone --depth 1 https://github.com/chimera-linux/cports "$_root" || exit 1
 fi
 
-# our templates live next to the official ones in user/
-for _d in "$_tpl"/*/; do
-    [ -f "$_d/template.py" ] || continue
-    cp -r "$_d" "$_root/user/"
+# our templates live in their own category, next to the official ones
+mkdir -p "$_root/extra" "$_root/main"
+for _cat in extra main; do
+    for _d in "$_tpl"/$_cat/*/; do
+        [ -f "$_d/template.py" ] || continue
+        cp -r "$_d" "$_root/$_cat/"
+    done
 done
+# cbuild only builds repositories listed in `categories`
+grep -q '^categories' etc/config.ini 2>/dev/null ||
+    printf '\n[build]\ncategories = main extra\n' >>etc/config.ini
 
 cd "$_root" || exit 1
 export CPORTS_ROOT=$_root
@@ -4308,24 +3884,24 @@ if [ ! -d "${CBUILD_BUILD_ROOT:-$HOME/.cache/cports/root}" ] &&
 fi
 
 echo "==> building $_pkg"
-./cbuild --clean --disable-clean-pkg "user/$_pkg" || exit 1
+./cbuild --clean --disable-clean-pkg "extra/$_pkg" || exit 1
 echo
 echo "package written to $CBUILD_PKGDEST; install it with:"
-echo "    doas apk add --allow-untrusted $CBUILD_PKGDEST/user/x86_64/$_pkg-*.apk"
+echo "    doas apk add --allow-untrusted $CBUILD_PKGDEST/extra/x86_64/$_pkg-*.apk"
 EOCB
     chmod 755 "$TARGET/usr/local/bin/cports-build"
     cat >"$TARGET/usr/local/src/chimera-cports/README.local" <<'EOR'
 Installed by chimera-install.
 
 The templates here are for cports (the Chimera ports tree). They exist because a
-few pieces of this stack are not in the official repositories: bswc, neuwld,
-neuswc, neuipc (the compositor), mojito (bar), wawa (wallpaper), hst (terminal),
-pfetch and wallust.
+few pieces of this stack are not in the official repositories: charawc (the
+compositor, with charabar and charactl), neuswc (its toolkit) and neuwld (its
+DRM/EGL library), plus booster, luciole and pfetch.
 
 Build one of them:
 
-    cports-build bswc
-    doas apk add --allow-untrusted ~/.cache/cports/packages/user/x86_64/bswc-*.apk
+    cports-build charawc
+    doas apk add --allow-untrusted ~/.cache/cports/packages/extra/x86_64/charawc-*.apk
 
 The first run does the setup for you: it clones the official cports tree into
 ~/.cache/cports/tree, copies these templates into user/, generates a local
@@ -4343,43 +3919,6 @@ prebuilt overlay (PREBUILT_REPO in the installer), which needs no compiling.
 EOR
     tchroot "chown -R '$USER_NAME' /usr/local/src/chimera-cports" 2>/dev/null || true
     info "cports templates in /usr/local/src/chimera-cports (+ /usr/local/bin/cports-build)"
-}
-
-install_screenlock() {
-    [ "$SCREENLOCK" = yes ] || return 0
-    [ "$DESKTOP" = yes ] || return 0
-    msg "Building physlock (VT-level lock)"
-    # Why not a Wayland locker: swaylock 1.8+ needs ext-session-lock-v1, and
-    # 1.7 needs wlr-layer-shell *and* wlr-input-inhibitor. neuswc has
-    # wlr-layer-shell v5 but no input-inhibitor, so 1.7 dies with "failed to
-    # inhibit input"; gtklock/waylock/hyprlock need ext-session-lock-v1 too.
-    # physlock does not speak Wayland at all: it switches to a free VT and asks
-    # for the password through PAM, so no client can draw over it.
-    _src=/usr/local/src/physlock
-    tchroot "rm -rf $_src && mkdir -p /usr/local/src && git clone --depth 1 https://github.com/muennich/physlock $_src" ||
-        { warn "could not clone physlock"; return 0; }
-    # physlock ships a plain Makefile; Chimera's make is bmake, with GNU make
-    # available only if installed, so try both
-    # HAVE_SYSTEMD=0 HAVE_ELOGIND=1 is what makes it link here: the Makefile
-    # defaults to -lsystemd, and Chimera has no libsystemd (elogind provides
-    # the same sd-login API as -lelogind)
-    tchroot "cd $_src && bmake CC=clang HAVE_SYSTEMD=0 HAVE_ELOGIND=1 &&
-             bmake install PREFIX=/usr/local" ||
-        { warn "physlock build failed (needs bmake, clang, linux-pam-devel, elogind-devel, linux-headers)"; return 0; }
-    tchroot "chmod u+s /usr/local/bin/physlock" || warn "could not set the setuid bit on physlock"
-    # Chimera keeps PAM services in /usr/lib/pam.d and has no /etc/pam.d at
-    # all, so writing to the FHS path fails silently
-    _pam=$TARGET/usr/lib/pam.d
-    [ -d "$TARGET/etc/pam.d" ] && _pam=$TARGET/etc/pam.d
-    mkdir -p "$_pam"
-    cat >"$_pam/physlock" <<'PAM'
-# written by chimera-install
-auth       include      system-login
-account    include      system-login
-password   include      system-login
-session    include      system-login
-PAM
-    info "physlock installed (super+l); -d detaches, useful in suspend hooks"
 }
 
 install_wallpaper() {
@@ -4420,184 +3959,167 @@ install_wallpaper() {
 }
 
 finish_wayland_stack() {
-    # The config goes to the user's ~/.config: bswc looks in
-    #   $XDG_CONFIG_HOME/bswc/bswc.conf, then ~/.config/bswc/bswc.conf,
-    #   then /etc/bswc/bswc.conf
-    # first match wins and there is no merge, so the per-user file is the right
-    # default: editable without root, and it shadows anything system-wide.
-    _home=""
-    if [ -n "$USER_NAME" ]; then
-        _home=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
-    fi
-    [ -n "$_home" ] || _home=/root
-    _user=${USER_NAME:-root}
-
-
-    # xdg-desktop-portal picks its implementation from portals.conf. Luciole
-    # ships a FileChooser backend (share/xdg-desktop-portal/portals/luciole.portal);
-    # without this file the desktop has no configuration at all and every
-    # GTK/picker request lands nowhere. GTK stays as default so screenshots and
-    # the rest keep whatever the desktop provides.
-    if [ "$FILEMANAGER" = luciole ]; then
-        _pconf="$_home/.config/xdg-desktop-portal/portals.conf"
-        mkdir -p "$TARGET$(dirname "$_pconf")"
-        cat >"$TARGET$_pconf" <<'PORTALCONF'
-[preferred]
-default=gtk
-org.freedesktop.impl.portal.FileChooser=luciole;gtk
-PORTALCONF
-        _uid=$(tchroot_out "id -u $_user" | tr -d '\r')
-        [ -n "$_uid" ] && chown "$_uid" "$TARGET$_pconf" 2>/dev/null || :
-        info "file picker: luciole (portal), gtk fallback"
-    fi
-
-    _conf="$_home/.config/bswc/bswc.conf"
+    # charawc keeps one Lua file per user: $XDG_CONFIG_HOME/charawc/config.lua,
+    # else ~/.config/charawc/config.lua. What the old stack spread over
+    # bswc.conf + ~/bin/bar.sh + wawa + a screenshot helper lives here: the bar
+    # is started by the compositor itself (bar.enabled), the wallpaper is drawn
+    # by the compositor, and the binds below call grim, slurp and swaylock.
+    _conf="$_home/.config/charawc/config.lua"
     mkdir -p "$TARGET$(dirname "$_conf")"
-    if [ -f "$TARGET/usr/local/src/bswc/src/bswc.conf.example" ]; then
-        cp "$TARGET/usr/local/src/bswc/src/bswc.conf.example" "$TARGET$_conf"
-        # bswc refuses to start without a config file, and the example shipped
-        # upstream does not parse: the parser rejects inline comments
-        # ("invalid value for '5 # max of 10' for 'workspaces'")
-        sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d'
-    else
-        # prebuilt packages: no source tree to copy the example from, so write
-        # the base settings by hand (the binds are appended below in both cases)
-        cat >"$TARGET$_conf" <<'BASECONF'
-set motion_throttle_hz 85
-set border_col_active 0x060a07
-set border_col_normal 0xe6e1dc
-set border_width 4
-set master_width 60
-set gaps 50
-set workspaces 5
-BASECONF
-    fi
-        # keybinds mirror the river config from the reference dotfiles: Super is
-        # the modifier, Super+t terminal, Super+a launcher, Super+p area
-        # screenshot, Super+e file manager, Super+Ctrl arrows focus, Super+Shift
-        # arrows resize, Super+1..5 workspaces, Super+click move/resize/float.
-        # Actions bswc does not have (zoom, absolute move, fullscreen) are left
-        # out on purpose instead of mapped to something else.
-        sed_inplace "$TARGET$_conf" -e 's/[[:space:]]*#.*$//' -e '/^$/d' -e '/^bind /d'
-        {
-            printf '\n# written by chimera-install (Super = logo, like river)\n'
-            printf 'bind key t         logo        spawn footclient\n'
-            if tchroot "command -v rofi >/dev/null 2>&1"; then
-                # with the picker enabled the emoji mode has to come from the
-                # command line: rofi ignores "name:command" inside modes: and
-                # then fails to start at all
-                if [ "$ROFI_EMOJI" = yes ]; then
-                    # spawn is execvp, not a shell: quotes would be passed
-                    # through literally and rofi would try to run a path that
-                    # ends in a quote character
-                    printf 'bind key a         logo        spawn rofi -modi emoji:%s/.local/bin/rofi-emoji -show drun\n' "$_home"
-                else
-                    printf 'bind key a         logo        spawn rofi -show drun\n'
-                fi
-                printf 'bind key v         logo        spawn rofi -show run\n'
-            else
-                printf '# bind key a        logo        spawn rofi -show drun\n'
-            fi
-            if tchroot "command -v luciole >/dev/null 2>&1"; then
-                printf 'bind key e         logo        spawn luciole\n'
-            elif tchroot "command -v thunar >/dev/null 2>&1"; then
-                printf 'bind key e         logo        spawn thunar\n'
-            else
-                printf '# bind key e        logo        spawn luciole\n'
-            fi
-            if tchroot "command -v chum >/dev/null 2>&1"; then
-                printf 'bind key p         logo        spawn %s/bin/selectscreenshot.sh\n' "$_home"
-            else
-                printf '# bind key p        logo        spawn ~/bin/selectscreenshot.sh\n'
-            fi
-            if tchroot "command -v swcsnap >/dev/null 2>&1"; then
-                printf 'bind key Print     none        spawn %s/bin/fullscreenshot.sh\n' "$_home"
-            fi
-            if [ "$BROWSER" = librewolf ]; then
-                printf 'bind key f         logo        spawn librewolf\n'
-            else
-                printf '# bind key f         logo        spawn librewolf   # BROWSER=none\n'
-            fi
-            if [ "$SCREENLOCK" = yes ]; then
-                printf 'bind key l         logo        spawn /usr/local/bin/physlock -d\n'
-            else
-                printf '# bind key l         logo        spawn physlock -d   # SCREENLOCK=no\n'
-            fi
-            if tchroot "command -v rofi >/dev/null 2>&1"; then
-                printf 'bind key BackSpace logo        spawn %s/.local/bin/powermenu\n' "$_home"
-            else
-                printf '# bind key BackSpace logo        spawn ~/.local/bin/powermenu\n'
-            fi
-            printf '\n'
-            printf 'bind key q         logo        kill_sel\n'
-            printf 'bind key q         shift,logo  quit\n'
-            printf 'bind key w         logo        toggle_float\n'
-            printf 'bind key Right     logo,ctrl   focus_next\n'
-            printf 'bind key Left      logo,ctrl   focus_prev\n'
-            printf 'bind key k         shift,logo  master_next\n'
-            printf 'bind key j         shift,logo  master_prev\n'
-            printf 'bind key Right     shift,logo  master_resize  50\n'
-            printf 'bind key Left      shift,logo  master_resize -50\n'
-            printf '\nbind button left   logo mouse_move\nbind button right  logo mouse_resize\nbind button middle logo toggle_float\n\n'
-            for _w in 1 2 3 4 5; do
-                printf 'bind key %s         logo        workspace_goto %s\n' "$_w" "$_w"
-                printf 'bind key %s         shift,logo  workspace_moveto %s\n' "$_w" "$_w"
-            done
-        } >>"$TARGET$_conf"
-        chmod 644 "$TARGET$_conf"
-        info "bswc config: $_conf (user $_user)"
+    cat >"$TARGET$_conf" <<EOLUA
+-- written by chimera-install: charaWC configuration
+-- Reload in place with super+shift+r. Every key is optional; CONFIG.md in the
+-- charawc repository documents the whole set.
 
+mod = "logo"
+
+appearance = {
+    cursor = { theme = "Adwaita", size = 24 },
+    wallpaper = {
+        path = "$WALLPAPER_FILE",
+        mode = "fill",
+        background = "#282828",
+    },
+}
+
+-- the bar is a separate program (charabar) that charaWC starts and stops with
+-- the session, passing the values validated here
+bar = {
+    enabled = true,
+    position = "top",
+    height = 28,
+    background = "#282828",
+    foreground = "#D4BE98",
+    accent = "#D8A657",
+    modules = {
+        left = { "workspaces", "window" },
+        right = { "network", "clock" },
+    },
+    clock = { format = "%H:%M, %d/%m/%Y", interval = 30 },
+}
+
+-- charaWC floats by default; this desktop tiles. gaps are real insets and the
+-- bar reserves its own strip through the layer-shell exclusive zone, so the
+-- outer gap no longer has to make room for it (that is what bswc got wrong).
+tiling = {
+    enabled = true,
+    layout = "master",
+    gaps = { inner = 10, outer = 10 },
+    smart_gaps = false,
+    master = { count = 1, ratio = 55, side = "left" },
+    resize_step = 40,
+}
+
+bindings = {
+    { key = "mod+Return", spawn = { "foot" } },
+    { key = "mod+t", spawn = { "foot" } },
+    { key = "mod+q", action = "close" },
+    { key = "mod+shift+q", action = "quit" },
+    { key = "mod+f", action = "maximize" },
+    { key = "mod+shift+f", action = "fullscreen" },
+    { key = "mod+h", action = "focus_left" },
+    { key = "mod+l", action = "focus_right" },
+    { key = "mod+k", action = "focus_up" },
+    { key = "mod+j", action = "focus_down" },
+    { key = "mod+shift+h", action = "move_left" },
+    { key = "mod+shift+l", action = "move_right" },
+    { key = "mod+shift+r", action = "reload" },
+    { key = "mod+shift+t", action = "tile_workspace" },
+    { key = "mod+space", action = "tile" },
+EOLUA
+
+    if [ "$ROFI" = yes ]; then
+        cat >>"$TARGET$_conf" <<'EOLUA'
+    { key = "mod+d", spawn = { "rofi", "-show", "drun" } },
+    { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
+EOLUA
+    fi
+    if [ "$ROFI" = yes ] && [ "$ROFI_EMOJI" = yes ]; then
+        cat >>"$TARGET$_conf" <<'EOLUA'
+    { key = "mod+period", spawn = { "rofi", "-modi", "emoji:~/.local/bin/rofi-emoji", "-show", "emoji" } },
+EOLUA
+    fi
+    case $FILEMANAGER in
+        thunar)
+            cat >>"$TARGET$_conf" <<'EOLUA'
+    { key = "mod+e", spawn = { "thunar" } },
+EOLUA
+            ;;
+        luciole)
+            cat >>"$TARGET$_conf" <<'EOLUA'
+    { key = "mod+e", spawn = { "luciole" } },
+EOLUA
+            ;;
+    esac
+    if [ "$SCREENSHOT" = grim ]; then
+        cat >>"$TARGET$_conf" <<'EOLUA'
+    { key = "mod+p", spawn = { "sh", "-c", "~/.local/bin/screenshot-area.sh" } },
+    { key = "Print", spawn = { "sh", "-c", "~/.local/bin/screenshot-full.sh" } },
+EOLUA
+    fi
+    if [ "$LOCKER" = swaylock ]; then
+        cat >>"$TARGET$_conf" <<'EOLUA'
+    { key = "mod+Escape", spawn = { "swaylock", "-f" } },
+EOLUA
+    fi
+    {
+        printf '\n'
+        for _w in 1 2 3 4 5; do
+            printf '    { key = "mod+%s", action = "workspace", args = { %s } },\n' "$_w" "$_w"
+            printf '    { key = "mod+shift+%s", action = "move_workspace", args = { %s } },\n' "$_w" "$_w"
+        done
+        printf '}\n\n'
+        printf -- '-- started with the session, stopped with it\n'
+        printf 'exec_once = {\n'
+        [ "$NOTIFIER" = mako ] && printf '    { "mako" },\n'
+        printf '}\n'
+    } >>"$TARGET$_conf"
+    chmod 644 "$TARGET$_conf"
+    info "charawc config: $_conf (user $_user)"
+
+    # the session launcher: swc-launch takes the DRM device and the VT, so this
+    # has to run on a real console, never over ssh
     mkdir -p "$TARGET$_home"
-    cat >"$TARGET$_home/start-bswc.sh" <<'EOS'
+    cat >"$TARGET$_home/start-charawc.sh" <<'EOS'
 #!/bin/sh
-# Start bswc on the current tty.
+# Start charaWC on the current tty.
 #
-# swc talks to swc-launch (setuid root), which opens the DRM device and the
-# input devices and does the VT switching, so the user does not need the
-# video/render/input groups.
+# swc-launch talks to swc (setuid root), which opens the DRM and input devices and
+# does the VT switching, so no video/render/input group membership is needed.
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 export XDG_RUNTIME_DIR
 [ -d "$XDG_RUNTIME_DIR" ] || {
-    # only elogind creates /run/user/<uid>; without it, fall back to a private
-    # directory (swc-launch would do this itself, but then the socket path is
-    # unpredictable for the clients started below)
     XDG_RUNTIME_DIR=/tmp/xdg-$(id -u)
     export XDG_RUNTIME_DIR
     mkdir -p "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
 }
-export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
+export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
 
-_log="$XDG_RUNTIME_DIR/bswc.log"
-
-# bswc refuses to start without a DRM render node, and a failure here used to
-# end the session (and loop); report it and stay put instead
-if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
-    echo "no /dev/dri/renderD*: bswc needs a DRM render node."
-    echo "A VM with plain virtio-gpu has none -- bswc cannot run there (luwm/wld can)."
-    echo "On bare metal check that amdgpu loaded: dmesg | grep -i amdgpu"
+if ! ls /dev/dri/card* >/dev/null 2>&1; then
+    echo "no /dev/dri/card*: charaWC needs a DRM device."
+    echo "In a VM the display has to be virtio-gpu."
     exit 0
 fi
 
-# a lean system has no syslog-ng, so /dev/log may not exist; keep a file
-if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
-    swc-launch bswc 2>&1 | tee -a "$_log" | logger -t bswc &
-else
-    swc-launch bswc >"$_log" 2>&1 &
-fi
-
-# A killed compositor leaves wayland-0 and wayland-0.lock behind. bswc then
-# starts on wayland-1 while this script watches wayland-0 -- it sees the stale
-# socket, decides everything is up, and the clients below all connect to a dead
-# path, which looks exactly like "nothing loaded". Clear the leftovers when no
-# compositor is running, and then look for whatever socket actually appears.
-if ! pgrep -x bswc >/dev/null 2>&1; then
+# a killed compositor leaves wayland-0 and wayland-0.lock behind; without
+# clearing them the check below sees the stale path and the clients all connect
+# to nothing
+if ! pgrep -x charawc >/dev/null 2>&1; then
     rm -f "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null || true
 fi
 
-# wait for the compositor socket instead of guessing with sleep
+_log="$XDG_RUNTIME_DIR/charawc.log"
+if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
+    swc-launch charawc 2>&1 | tee -a "$_log" | logger -t charawc &
+else
+    swc-launch charawc >"$_log" 2>&1 &
+fi
+
+# wait for whichever socket appears: wayland-0 normally, wayland-1 after a
+# restart that left the old one behind
 _i=0
 _sock=""
 while [ "$_i" -lt 50 ]; do
@@ -4609,81 +4131,52 @@ while [ "$_i" -lt 50 ]; do
 done
 
 if [ -z "$_sock" ] || [ ! -S "$_sock" ]; then
-    echo "bswc did not come up; last lines of $_log:"
+    echo "charawc did not come up; last lines of $_log:"
     echo "-------------------------------------------------------------"
     tail -n 25 "$_log" 2>/dev/null
     echo "-------------------------------------------------------------"
     echo "swc-launch needs the setuid helper: ls -l $(command -v swc-launch)"
-    echo "run ~/start-bswc.sh once the cause is fixed; 'exit' returns to the prompt"
+    echo "run ~/start-charawc.sh once the cause is fixed; 'exit' returns to the prompt"
     exit 0
 fi
 
-# everything below is a wayland client: use the socket that appeared, which is
-# not necessarily wayland-0 after a restart
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
-# everything that is a wayland *client* lives in ~/.config/bswc/autostart.sh:
-# this file only owns the compositor, and the installer rewrites it on the next
-# install while the hook survives. Run it in the background so a blocking command
-# in there cannot keep the compositor from being waited on.
-if [ -x "$HOME/.config/bswc/autostart.sh" ]; then
-    "$HOME/.config/bswc/autostart.sh" >/tmp/autostart.log 2>&1 &
-fi
+# user hook: wayland clients belong in this file, which the installer never
+# rewrites, instead of in the launcher
+[ -x "$HOME/.config/charawc/autostart.sh" ] &&
+    "$HOME/.config/charawc/autostart.sh" >/tmp/autostart.log 2>&1 &
 
 wait
 EOS
-    chmod 755 "$TARGET$_home/start-bswc.sh"
+    chmod 755 "$TARGET$_home/start-charawc.sh"
     tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
-    info "launcher written to $_home/start-bswc.sh"
+    info "launcher written to $_home/start-charawc.sh"
 
-    # the user-editable half: a separate file so it survives a launcher rewrite
-    # and can hold anything session-scoped
-    mkdir -p "$TARGET$_home/.config/bswc"
-    cat >"$TARGET$_home/.config/bswc/autostart.sh" <<'EOAS'
+    # the user-editable half
+    mkdir -p "$TARGET$_home/.config/charawc"
+    cat >"$TARGET$_home/.config/charawc/autostart.sh" <<'EOAS'
 #!/bin/sh
 # autostart.sh -- what starts together with the compositor.
 #
-# Called by ~/start-bswc.sh once the wayland socket exists, with XDG_RUNTIME_DIR
-# and WAYLAND_DISPLAY already exported. Anything added here runs inside the
-# session and dies with it.
+# Called by ~/start-charawc.sh once the wayland socket exists, with
+# XDG_RUNTIME_DIR and WAYLAND_DISPLAY already exported. Configuration proper
+# (bar, wallpaper, binds, tiling) is config.lua next to this file; this is for
+# programs.
 #
-# Resolution: wlr-randr does NOT work on bswc. libswc implements no
-# zwlr_output_manager_v1 and always takes the connector's preferred mode, so the
-# mode has to come from the kernel cmdline instead (KERNEL_EXTRA in the answer
-# file, or edit the cmdline and rebuild the UKI):
-#   video=HDMI-A-1:1920x1080@60
+# One terminal on the first workspace; delete to boot without one.
+command -v foot >/dev/null 2>&1 && foot >/dev/null 2>&1 &
 
-# foot server and one terminal on the first workspace. The server has to come
-# first: footclient hands the window over and exits, and retrying is cheap until
-# its socket exists.
-if command -v foot >/dev/null 2>&1; then
-    foot --server >/dev/null 2>&1 &
-fi
-if command -v footclient >/dev/null 2>&1; then
-    _i=0
-    while [ "$_i" -lt 25 ]; do
-        footclient >/dev/null 2>&1 && break
-        _i=$((_i + 1))
-        sleep 0.2
-    done
-fi
+# examples
+#wl-paste --watch cliphist store &
 
-# notifications: mako draws with layer-shell, so it needs the compositor up
-command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
-
-# wallpaper (wawa, the native tool of this stack)
-[ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
-    wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
-
-# the bar: bar.sh feeds mojito (lemonbar-compatible)
-[ -x "$HOME/bin/bar.sh" ] && "$HOME/bin/bar.sh" >/tmp/bar.log 2>&1 &
-
-# anything else, e.g.
-#bswcctl ...
+# Resolution is not set here: charawc speaks wlr-output-management, so
+# 'wlr-randr --output HDMI-A-1 --mode 1920x1080' changes it while running, and
+# video= on the kernel cmdline makes it stick across boots.
 EOAS
-    chmod 755 "$TARGET$_home/.config/bswc/autostart.sh"
-    tchroot "chown '$USER_NAME' '$_home/.config/bswc/autostart.sh'" 2>/dev/null || true
-    info "autostart hook written to $_home/.config/bswc/autostart.sh"
+    chmod 755 "$TARGET$_home/.config/charawc/autostart.sh"
+    tchroot "chown '$USER_NAME' '$_home/.config/charawc/autostart.sh'" 2>/dev/null || true
+    info "autostart hook written to $_home/.config/charawc/autostart.sh"
 
     # audio keeps the distribution default: pipewire, wireplumber and
     # pipewire-pulse are started by their user services at login. ~/bin/audio is
@@ -4720,7 +4213,7 @@ EOA
 
 
 
-    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-bswc.sh'" 2>/dev/null || true
+    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-charawc.sh'" 2>/dev/null || true
     info "wayland stack ready"
 }
 
@@ -4761,7 +4254,7 @@ finalize() {
 
     - log in as root (or $USER_NAME) and run 'iwctl' to join a wireless network
     - 'dinitctl list' shows the running services
-    - for bswc, log in on a tty and run ~/start-bswc.sh
+    - for charawc, log in on a tty and run ~/start-charawc.sh
 
 EOF
     if [ "$YES" != 1 ] && yesno "Reboot now?" no; then
@@ -4866,7 +4359,7 @@ write_install_summary() {
         done
         echo
         echo "# what is actually installed"
-        for _p in bswc neuswc neuwld luciole thunar xdg-desktop-portal \
+        for _p in charawc neuswc neuwld luciole thunar xdg-desktop-portal \
                   xdg-desktop-portal-gtk sbctl systemd-boot-ukify; do
             if tchroot "apk info -e $_p >/dev/null 2>&1"; then
                 echo "installed: $_p"
@@ -4961,10 +4454,8 @@ main() {
 
     install_wayland_impl
     install_shell_extras
-    install_wallust
     setup_autologin
     install_wallpaper
-    install_screenlock
     install_fastfetch
     write_cports_templates
     install_kernel_refresh
