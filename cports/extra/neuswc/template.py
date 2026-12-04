@@ -8,7 +8,7 @@
 # The X11 bridge is deliberately off: this is a pure Wayland desktop.
 pkgname = "neuswc"
 pkgver = "0.1_git20261014"
-pkgrel = 0
+pkgrel = 8
 build_style = "meson"
 hostmakedepends = ["meson", "pkgconf"]
 makedepends = [

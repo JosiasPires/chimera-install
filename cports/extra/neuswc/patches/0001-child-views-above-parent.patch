@@ -1,0 +1,29 @@
+--- a/libswc/compositor.c
++++ b/libswc/compositor.c
+@@ -1611,6 +1611,26 @@
+ 
+ 	if (resized || buffer_resized || (!buffer != !view->base.buffer))
+ 		overview_child_changed(view);
++
++	/*
++	 * A child view -- a menu, a tooltip, a subsurface carrying content -- is
++	 * drawn together with its parent, but it has to stay above the normal
++	 * windows: a client repaints its menu on every pointer motion, and any
++	 * window repainting over that spot would bury it. The overlay layer is
++	 * what the shell panels use and what pinned windows stay below, so a lock
++	 * screen (STACK_LAYER_LOCK) still covers a menu.
++	 *
++	 * Restacking only when the layer is still lower matters: surfacing the
++	 * view on every commit makes the menu blink as the pointer moves.
++	 */
++	if (buffer && !view->window && view->parent && view->parent->visible) {
++		if (!view->visible) {
++			compositor_view_show(view);
++		}
++		if (view->stack_layer < STACK_LAYER_OVERLAY) {
++			compositor_view_set_stack_layer(view, STACK_LAYER_OVERLAY, true);
++		}
++	}
+ 	return 0;
+ }
+ 

@@ -267,3 +267,60 @@ vizinha, sempre.
   linha de sessão antiga.
 - **`grep -a` em binário no Chimera pode devolver 0** mesmo com a string
   presente; conferir por md5 contra o build local.
+
+## Resolvido: view filha (menu) vai para a camada overlay
+
+O sintoma completo era: o menu não aparecia, e depois de um primeiro conserto
+ele aparecia mas sumia conforme a posição do mouse. A causa é a mesma nos dois
+casos: a view filha fica empilhada **relativa ao pai**, e o pai é uma janela
+normal. Quando a janela repinta ou é levantada, ela cobre o próprio menu. O que
+dá a impressão de "piscar" é que o menu só reaparece onde ele mesmo acabou de
+desenhar (o commit do hover), e some onde a página repintou por cima.
+
+O patch (`cports/extra/neuswc/patches/0001-child-views-above-parent.patch`, uma
+única mudança em `compositor.c`, no fim de `attach()`):
+
+```c
+if (buffer && !view->window && view->parent && view->parent->visible) {
+        if (!view->visible) compositor_view_show(view);
+        if (view->stack_layer < STACK_LAYER_OVERLAY)
+                compositor_view_set_stack_layer(view, STACK_LAYER_OVERLAY, true);
+}
+```
+
+Duas coisas foram aprendidas na marra:
+
+- **mexer na lista à mão** (`wl_list_insert(&compositor.views, ...)`) faz o menu
+  aparecer, mas sem repintar a região antiga — e como o cliente commita a
+  superfície do menu a cada movimento do mouse, o resultado é o menu piscando
+  conforme a posição do ponteiro;
+- **`always_top = true` sozinho não resolve**: ele só influencia
+  `view_insertion_point`, que não é chamado quando a filha é mapeada.
+
+A camada OVERLAY é a escolha certa pelo desenho do próprio compositor:
+`STACK_LAYER_OVERLAY` (6) fica acima das janelas e abaixo de
+`STACK_LAYER_LOCK` (7), então o menu flutua sobre as janelas e a tela de
+bloqueio continua cobrindo tudo.
+
+## O que dizem os docs do upstream (paddle1407)
+
+- **neuswc/README.md** lista, entre as funcionalidades: *"experimental
+  subsurface support"*. Subsuperfície é explicitamente experimental no neuswc —
+  é exatamente o caminho que o menu do LibreWolf usa.
+- **charawc/CONFIG.md**, seção *Stacking*, documenta só o empilhamento de
+  **janelas** (levantada ao abrir, clicar, arrastar, restaurar, ativar). A
+  palavra "menu", "popup" ou "subsurface" **não aparece nenhuma vez** no
+  CONFIG.md inteiro: não há regra documentada para views filhas, o que é o
+  buraco em que esse bug vivia.
+- **charawc/CONFIG.md**, sobre `pin`: *"It also stays below the overlay layer,
+  so a lock screen still covers it."* — confirma que OVERLAY é a camada acima
+  das janelas (inclusive fixadas) e abaixo do lock, que é onde o menu deve
+  morar.
+- Nenhuma issue ou PR aberto nos três repositórios menciona popup, menu ou
+  empilhamento de view filha, então não há uma correção upstream para importar.
+
+## Ainda em aberto
+
+Os dois casos relatados junto com este (o crash do Luciole ao abrir menus GTK4
+e o `settings.toml: cannot inspect base configuration`) continuam sem
+diagnóstico — são camada do aplicativo, não do empilhamento.
