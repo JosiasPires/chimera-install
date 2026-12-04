@@ -4575,14 +4575,27 @@ else
     swc-launch bswc >"$_log" 2>&1 &
 fi
 
+# A killed compositor leaves wayland-0 and wayland-0.lock behind. bswc then
+# starts on wayland-1 while this script watches wayland-0 -- it sees the stale
+# socket, decides everything is up, and the clients below all connect to a dead
+# path, which looks exactly like "nothing loaded". Clear the leftovers when no
+# compositor is running, and then look for whatever socket actually appears.
+if ! pgrep -x bswc >/dev/null 2>&1; then
+    rm -f "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null || true
+fi
+
 # wait for the compositor socket instead of guessing with sleep
 _i=0
-while [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ] && [ "$_i" -lt 50 ]; do
+_sock=""
+while [ "$_i" -lt 50 ]; do
+    _sock=$(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -1)
+    [ -n "$_sock" ] && [ -S "$_sock" ] && break
+    _sock=""
     sleep 0.1
     _i=$((_i + 1))
 done
 
-if [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
+if [ -z "$_sock" ] || [ ! -S "$_sock" ]; then
     echo "bswc did not come up; last lines of $_log:"
     echo "-------------------------------------------------------------"
     tail -n 25 "$_log" 2>/dev/null
@@ -4592,9 +4605,9 @@ if [ ! -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
     exit 0
 fi
 
-# everything below is a wayland client: without this it would look for
-# wayland-0 in the wrong runtime dir
-export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+# everything below is a wayland client: use the socket that appeared, which is
+# not necessarily wayland-0 after a restart
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
 # footclient (super+t) talks to a foot server: it needs the compositor socket,
 # so it starts after the wait loop (before it, foot --server cannot connect)
