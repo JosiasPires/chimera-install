@@ -109,12 +109,11 @@ sh chimera-install.sh -c
 
 **Desktop (only when the Wayland stack is enabled)**
 
-8. **Wayland stack** itself, the **DRM driver** (`auto` / `amdgpu` / `intel` /
-   `nouveau`) and the
-   Wayland library.
+8. **Wayland stack** itself and the **DRM backend** `neuwld` should prefer
+   (`auto` / `amdgpu` / `intel` / `nouveau` — one package covers all of them).
 9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
-   **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — also
-   becomes the portal file picker, see "File manager and file picker" below); wallust for colours.
+   **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — it also
+   becomes the portal file picker, see "File manager and file picker" below).
 10. **Extra tools**, each one can be refused: rofi and its emoji mode, the
     notification daemon (`mako` / none), SpaceMono Nerd Font, browser (librewolf
     / none). The bar is `charabar`, which the compositor starts with the values
@@ -123,11 +122,11 @@ sh chimera-install.sh -c
 11. **Desktop extras** — power-profiles-daemon, wlr-randr, the **screen lock**
     (`swaylock` on `super+Escape`) and **screenshots** (`grim` + `slurp`).
 
-**Services and packaging**
+**Services**
 
 12. **sshd**, **syslog-ng** (`SYSLOG=yes` writes `/var/log/messages`; off by
-    default), the default **editor**, and whether to write the **cports
-    templates** into the target.
+    default) and the default **editor**. Nothing is compiled here, so there is
+    no packaging question.
 
 A summary is shown before anything is written; `Abort` exits without touching
 the disk.
@@ -154,14 +153,15 @@ Three ready-made files live in [`examples/`](examples/):
 Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 
 ```
-DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
-INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS BOOT_FALLBACK TWO_PHASE HOSTNAME_T
-TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
-EXTRA_PKGS USER_NAME USER_GROUPS
-USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
-FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
-ROFI NOTIFIER MOJITO CHUM SWIV WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR PORTALS WIREGUARD SCREENLOCK SSHD SYSLOG
+DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL INITRAMFS
+BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
+GRUB_SERIAL DESKTOP DRM_DRIVER EXTRA_PKGS
+USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
+USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
+BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
+EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY SSHD SYSLOG NM_WIFI EDITOR
+EDITOR_BIN APK_CACHE_DEV KERNEL_EXTRA SCREEN_MODE
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
