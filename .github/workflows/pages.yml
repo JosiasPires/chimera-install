@@ -165,6 +165,15 @@ jobs:
           printf '\n[build]\ncategories = main extra\n' >> etc/config.ini
           tail -3 etc/config.ini
 
+          # The build container installs dependencies from the repositories it is
+          # given, and those follow the categories above (main, extra). Chimera's
+          # own `user` repository is not among them, so a package that comes from
+          # there -- tomlplusplus for luciole, for instance -- is reported as
+          # "target dependency does not exist". It used to work by accident:
+          # our templates were in a category also called `user`. Add it back.
+          printf '@mirror@/user\n' > etc/apk/repositories.d/02-user.conf
+          ls etc/apk/repositories.d/
+
       # Sources are fetched from codeberg/git.sr.ht and those forges rate limit
       # the shared runner IP (HTTP 429), which fails the fetch and everything that
       # depends on it. A successful download is reused from here.
