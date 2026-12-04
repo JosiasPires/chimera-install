@@ -413,6 +413,8 @@ jobs:
 
       - name: index the repository
         working-directory: cports
+        env:
+          SITE: https://josiaspires.github.io/chimera-install/apk
         # cbuild owns the repository: `cbuild index` reindexes and signs the
         # index with the key registered in etc/config.ini (it runs `apk mkndx
         # --sign-key`, see src/cbuild/apk/cli.py). Calling apk mkndx by hand with
@@ -436,6 +438,17 @@ jobs:
           fi
           find packages -name '*.apk' -exec cp {} ../public/apk/extra/x86_64/ \; || {
             echo "::error title=index::could not copy the .apk files into public/"; exit 1; }
+          # cbuild only writes an index for what it built. When every package was
+          # reused nothing was built, so there is no new index to copy -- and the
+          # published one still describes exactly the files that were downloaded,
+          # signed with the same key. Take it instead of publishing a repository
+          # with no index (which is what the old set +e did, silently).
+          if [ ! -f packages/extra/x86_64/APKINDEX.tar.gz ]; then
+            echo "::notice title=index::nothing was rebuilt, reusing the published index"
+            curl -fsSL "$SITE/extra/x86_64/APKINDEX.tar.gz" \
+              -o packages/extra/x86_64/APKINDEX.tar.gz || {
+                echo "::error title=index::no index was built and none could be downloaded"; exit 1; }
+          fi
           cp packages/extra/x86_64/APKINDEX.tar.gz ../public/apk/extra/x86_64/ || {
             echo "::error title=index::no APKINDEX.tar.gz to publish"; exit 1; }
           [ -f ../public/apk/extra/x86_64/APKINDEX.tar.gz ] || {
