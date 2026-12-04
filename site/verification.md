@@ -19,7 +19,7 @@ capture — not from reading the code. The same items are in `docs/TODO.md` in t
 | kernel pruning | a real `linux-lts` install/remove cycle: adding it builds `booster-<new>.img` and rebuilds both UKIs; removing it logs `Pruning obsolete kernel`, deletes the booster image, config and initrd of the removed kernel, and rebuilds the UKIs back to the running one |
 | desktop | bswc, bar, rofi, emoji picker, thunar, foot, librewolf — screenshots in `docs/img/` |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
-| `SCREENLOCK=yes` | physlock builds against elogind, setuid, PAM in `/usr/lib/pam.d`, locks a VT (`root: Password:`) and unlocks through `system-login` |
+| `LOCKER=swaylock` | the package installs and the binding is written; locking a session end to end was not tested |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
 | `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; bswc 17 MB RSS |

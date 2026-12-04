@@ -754,7 +754,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
 | `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL, so the base must not end in `/x86_64`; both a v2 (gzip) and a v3 (ADB) index now work |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
-| notifications | mako (dunst is X11-only here and could not start) |
+| notifications | mako (Wayland-native, layer-shell; dunst also has a Wayland backend since 1.13, but mako is what the session starts) |
 
 Known blockers and their workarounds are exactly the ones listed in
 [Troubleshooting](#troubleshooting).

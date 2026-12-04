@@ -95,7 +95,7 @@ FILEMANAGER="none"        # none|thunar|luciole
 WALLPAPER="yes"           # no = do not download a wallpaper at all
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
-NOTIFIER="mako"           # mako|none (dunst is X11-only in Chimera and is gone)
+NOTIFIER="mako"           # mako|none (Wayland-native; dunst works too since 1.13)
 SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 BROWSER="none"            # none|librewolf (super+f)
