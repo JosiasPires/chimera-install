@@ -478,7 +478,9 @@ jobs:
         # /apk/extra/x86_64/ could not be opened in a browser and every package
         # had to be requested by its exact name. This writes a listing per
         # directory, with sizes and working links.
-        run: python3 tools/apk-index.py public
+        # the repository itself is checked out into overlay/ (see the first
+        # checkout), and public/ is at the workspace root
+        run: python3 overlay/tools/apk-index.py public
 
       - name: record what was built
         # The next run reads this to decide what it can download back instead of
