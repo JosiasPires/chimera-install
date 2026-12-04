@@ -1,6 +1,6 @@
 ## chimera-install
 ##
-## check        -- static checks on every script (sh -n, mksh -n, shellcheck)
+## check        -- static checks on every script (sh -n, dash -n, shellcheck)
 ## site         -- render the VitePress site into build/site
 ## smoke        -- boots a throwaway VM and runs the installer with -c
 ## e2e          -- full install in a VM with $(ANSWERS)

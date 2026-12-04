@@ -186,7 +186,7 @@ dependências de dispositivo. O thunar monta via gvfs ao clicar.
 ## 4. Como testar
 
 ```sh
-make check                                             # sh -n, mksh -n, shellcheck
+make check                                             # sh -n, dash -n, shellcheck
 make smoke                                             # VM curta, só fase 1
 make e2e                                               # duas fases
 make e2e-sb                                            # duas fases + Secure Boot
@@ -260,8 +260,8 @@ com a stack antiga.
 ## 6. Estrutura
 
 ```
-chimera-install.sh          instalador (sh/mksh, wizard + answer file, duas fases)
-tools/check.sh              sh -n / mksh -n / shellcheck, guardas de estilo
+chimera-install.sh          instalador (POSIX sh, wizard + answer file, duas fases)
+tools/check.sh              sh -n / dash -n / shellcheck, guardas de estilo
 tools/qemu-test.py          harness de VM: instala, responde prompts, valida fim
 Makefile                    check, smoke, e2e, e2e-sb, clean
 cports/extra/               templates (charawc, neuswc, neuwld, booster,

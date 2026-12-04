@@ -2,7 +2,8 @@ name: check
 
 # Static checks only. The shellcheck pass is informational: this repository is
 # developed on Artix, where shellcheck is not packaged, so a hard failure here
-# would flag issues nobody can reproduce locally. `mksh -n`/`sh -n` are exact.
+# would flag issues nobody can reproduce locally. `sh -n` is exact here: on
+# this runner /bin/sh is dash, the same kind of shell the installer runs under.
 on:
   push:
     branches: [main]
@@ -13,12 +14,10 @@ permissions:
 
 jobs:
   parse:
-    name: syntax (sh + mksh)
+    name: syntax (sh)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: install mksh
-        run: sudo apt-get update && sudo apt-get install -y mksh
       - name: make check
         run: |
           # surface the reason as an annotation: the step's exit code alone does

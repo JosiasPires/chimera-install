@@ -52,21 +52,12 @@ On real hardware that means a GPU with a DRM driver that exposes a render node.
 In QEMU use `<model type='virtio'/>` with virglrenderer on the host, or GPU
 passthrough — a plain `vga`/bochs device only provides `card0`.
 
-## Console: kmscon
+## Console on tty1
 
-`KMSCON=yes` puts [kmscon](https://github.com/kmscon/kmscon) on tty1 as the
-console (real fonts, scrollback) and disables the tty1 autologin.
-
-It coexists with the compositor rather than fighting it: `swc-launch` picks a
-free VT, switches to it and takes the DRM by itself, so `charawc` starts and draws
-while kmscon keeps tty1. `~/start-gui.sh` runs `kmscon-launch-gui`, which sends
-kmscon an escape asking it to release the GPU first — that matters for
-compositors that grab the *current* VT (sway through libseat), less so here.
-
-Two details worth knowing: `--seats` does not exist in kmscon v10 (the flag is
-`--libseat`, and passing it explicitly fails with *not connected to seat
-manager*, so no flags are used), and `tty0` is an alias for the current VT, not
-a VT of its own.
+There is no userspace console replacement: Chimera does not package `kmscon`,
+so the console on the other VTs is the kernel's own and `charawc` owns tty1
+through `swc-launch`. Nothing to configure and no `KMSCON` key — an answers file
+that still carries one gets a warning that the key is ignored.
 
 ## Screen lock
 

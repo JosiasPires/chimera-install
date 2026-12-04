@@ -18,7 +18,7 @@ set -default CHIMERA_REPO_RELEASE=current
 v3 ${CHIMERA_REPO_URL}/${CHIMERA_REPO_RELEASE}/main
 ```
 
-`iwd`, `mksh`, `sway`, `foot`… live in `user`, which has to be added (the
+`iwd`, `sway`, `foot`… live in `user`, which has to be added (the
 installer writes `/etc/apk/repositories.d/02-repo-user.list` — also inside the
 target, otherwise `apk add iwd` fails there).
 
@@ -31,7 +31,7 @@ tarball of a text index (it is the v3 ADB format), so it cannot be read with
 
 | Need | Package | Repo |
 | --- | --- | --- |
-| shell | `mksh` | user |
+| shell | `bash` | main |
 | wireless | `iwd`, `iwd-dinit` | user |
 | terminal | `foot`, `foot-terminfo` | main |
 | bootloaders | `grub`, `grub-x86_64-efi`, `grub-i386-pc`, `systemd-boot`, `systemd-boot-ukify`, `sd-tools`, `limine` | main |

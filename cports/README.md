@@ -69,3 +69,18 @@ cbuild is strict, and each of these cost a build:
   renames it on the way in (used for `LICENSE`).
 * `install_man` and `install_completion` split into `-man`, `-doc`, `-bashcomp`,
   `-zshcomp` and `-fishcomp` subpackages automatically.
+
+## Local patches on top of upstream
+
+`extra/neuswc/patches/` holds fixes the fork does not carry yet. cbuild applies
+every file in that directory before the build, sorted by name.
+
+| patch | what it fixes |
+|---|---|
+| `0001-child-views-above-parent.patch` | a child view (a menu, a tooltip, a subsurface carrying content) stayed stacked relative to its parent, so any window repainting over that spot buried it: the context menu of an application showed up *under* the neighbouring window, or only in the gap between windows. With it, a child that has a parent, is not a window and has a buffer is shown and pushed to `STACK_LAYER_OVERLAY` — the layer the shell panels use, above normal and pinned windows, below `STACK_LAYER_LOCK`, so a lock screen still covers a menu. It only restacks when the layer is still lower, because a client repaints its menu on every pointer motion and restacking each time makes the menu blink |
+
+The whole story, the measurements and the two approaches that were tried and
+rejected are in [docs/popups.md](../docs/popups.md). When bumping `neuswc`,
+re-check that the patch still applies: `cbuild` fails loudly on a hunk that does
+not, but it is worth looking at whether upstream fixed it first (`neuswc`'s
+README still lists subsurface support as experimental).

@@ -23,12 +23,18 @@ def field(src, key):
 
 def packages_table():
     rows = []
-    for name in sorted(os.listdir(CPORTS)):
-        tpl = os.path.join(CPORTS, name, "template.py")
-        if not os.path.isfile(tpl):
+    # templates live one level down, under a category (cports/extra/<pkg>), so
+    # walking only cports/* silently produced an empty table
+    for cat in sorted(os.listdir(CPORTS)):
+        if not os.path.isdir(os.path.join(CPORTS, cat)):
             continue
-        src = open(tpl, encoding="utf-8").read()
-        rows.append((field(src, "pkgname") or name, field(src, "pkgver"), field(src, "pkgdesc")))
+        for name in sorted(os.listdir(os.path.join(CPORTS, cat))):
+            tpl = os.path.join(CPORTS, cat, name, "template.py")
+            if not os.path.isfile(tpl):
+                continue
+            src = open(tpl, encoding="utf-8").read()
+            rows.append((field(src, "pkgname") or name, field(src, "pkgver"),
+                         field(src, "pkgdesc")))
 
     out = ["| Package | Version | What it is |", "| --- | --- | --- |"]
     for name, ver, desc in rows:

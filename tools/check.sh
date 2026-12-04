@@ -1,9 +1,11 @@
 #!/bin/sh
 # Static checks for every script in the repository.
 #
-# The installer is written for mksh but has to stay POSIX enough to run under
-# the live ISO's sh, so syntax is checked with both, and shellcheck runs when
-# available (it is not in Chimera's repositories, so it usually is not).
+# The installer is POSIX sh: it runs under the target's /bin/sh, which is not
+# bash (no arrays, no local, no ${x:1}, no [[ ]]). Syntax is checked with sh and,
+# when present, with dash -- the closest thing to that /bin/sh. mksh is not part
+# of the target and is not used here. shellcheck runs when available (it is not
+# in Chimera's repositories, so it usually is not).
 #
 # Every bug found in this project so far would have been caught by "does it
 # even parse" plus a shellcheck pass on quoting and set -u.
@@ -21,10 +23,12 @@ for _f in $(git ls-files '*.sh' 2>/dev/null || ls *.sh extras/**/*.sh tools/*.sh
         cat /tmp/sh-n.err
         _rc=1
     fi
-    if command -v mksh >/dev/null 2>&1; then
-        if ! mksh -n "$_f" 2>/tmp/mksh-n.err; then
-            echo "mksh -n FAILED: $_f"
-            cat /tmp/mksh-n.err
+    # sh on the development host is bash, which parses bashisms happily; dash
+    # is the strict pass that catches what the target's /bin/sh would reject
+    if command -v dash >/dev/null 2>&1; then
+        if ! dash -n "$_f" 2>/tmp/dash-n.err; then
+            echo "dash -n FAILED: $_f"
+            cat /tmp/dash-n.err
             _rc=1
         fi
     fi

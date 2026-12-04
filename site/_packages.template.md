@@ -106,3 +106,14 @@ happen from inside the installer.
 
 Versions follow Chimera's convention: `<upstream version>_git<YYYYMMDD>` for git
 snapshots (the date of the pinned commit), plain versions for releases.
+
+### Local patch: child views (menus) above the windows
+
+Our `neuswc` package carries one patch the fork does not have yet. A child view
+— a menu, a tooltip, a subsurface carrying content — used to be stacked
+relative to its parent, so a window repainting over that spot buried it: an
+application's context menu appeared *under* the neighbouring window, or only in
+the gap between two windows. The patch shows such a view and lifts it to the
+overlay layer, the same one the bar uses; it stays below the lock layer, so a
+lock screen still covers a menu. Without it, menus from GTK4 and Gecko clients
+are unusable.

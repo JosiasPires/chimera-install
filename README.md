@@ -3,7 +3,7 @@
 An interactive, single-file installer for a **lean Chimera Linux** system built
 around a **pure Wayland** desktop (charawc / neuswc / neuwld), with optional full
 disk encryption, a Booster initramfs, three different boot paths, zram swap,
-`mksh` as the login shell, `iwd` for wireless and `foot` as the terminal.
+`bash` as the login shell, `iwd` for wireless and `foot` as the terminal.
 
 It is meant to be fetched and run from the Chimera live ISO (base image), not
 from another distribution:
@@ -45,7 +45,7 @@ live medium).
 | `/boot` | inside root | separate ext4 (GRUB + LUKS), or the ESP itself (systemd-boot / UKI) |
 | Initramfs | `booster`, built from source | `initramfs-tools` (Chimera default, always available) |
 | Kernel | `linux-stable` | `linux-lts` |
-| Shell | `mksh` | any shell present in the target |
+| Shell | `bash` | any shell present in the target |
 | Network | `iwd` + `dhcpcd` | `networkmanager`, `none` |
 | Swap | none | zram only (`ram/N`, zstd, swappiness 100) — there is no disk swap partition |
 | Terminal | `foot` | — |
@@ -185,7 +185,7 @@ LOCALE=pt_BR.UTF-8
 ROOT_PASS=changeme
 USER_NAME=user
 USER_PASS=changeme
-USER_SHELL=/bin/mksh
+USER_SHELL=/bin/bash
 NETSTACK=iwd
 DESKTOP=yes
 DRM_DRIVER=amdgpu
@@ -484,13 +484,15 @@ cache). There is no disk swap partition, in any configuration.
   Do **not** enable `iwd` next to NetworkManager.
 * `networkmanager`: `networkmanager-dinit` default links, `nmtui`/`nmcli`.
 * Repositories: the installer adds the `user` repository
-  (`/etc/apk/repositories.d/02-repo-user.list`) because `iwd` and `mksh` live
-  there, not in `main`.
+  (`/etc/apk/repositories.d/02-repo-user.list`) because `iwd` lives there, not
+  in `main`.
 
 ### Shell and terminal
 
-* `mksh` from the `user` repository, set as the login shell of the created
-  user; `root` keeps `/bin/sh`.
+* `bash`, set as the login shell of the created user; `root` keeps
+  `/bin/sh`. `mksh` is not installed and nothing in the installer depends on it.
+* The installer itself is POSIX `sh` and runs under the live ISO's `/bin/sh`,
+  which is **not** `bash` — no arrays, no `local`, no `${x:1}`, no `[[ ]]`.
 * `opendoas` with Chimera's default `/etc/doas.conf` (`permit persist :wheel`).
 * `foot` + `foot-terminfo`, exported as `TERMINAL` via
   `/etc/profile.d/10-terminal.sh`, and used by the charawc bindings.
@@ -813,8 +815,8 @@ Something still holds the disk: unmount the target, `swapoff` its partitions
 and `cryptsetup close` any mapping on it. The installer does all of that
 automatically, and retries with `--force`.
 
-**`apk add` cannot find iwd / mksh**
-Those live in the `user` repository. Make sure
+**`apk add` cannot find iwd**
+It lives in the `user` repository. Make sure
 `/etc/apk/repositories.d/02-repo-user.list` exists with
 `v3 ${CHIMERA_REPO_URL}/${CHIMERA_REPO_RELEASE}/user`.
 
@@ -850,7 +852,7 @@ is kernel bytes in the clear — besides making `sbctl verify` report
 > Pendências, backlog e decisões abertas: **[docs/TODO.md](docs/TODO.md)**
 
 ```
-chimera-install.sh          the installer (one file, sh/mksh)
+chimera-install.sh          the installer (one file, POSIX sh)
 cports/extra/               cports templates for the packages Chimera lacks
 cports/main/                the category template that publishes them
 site/                       the VitePress documentation (published by CI)
@@ -892,7 +894,7 @@ Lessons that cost a rebuild each time they are forgotten:
 * `udev-libs` is not enough to build against — `libudev.pc` ships in
   `udev-devel`.
 * the package is `opendoas`, not `doas`.
-* `main` is the base system and `user` is everything else (`iwd`, `mksh`,
+* `main` is the base system and `user` is everything else (`iwd`,
   `sway`, `foot`, `dunst`, `librewolf`). The installer enables both, and it has
   to: half the desktop comes from `user`.
 * on a live system, `apk search -x <name>` is exact and `apk search <term>` is
