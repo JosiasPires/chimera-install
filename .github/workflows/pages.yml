@@ -279,7 +279,7 @@ jobs:
           for dir in ../overlay/cports/extra/*/; do
             _pkg=$(basename "$dir")
             [ -f "$dir/template.py" ] || continue
-            _hash=$(cat "$dir/template.py" "$dir"/patches/* 2>/dev/null | sha256sum | cut -d' ' -f1)
+            _hash=$( { cat "$dir/template.py"; cat "$dir"/patches/* 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)
             _rec=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $2"\t"$3}' /tmp/manifest.old)
             [ -n "$_rec" ] || continue
             [ "${_rec%%\t*}" = "$_hash" ] || continue
@@ -441,7 +441,7 @@ jobs:
             for dir in ../overlay/cports/extra/*/; do
               _pkg=$(basename "$dir")
               [ -f "$dir/template.py" ] || continue
-              _hash=$(cat "$dir/template.py" "$dir"/patches/* 2>/dev/null | sha256sum | cut -d' ' -f1)
+              _hash=$( { cat "$dir/template.py"; cat "$dir"/patches/* 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)
               _pn=$(sed -n 's/^pkgname *= *"\(.*\)"/\1/p' "$dir/template.py")
               _pv=$(sed -n 's/^pkgver *= *"\(.*\)"/\1/p' "$dir/template.py")
               _pr=$(sed -n 's/^pkgrel *= *\([0-9]*\).*/\1/p' "$dir/template.py")
