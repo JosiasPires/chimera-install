@@ -82,6 +82,44 @@ if ! awk '
     _rc=1
 fi
 
+# Underscore-prefixed names are the project's temporaries (_h, _pk, _w).
+# Under set -u, using one that nothing assigned aborts the install halfway --
+# exactly how a $_home that only the deleted install_wallust ever set killed a
+# run right after the compositor had installed successfully.
+if ! awk '
+    FNR == NR {
+        l = $0
+        gsub(/[;\t()]/, " ", l)
+        while (match(l, /(^| )_[A-Za-z0-9_]+=/)) {
+            v = substr(l, RSTART, RLENGTH); sub(/^ /, "", v); sub(/=.*/, "", v); set[v] = 1
+            l = substr(l, RSTART + RLENGTH)
+        }
+        if ($0 ~ /(^|[[:space:]])read[[:space:]]/) {
+            n = split($0, a, /[[:space:]]+/)
+            for (k = 1; k <= n; k++) { t = a[k]; gsub(/[^A-Za-z0-9_]/, "", t); if (t ~ /^_[A-Za-z0-9_]+$/) set[t] = 1 }
+        }
+        l2 = $0
+        while (match(l2, /for[[:space:]]+_[A-Za-z0-9_]+[[:space:]]+in/)) {
+            v = substr(l2, RSTART, RLENGTH); sub(/^for[[:space:]]+/, "", v); sub(/[[:space:]]+in$/, "", v); set[v] = 1
+            l2 = substr(l2, RSTART + RLENGTH)
+        }
+        if ($0 ~ /^[[:space:]]*ask[[:space:]]+_[A-Za-z0-9_]+/) { v = $2; set[v] = 1 }
+        next
+    }
+    {
+        line = $0
+        while (match(line, /\$_[A-Za-z0-9_]+/)) {
+            name = substr(line, RSTART + 1, RLENGTH - 1)
+            if (!(name in set) && !(name in seen)) { printf "line %d: %s is used but never assigned\n", FNR, name; seen[name] = 1; bad = 1 }
+            line = substr(line, RSTART + RLENGTH)
+        }
+    }
+    END { exit bad }
+' chimera-install.sh chimera-install.sh; then
+    echo "FAILED: a temporary variable is used but never assigned (set -u aborts there)"
+    _rc=1
+fi
+
 [ -z "$_notes" ] || echo "shellcheck (advisory):$_notes"
 echo "checked $_n script(s)"
 [ "$_rc" = 0 ] && echo "OK" || echo "FAILURES"

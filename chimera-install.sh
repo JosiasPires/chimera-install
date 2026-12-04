@@ -3971,7 +3971,12 @@ finish_wayland_stack() {
     # bswc.conf + ~/bin/bar.sh + wawa + a screenshot helper lives here: the bar
     # is started by the compositor itself (bar.enabled), the wallpaper is drawn
     # by the compositor, and the binds below call grim, slurp and swaylock.
-    _conf="$_home/.config/charawc/config.lua"
+    _h=""
+    if [ -n "$USER_NAME" ]; then
+        _h=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
+    fi
+    [ -n "$_h" ] || _h=/root
+    _conf="$_h/.config/charawc/config.lua"
     mkdir -p "$TARGET$(dirname "$_conf")"
     cat >"$TARGET$_conf" <<EOLUA
 -- written by chimera-install: charaWC configuration
@@ -4086,8 +4091,8 @@ EOLUA
 
     # the session launcher: swc-launch takes the DRM device and the VT, so this
     # has to run on a real console, never over ssh
-    mkdir -p "$TARGET$_home"
-    cat >"$TARGET$_home/start-charawc.sh" <<'EOS'
+    mkdir -p "$TARGET$_h"
+    cat >"$TARGET$_h/start-charawc.sh" <<'EOS'
 #!/bin/sh
 # Start charaWC on the current tty.
 #
@@ -4156,13 +4161,13 @@ export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
 wait
 EOS
-    chmod 755 "$TARGET$_home/start-charawc.sh"
-    tchroot "chown -R '$USER_NAME' '$_home'" 2>/dev/null || true
-    info "launcher written to $_home/start-charawc.sh"
+    chmod 755 "$TARGET$_h/start-charawc.sh"
+    tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
+    info "launcher written to $_h/start-charawc.sh"
 
     # the user-editable half
-    mkdir -p "$TARGET$_home/.config/charawc"
-    cat >"$TARGET$_home/.config/charawc/autostart.sh" <<'EOAS'
+    mkdir -p "$TARGET$_h/.config/charawc"
+    cat >"$TARGET$_h/.config/charawc/autostart.sh" <<'EOAS'
 #!/bin/sh
 # autostart.sh -- what starts together with the compositor.
 #
@@ -4181,15 +4186,15 @@ command -v foot >/dev/null 2>&1 && foot >/dev/null 2>&1 &
 # 'wlr-randr --output HDMI-A-1 --mode 1920x1080' changes it while running, and
 # video= on the kernel cmdline makes it stick across boots.
 EOAS
-    chmod 755 "$TARGET$_home/.config/charawc/autostart.sh"
-    tchroot "chown '$USER_NAME' '$_home/.config/charawc/autostart.sh'" 2>/dev/null || true
-    info "autostart hook written to $_home/.config/charawc/autostart.sh"
+    chmod 755 "$TARGET$_h/.config/charawc/autostart.sh"
+    tchroot "chown '$USER_NAME' '$_h/.config/charawc/autostart.sh'" 2>/dev/null || true
+    info "autostart hook written to $_h/.config/charawc/autostart.sh"
 
     # audio keeps the distribution default: pipewire, wireplumber and
     # pipewire-pulse are started by their user services at login. ~/bin/audio is
     # only a switch, so the stack can be turned off without editing units.
-    mkdir -p "$TARGET$_home/bin"
-    cat >"$TARGET$_home/bin/audio" <<'EOA'
+    mkdir -p "$TARGET$_h/bin"
+    cat >"$TARGET$_h/bin/audio" <<'EOA'
 #!/bin/sh
 # audio on|off|status -- pipewire is started at login; this only toggles it
 case "$XDG_RUNTIME_DIR" in
@@ -4216,11 +4221,11 @@ case "$1" in
     *) echo "usage: audio on|off|status" >&2; exit 1 ;;
 esac
 EOA
-    chmod 755 "$TARGET$_home/bin/audio"
+    chmod 755 "$TARGET$_h/bin/audio"
 
 
 
-    tchroot "chown -R '$USER_NAME' '$_home/bin' '$_home/start-charawc.sh'" 2>/dev/null || true
+    tchroot "chown -R '$USER_NAME' '$_h/bin' '$_h/start-charawc.sh'" 2>/dev/null || true
     info "wayland stack ready"
 }
 
