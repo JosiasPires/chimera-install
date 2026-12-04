@@ -4609,29 +4609,13 @@ fi
 # not necessarily wayland-0 after a restart
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
-# footclient (super+t) talks to a foot server: it needs the compositor socket,
-# so it starts after the wait loop (before it, foot --server cannot connect)
-command -v foot >/dev/null 2>&1 && foot --server >/dev/null 2>&1 &
-
-
-
-# notifications: mako draws with layer-shell, so it needs the compositor up
-command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
-
-# wawa, the native wallpaper tool of this stack (see the wayland.fyi guide)
-[ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
-    wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
-
-# the bar: bar.sh feeds mojito (lemonbar-compatible). It was written by the
-# installer but never started here, so the compositor came up as a bare black
-# screen with nothing to click on.
-[ -x "$HOME/bin/bar.sh" ] && "$HOME/bin/bar.sh" >/tmp/bar.log 2>&1 &
-
-# user hook: ~/.config/bswc/autostart.sh runs with the session already up, so the
-# user can add a terminal, a wallpaper, whatever -- without editing this file,
-# which the installer rewrites on the next install
-[ -x "$HOME/.config/bswc/autostart.sh" ] &&
+# everything that is a wayland *client* lives in ~/.config/bswc/autostart.sh:
+# this file only owns the compositor, and the installer rewrites it on the next
+# install while the hook survives. Run it in the background so a blocking command
+# in there cannot keep the compositor from being waited on.
+if [ -x "$HOME/.config/bswc/autostart.sh" ]; then
     "$HOME/.config/bswc/autostart.sh" >/tmp/autostart.log 2>&1 &
+fi
 
 wait
 EOS
@@ -4656,7 +4640,12 @@ EOS
 # file, or edit the cmdline and rebuild the UKI):
 #   video=HDMI-A-1:1920x1080@60
 
-# a terminal on the first workspace; delete this block to boot without one
+# foot server and one terminal on the first workspace. The server has to come
+# first: footclient hands the window over and exits, and retrying is cheap until
+# its socket exists.
+if command -v foot >/dev/null 2>&1; then
+    foot --server >/dev/null 2>&1 &
+fi
 if command -v footclient >/dev/null 2>&1; then
     _i=0
     while [ "$_i" -lt 25 ]; do
@@ -4666,9 +4655,17 @@ if command -v footclient >/dev/null 2>&1; then
     done
 fi
 
-# examples
-#mako &
-#wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
+# notifications: mako draws with layer-shell, so it needs the compositor up
+command -v mako >/dev/null 2>&1 && mako >/tmp/mako.log 2>&1 &
+
+# wallpaper (wawa, the native tool of this stack)
+[ -f /usr/share/backgrounds/bacher-erloest.jpg ] &&
+    wawa stretch /usr/share/backgrounds/bacher-erloest.jpg &
+
+# the bar: bar.sh feeds mojito (lemonbar-compatible)
+[ -x "$HOME/bin/bar.sh" ] && "$HOME/bin/bar.sh" >/tmp/bar.log 2>&1 &
+
+# anything else, e.g.
 #bswcctl ...
 EOAS
     chmod 755 "$TARGET$_home/.config/bswc/autostart.sh"
