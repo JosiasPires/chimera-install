@@ -44,7 +44,29 @@ OVMF_CODE = "/usr/share/edk2/x64/OVMF_CODE.4m.fd"
 OVMF_CODE_SB = "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd"
 OVMF_VARS = "/usr/share/edk2/x64/OVMF_VARS.4m.fd"
 VNC_PASS = "chimera"
-VNC = os.environ.get("VNCDOTOOL") or shutil.which("vncdotool") or "/tmp/vfw/bin/vncdotool"
+def _find_vncdotool():
+    """vncdotool, from the environment, PATH or the usual per-user spots.
+
+    The old fallback was a fixed /tmp path, which works only until /tmp is
+    cleared (a reboot does it): the run then dies inside pexpect with a
+    FileNotFoundError for a path nobody remembers creating, after the live ISO
+    has already booted.
+    """
+    for cand in (
+        os.environ.get("VNCDOTOOL"),
+        shutil.which("vncdotool"),
+        os.path.expanduser("~/.local/bin/vncdotool"),
+    ):
+        if cand and os.access(cand, os.X_OK):
+            return cand
+    raise SystemExit(
+        "vncdotool not found. Install it once with:\n"
+        "    uv tool install vncdotool        # or: pip install --user vncdotool\n"
+        "or point VNCDOTOOL at the binary."
+    )
+
+
+VNC = _find_vncdotool()
 
 
 def run(cmd, check=True):
