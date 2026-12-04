@@ -38,17 +38,17 @@ tarball of a text index (it is the v3 ADB format), so it cannot be read with
 | signing | `sbctl` (0.18) | main |
 | zram | `dinit-chimera` (helper), `util-linux-zramctl` | main |
 | initramfs | `initramfs-tools`, `dracut-install`, `cryptsetup-scripts-initramfs-tools` | main |
-| build (bswc) | `llvm-clang`, `binutils`, `bmake`, `meson`, `samurai`, `pkgconf` | main |
+| build (charawc, neuswc, neuwld) | `llvm-clang`, `binutils`, `bmake`, `meson`, `samurai`, `pkgconf` | main |
 | wayland libs | `wayland`, `wayland-protocols`, `libinput`, `libxkbcommon`, `pixman`, `libdrm`, `udev-libs` | main |
 | fonts | `fonts-dejavu` | main |
 
-Missing from the repositories (hence cports / source builds):
+Missing from Chimera's repositories, and therefore built by this project's CI
+from the templates in `../cports` and published as an `.apk` repository:
 
-* `booster` — not packaged at all; built from source with Go (the installer
-  does this).
-* `neuwld`, `neuswc` (swc/wld forks), `neuipc`, `bswc` — not packaged;
-  cports templates in `../cports`, and a direct source build in the installer.
-* `luft`, `mojito` (bswc's bar) — not packaged.
+* `booster` — the initramfs generator. Was built from source with Go on the
+  target in an earlier version; now it is a package like the rest.
+* `neuwld`, `neuswc`, `charawc` — the compositor stack (see `cports/README.md`).
+* `luciole` — the file manager, which also ships the portal's FileChooser.
 * `gnu-make` does not exist under that name, `bmake` does; `make` is not in the
   base image either.
 * `parted`/`gdisk` are not in the base image; `sfdisk` (util-linux) is.
@@ -91,7 +91,7 @@ base-full-kernel   ->   base-full          (base-kernel, base-kernel-udev)
 * systemd-boot wants the ESP at `/boot` (or a separate XBOOTLDR partition), not
   `/boot/efi`; hence the layout switch when a non-GRUB bootloader is chosen.
 * `gen-systemd-boot` generates entries from `/boot/vmlinuz-*` +
-  `/boot/initrd.img-*`; a Booster image is named `booster-linux.img`, so the
+  `/boot/initrd.img-*`; booster images here are `booster-<kver>.img`, so the
   installer writes the loader entries itself instead of relying on it.
 
 ## Booster on Chimera

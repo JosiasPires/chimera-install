@@ -1,5 +1,11 @@
 # Revisão do projeto — 02/12/2026
 
+> **Nota (stack trocada).** Esta é uma revisão **datada de 02/12/2026**, quando o
+> desktop era `bswc` + `mojito` + `wawa`. Ela descreve os bugs daquele momento e
+> por que a stack foi trocada depois; o que o instalador faz hoje está em
+> `README.md` e em `site/`. Os itens sobre boot, criptografia, empacotamento e CI
+> continuam válidos e são o motivo de o arquivo ficar no repositório.
+
 Revisão em quatro frentes (boot/criptografia, stack Wayland, empacotamento/CI,
 shell e documentação), cada afirmação conferida contra a fonte primária do
 projeto upstream — código do `bswc`, `neuwld`, `kmscon`, `sbctl`, `ukify`,

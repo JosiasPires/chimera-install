@@ -2,8 +2,7 @@
 
 Everything below was executed in QEMU/KVM (6 GiB, 12 vCPU, virtio disk, OVMF)
 and the evidence comes from the serial console, `/var/log/messages` or a screen
-capture — not from reading the code. The same list lives in
-[`docs/TODO.md`](https://github.com/) so it stays next to the source.
+capture — not from reading the code. The same items are in `docs/TODO.md` in the repository.
 
 ## Verified
 
@@ -11,19 +10,18 @@ capture — not from reading the code. The same list lives in
 | --- | --- |
 | phase 1 install (ISO → disk, base-full, LUKS2) | disk settles at ~4.6 GB after 11–17 min |
 | phase 2 (`TWO_PHASE=yes`) | `~/finish-chimera-setup.sh` in 2m07s–2m09s, ends with `Reboot:` |
-| booster built from source | 12.2 MB image (the initramfs-tools one is 65 MB) |
+| booster image | 12.2 MB (the initramfs-tools fallback is 65 MB) |
 | UKI replaced atomically | 25 MB, previous kept as `chimera.efi.prev` |
 | Secure Boot, end to end | inside the installed system: `Setup Mode: ✓ Disabled`, `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`; `sbctl list-files` holds both UKIs; `sbctl verify` is **clean** — 3 signed images, no ✗ line |
 | boot through the signed UKI | `BdsDxe: starting Boot0005 "Chimera Linux" … \EFI\Linux\chimera.efi`, passphrase, `Unlocking...`, no `Begin: Loading essential drivers` anywhere |
 | no raw kernel on the ESP | the UKI embeds kernel, initrd and microcode, so `/boot/vmlinuz-<kver>` is deleted after signing; `initrd.img-<kver>` only survives with `BOOT_FALLBACK=yes`, where the rescue image is rebuilt from it |
-| `FILEMANAGER=luciole` (`DESKTOP_SOURCE=prebuilt`) | installed from the overlay into the real system; `luciole 0.1.0` runs on musl, opens a window under bswc (`[wayland] connected compositor=yes`, EGL 1.5, llvmpipe, 185 MiB RSS), registers `org.freedesktop.FileManager1` and `dev.noctalia.luciole` on the session bus, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring `luciole` |
+| `FILEMANAGER=luciole` | installed from the overlay into the real system; `luciole 0.1.0` runs on musl, opens a window under bswc (`[wayland] connected compositor=yes`, EGL 1.5, llvmpipe, 185 MiB RSS), registers `org.freedesktop.FileManager1` and `dev.noctalia.luciole` on the session bus, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring `luciole` |
 | kernel pruning | a real `linux-lts` install/remove cycle: adding it builds `booster-<new>.img` and rebuilds both UKIs; removing it logs `Pruning obsolete kernel`, deletes the booster image, config and initrd of the removed kernel, and rebuilds the UKIs back to the running one |
 | desktop | bswc, bar, rofi, emoji picker, thunar, foot, librewolf — screenshots in `docs/img/` |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
 | `SCREENLOCK=yes` | physlock builds against elogind, setuid, PAM in `/usr/lib/pam.d`, locks a VT (`root: Password:`) and unlocks through `system-login` |
-| `CPORTS_TEMPLATES=yes` | templates, `cports-build` and `base-cbuild-host` in the target |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
-| `cports-build` | end to end, before the stack changed: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produced an `.apk` that installed and ran |
+| `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; bswc 17 MB RSS |
 | boot to login | 8.5 s (LUKS unlock 3.8 s) |
 

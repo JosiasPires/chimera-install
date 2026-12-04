@@ -110,7 +110,7 @@ sh chimera-install.sh -c
 **Desktop (only when the Wayland stack is enabled)**
 
 8. **Wayland stack** itself, the **DRM driver** (`auto` / `amdgpu` / `intel` /
-   `nouveau`), the source (`git` or the cports templates in `cports/`) and the
+   `nouveau`) and the
    Wayland library.
 9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
    **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — also
@@ -157,7 +157,7 @@ Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
 INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS BOOT_FALLBACK TWO_PHASE HOSTNAME_T
 TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
-DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
+EXTRA_PKGS USER_NAME USER_GROUPS
 USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
 FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
 ROFI NOTIFIER MOJITO CHUM SWIV WAWA SPACEMONO ROFI_EMOJI BROWSER
@@ -189,7 +189,6 @@ USER_SHELL=/bin/mksh
 NETSTACK=iwd
 DESKTOP=yes
 DRM_DRIVER=amdgpu
-DESKTOP_SOURCE=git
 ```
 
 Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
@@ -592,43 +591,16 @@ The compositor's log is `~/.config/charawc/log/charawc.log`, deliberately
 outside the runtime directory: a desktop that comes up blank is exactly the case
 where the log has to survive a reboot.
 
-### 10.4 Building the stack yourself (cports templates)
+### 10.4 The packages
 
-`DESKTOP_SOURCE=cports` is **not** an install-time option: `cbuild` refuses to
-run as root and needs bubblewrap, so it cannot work inside the installer. The
-installer rejects it before touching anything and says what to do instead.
+There is one path: the `.apk` packages this project's CI builds from the
+templates in `cports/` and publishes next to this documentation. The installer
+installs them by name, so `apk` owns them — they upgrade and uninstall like any
+other package, and no compiler is involved on the target machine.
 
-Two honest paths to a stack you can build and patch:
-
-1. **Install normally** and answer yes to the *cports templates* question. The
-   installer leaves `/usr/local/src/chimera-cports` (the templates from this
-   repository: `charawc`, `neuswc`, `neuwld`, `booster`, `luciole`, `wallust`,
-   `wallust`), the `cports-build <pkg>` wrapper and `base-cbuild-host` in the
-   system. After the first boot, as your user:
-
-   ```sh
-   cports-build charawc
-   doas apk add --allow-untrusted ~/.cache/cports/packages/extra/x86_64/charawc-*.apk
-   ```
-
-   Nothing is compiled during the install; this is a ready-to-use packaging
-   setup for later.
-
-2. **Use the Chimera cports tree directly**, if you would rather work in the
-   official one. The templates live in the `extra` category, which the tree does
-   not declare by default:
-
-   ```sh
-   git clone https://github.com/chimera-linux/cports ~/cports
-   cp -r cports/extra/* ~/cports/extra/ && cp -r cports/main/* ~/cports/main/
-   printf '\n[build]\ncategories = main extra\n' >>~/cports/etc/config.ini
-   cd ~/cports && ./cbuild pkg extra/charawc
-   ```
-
-**Should a normal install answer yes to the templates question?** No. If you
-only want the desktop, `DESKTOP_SOURCE=prebuilt` gives you the compiled
-packages with no toolchain and no compiling. The templates are for when you want
-to change something and rebuild it yourself.
+Building them yourself is a separate, developer errand: `cports/README.md` has
+the commands. The installer does not clone anything and does not compile
+anything.
 
 ---
 
@@ -774,7 +746,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
 | `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs the compositor's session-lock protocol, which `charawc` implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
-| `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports`, `/usr/local/bin/cports-build`, and `base-cbuild-host` (the metapackage the cports Usage.md documents) added to the package list; a full `cports-build <pkg>` has not been run |
+| the package repository | verified end to end: CI builds every template in `cports/extra`, publishes a signed index at `/apk/extra/x86_64`, and an install pulls `neuwld neuswc charawc` (plus `luciole`, `mako`, `rofi`, `grim`, `slurp`, `swaylock` when selected) and records them in the apk database |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |

@@ -67,29 +67,23 @@ musl is not the problem: upstream verifies libstdc++ 15.2 on Alpine/musl, and th
 `getdents64` failure in their issue #279 was fixed by moving to
 `syscall(SYS_getdents64)`. The package builds with clang and links no libstdc++.
 
-## Building from the templates
+## Building a package yourself
 
-Answer yes to the cports templates question (or set `CPORTS_TEMPLATES=yes`) and
-the target gets `/usr/local/src/chimera-cports`, the `cports-build` wrapper and
-`base-cbuild-host` (python, apk-tools, git, bubblewrap). After the first boot,
-as your user — `cbuild` refuses to run as root:
-
-```sh
-cports-build bswc
-doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
-```
-
-Nothing is compiled during the install; this is a ready-to-use packaging setup
-for later, for when you want to patch something and rebuild it.
-
-You can also work in the official tree instead:
+The installer only installs. To change something (a patch, a different build
+option) you build it on a Chimera system, as a regular user:
 
 ```sh
 git clone https://github.com/chimera-linux/cports ~/cports
 cp -r cports/extra/* ~/cports/extra/ && cp -r cports/main/* ~/cports/main/
-printf '\n[build]\ncategories = main extra\n' >>~/cports/etc/config.ini
-cd ~/cports && ./cbuild pkg extra/charawc
+printf '\n[build]\ncategories = main extra\n' >> ~/cports/etc/config.ini
+cd ~/cports && ./cbuild keygen && ./cbuild bootstrap
+./cbuild pkg extra/charawc
+doas apk add --allow-untrusted ~/cports/packages/extra/x86_64/charawc-*.apk
 ```
+
+`cbuild` refuses to run as root and needs bubblewrap, which is why this cannot
+happen from inside the installer.
+
 
 ## How the packages are published
 

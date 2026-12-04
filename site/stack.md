@@ -27,21 +27,16 @@ fullscreen, `super+h/j/k/l` focus, `super+shift+h/j/k/l` move a tiled window,
 `super+Escape` lock, `super+shift+r` reload the config without ending the
 session.
 
-## Three ways to get the packages
+## How the packages get there
 
-- **`DESKTOP_SOURCE=prebuilt`** — installs `.apk` packages built in CI. Nothing
-  is compiled, so it works when sr.ht is unreachable and takes seconds. This is
-  what a normal install should use; see [Packages](/packages).
-- **cports templates** — build the packages yourself, either on Chimera with
-  `cbuild` or with the `cports-build` helper the installer can leave behind.
-  This is what the CI does, from the same templates.
-- **cports templates** — the installer can leave `/usr/local/src/chimera-cports`
-  and a `cports-build` wrapper so you can build and patch individual packages
-  yourself after the first boot. Nothing is compiled at install time. See
-  [Packages](/packages#building-from-the-templates).
+There is one path: `DESKTOP=yes` installs the `.apk` packages this project's CI
+builds from `cports/` and publishes next to this site. Nothing is compiled on
+the target machine, and nothing is cloned from a forge during the install —
+which also means the install works while sr.ht or Codeberg are down.
 
-`DESKTOP_SOURCE=cports` as an install-time option does not exist: `cbuild`
-refuses to run as root, so it could never work from inside the installer.
+If you want to change a package (a patch to the compositor, a different bar
+build), build it yourself on a Chimera system with `cbuild`; `cports/README.md`
+has the commands. That is a developer errand, not an installer option.
 
 ## Display and the render node
 

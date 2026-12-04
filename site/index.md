@@ -65,7 +65,6 @@ USER_NAME=you
 USER_PASS=changeme
 NETSTACK=iwd
 DESKTOP=yes
-DESKTOP_SOURCE=prebuilt
 ```
 
 Nothing is written until the summary is confirmed, and every package name is

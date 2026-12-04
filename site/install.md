@@ -60,8 +60,9 @@ screen lock, screenshots and the portals. Everything optional is **on by
 default**: the wizard asks what to leave out, not what to add. The bar and the
 wallpaper are not questions: they are part of the compositor's config.
 
-**Services and packaging**: sshd, syslog-ng, the default editor, and whether to
-leave the cports templates in the target.
+**Services**: sshd, syslog-ng and the default editor. There is no packaging
+question: the desktop packages come from this project's repository and nothing
+is compiled on the target.
 
 A summary is shown before anything is written.
 
@@ -73,13 +74,13 @@ for comments. Standard keys include:
 ```
 DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL INITRAMFS
 BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
-GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS
+GRUB_SERIAL DESKTOP DRM_DRIVER EXTRA_PKGS
 USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
 SCREENSHOT PREBUILT_REPO PREBUILT_KEY SSHD SYSLOG NM_WIFI EDITOR
-EDITOR_BIN CPORTS_TEMPLATES APK_CACHE_DEV KERNEL_EXTRA SCREEN_MODE
+EDITOR_BIN APK_CACHE_DEV KERNEL_EXTRA SCREEN_MODE
 ```
 
 Unknown keys are an error: a typo does not get silently ignored. Keys from the

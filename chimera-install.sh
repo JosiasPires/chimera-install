@@ -62,8 +62,6 @@ GRUB_SERIAL="no"          # yes = console=ttyS0,115200 + a getty on the serial p
                           # (headless boxes and VMs driven by `virsh console`); answer-file only
 DESKTOP="yes"
 DRM_DRIVER="amdgpu"      # amdgpu|intel|nouveau
-DESKTOP_SOURCE="git"     # git|cports
-CPORTS=""                # path to a cports checkout (for DESKTOP_SOURCE=cports)
 EXTRA_PKGS=""
 TERMINAL_EMU="foot"
 # charawc draws the wallpaper with libspng, and libspng reads PNG. Wikimedia
@@ -115,7 +113,6 @@ LOCKER="swaylock"            # swaylock|none
 SCREENSHOT="grim"            # grim|none (grim + slurp for area grabs)
 PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
 WIREGUARD="no"               # yes = wireguard-tools + openresolv (VPN client)
-CPORTS_TEMPLATES="no"        # yes = write cports templates + build script into the target
 EXTRAS_URL="https://raw.githubusercontent.com/alucard/chimera-install/main/extras"
 # prebuilt charaWC stack (built in CI, nothing compiled on the target). Defaults
 # the chimera-suckless overlay; override to use your own repository.
@@ -360,7 +357,7 @@ usage: $PROGNAME [options]
 Answer file keys:
   DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
   INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
-  GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS USER_NAME
+  GRUB_SERIAL DESKTOP DRM_DRIVER EXTRA_PKGS USER_NAME
   USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
 
 Interactive answers are read from the terminal, so the installer can be piped:
@@ -386,16 +383,16 @@ load_answers() {
             DISK|FIRMWARE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
             KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
             TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
-            DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
+            EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
-            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|CPORTS_TEMPLATES| \
+            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|KERNEL_EXTRA|SCREEN_MODE)
                 eval "$key=\$val"
                 ;;
-            WALLUST|MOJITO|CHUM|SWIV|WAWA|SCREENLOCK|HST|NEAR|WAYLAND_IMPL|KMSCON|SWAP_SIZE)
+            WALLUST|MOJITO|CHUM|SWIV|WAWA|SCREENLOCK|HST|NEAR|WAYLAND_IMPL|KMSCON|SWAP_SIZE|DESKTOP_SOURCE|CPORTS|CPORTS_TEMPLATES)
                 # keys that no longer exist: the bar is charabar, the compositor
                 # draws the wallpaper, the lock is swaylock, the terminal comes
                 # from Chimera, and nothing is compiled from source during the
@@ -526,27 +523,12 @@ wizard() {
             warn "$BOOTLOADER needs UEFI; switching the layout to UEFI"
             FIRMWARE=uefi
         fi
-        case $DESKTOP_SOURCE in
-            prebuilt) ;;
-            git)
-                die "DESKTOP_SOURCE=git is gone: the charaWC stack is published as
-     packages. Use prebuilt, or build cports/extra yourself with cbuild." ;;
-            cports)
-                # cbuild refuses to run as root, so this can never work inside
-                # the installer. Failing here is honest; failing after the base
-                # install (as it used to) wastes the whole run.
-                die "DESKTOP_SOURCE=cports cannot run inside the installer: cbuild refuses to run as root.
-     Use DESKTOP_SOURCE=prebuilt (fastest) or git, and answer yes to the
-     cports templates question if you want the packaging setup in the target." ;;
-            *) die "DESKTOP_SOURCE must be git or prebuilt" ;;
-        esac
         case $FILEMANAGER in
             none|thunar) ;;
             luciole)
                 # luciole is not in Chimera's repositories: only our prebuilt
                 # overlay (or a manual cports build) can supply it
                 [ "$DESKTOP" = yes ] || warn "luciole needs the wayland stack; the file manager option will be ignored"
-                [ "$DESKTOP_SOURCE" = prebuilt ] || warn "luciole is only published in the prebuilt repository; with DESKTOP_SOURCE=$DESKTOP_SOURCE build it after the first boot: cports-build luciole"
                 ;;
             *) die "FILEMANAGER must be none, thunar or luciole" ;;
         esac
@@ -731,25 +713,14 @@ EOF
             "intel|Intel" \
             "nouveau|NVIDIA (open source)"
         DRM_DRIVER=$MENU_RESULT
-        menu "Wayland stack source" "How should the compositor stack be built?" git \
-            "git|clone and build from source (git.sr.ht / codeberg)" \
-            "prebuilt|install .apk packages built in CI (no compiler, no sr.ht)"
-        DESKTOP_SOURCE=$MENU_RESULT
-        if [ "$DESKTOP_SOURCE" = cports ]; then
-            ask CPORTS "Path to your cports checkout" "${CPORTS:-/home/user/cports}"
-            # cbuild refuses to run as root, so cports only works from the
-            # second phase, after the first boot
-            TWO_PHASE=yes
-            info "cports needs the two-phase install; phase 2 is written to ~/finish-chimera-setup.sh"
-        fi
     else
         DESKTOP=no
     fi
 
     # Two-phase exists for one reason: cbuild refuses to run as root, so a
-    # desktop built from source has to finish after the first boot. With the
-    # prebuilt overlay there is nothing to defer, so the question is gone; the
-    # answer-file key still works for the cports source path.
+    # desktop built from source has to finish after the first boot. Nothing is
+    # built here any more, so the question is gone; TWO_PHASE=yes still works
+    # from an answer file for the paths that do compile something.
 
     if yesno "Install fastfetch with a customised Glenda ASCII logo?" "$FASTFETCH"; then
         FASTFETCH=yes
@@ -816,7 +787,6 @@ EOF
         NM_WIFI=$MENU_RESULT
     fi
     ask EDITOR_BIN "Default editor" "$EDITOR_BIN"
-    yesno "cports templates + cbuild (to build/patch the compositor, bar and terminal yourself)?" "$CPORTS_TEMPLATES" && CPORTS_TEMPLATES=yes || CPORTS_TEMPLATES=no
 }
 
 summary() {
@@ -850,7 +820,7 @@ terminal         : $TERMINAL_EMU
 root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
 user             : $_user (shell $USER_SHELL)
 network          : $NETSTACK
-wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " ($DESKTOP_SOURCE, neuwld driver: $DRM_DRIVER)" )
+wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " (neuwld driver: $DRM_DRIVER)" )
 file manager     : $FILEMANAGER
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -1233,12 +1203,6 @@ package_list() {
     _pkgs="$_pkgs syslog-ng chrony"
     [ "$SSHD" = yes ] && _pkgs="$_pkgs openssh"
     # cports Usage.md: cbuild needs python3, apk-tools, git and bwrap, and the
-    # metapackage for a Chimera build host is base-cbuild-host. Without it
-    # cports-build can do nothing, so CPORTS_TEMPLATES=yes brings it along.
-    # cbuild needs the host tools (base-cbuild-host) and a template linter
-    # (ruff); cbuild itself is a script inside a cports checkout, cloned on the
-    # first `cports-build` run.
-    [ "$CPORTS_TEMPLATES" = yes ] && _pkgs="$_pkgs base-cbuild-host ruff"
     case $EDITOR_BIN in
         nano) : ;;
         *) _pkgs="$_pkgs $EDITOR_BIN" ;;
@@ -1601,7 +1565,7 @@ build_booster() {
     # package beats a `go build` in the target, which drags in the whole Go
     # toolchain and takes minutes for an 8 MB binary
     _booster_ready=no
-    if [ "$DESKTOP_SOURCE" = prebuilt ] && [ -n "$PREBUILT_REPO" ]; then
+    if [ -n "$PREBUILT_REPO" ]; then
         msg "Installing booster from the prebuilt repository"
         # a chave precisa estar aqui: o passo do stack só roda depois
         prebuilt_install_key
@@ -2160,10 +2124,10 @@ sign_efi_files() {
 # commit hooks), so nothing regenerates the booster image or the UKI when the
 # kernel package is upgraded. This helper does it, and a dinit oneshot runs it
 # at boot when the image for the installed kernel is missing.
-# Two-phase install: everything that needs a compiler (booster, and cports when
-# DESKTOP_SOURCE=cports) is deferred to a script the user runs after the first
-# boot. It exists because cbuild refuses to run as root and because the base
-# install does not need Go.
+# Two-phase install: everything that needs a compiler is deferred to a script
+# the user runs after the first boot. Nothing in the default path compiles any
+# more (booster and the compositor are packages), so this is only used when a
+# build genuinely needs the machine, and because cbuild refuses to run as root.
 write_finish_script() {
     _fh=""
     if [ -n "$USER_NAME" ]; then
@@ -2596,7 +2560,7 @@ install_luciole_prebuilt() {
     if tchroot "apk add $_trust --repository '$_lbase' luciole" 2>/dev/null; then
         info "luciole installed from $_lbase"
     else
-        warn "luciole is not in $_base yet; build it later with: cports-build luciole"
+        warn "luciole is not in $_base: the repository is missing it (CI publishes every template in cports/extra)"
         return 0
     fi
 
@@ -3789,118 +3753,6 @@ extra_file() {
     return 1
 }
 
-write_cports_templates() {
-    # cbuild refuses to run as root and needs bwrap, so building packages on the
-    # target is a user job. What the installer can do is leave the templates and
-    # a driver script there.
-    [ "$CPORTS_TEMPLATES" = yes ] || [ "$DESKTOP_SOURCE" = cports ] || return 0
-    _src=$(dirname "$0")/cports
-    if [ ! -d "$_src" ]; then
-        warn "no cports/ next to the installer; templates not installed"
-        return 0
-    fi
-    msg "Installing cports templates"
-    mkdir -p "$TARGET/usr/local/src"
-    rm -rf "$TARGET/usr/local/src/chimera-cports"
-    cp -R "$_src" "$TARGET/usr/local/src/chimera-cports" ||
-        { warn "could not copy cports"; return 0; }
-    cat >"$TARGET/usr/local/bin/cports-build" <<'EOCB'
-#!/bin/sh
-# Build one package from the templates with cbuild.
-#
-# cbuild is not a package: it is a script inside a cports checkout, so the first
-# run clones the official tree, drops our templates into user/ and bootstraps a
-# build container. Everything runs as you, never root (cbuild refuses root, and
-# the sandbox needs unprivileged user namespaces).
-#   cports-build charawc
-set -u
-[ "$(id -u)" != 0 ] || { echo "run as your user, not root (use doas only for the apk step)" >&2; exit 1; }
-[ -n "${1:-}" ] || { echo "usage: cports-build <package>" >&2; exit 1; }
-_pkg=$1
-
-_tpl=/usr/local/src/chimera-cports
-[ -d "$_tpl" ] || { echo "no templates in $_tpl (CPORTS_TEMPLATES=no at install time)" >&2; exit 1; }
-
-_root=${CPORTS_ROOT:-$HOME/.cache/cports/tree}
-if [ ! -x "$_root/cbuild" ]; then
-    echo "==> cloning cports into $_root"
-    mkdir -p "$(dirname "$_root")"
-    git clone --depth 1 https://github.com/chimera-linux/cports "$_root" || exit 1
-fi
-
-# our templates live in their own category, next to the official ones
-mkdir -p "$_root/extra" "$_root/main"
-for _cat in extra main; do
-    for _d in "$_tpl"/$_cat/*/; do
-        [ -f "$_d/template.py" ] || continue
-        cp -r "$_d" "$_root/$_cat/"
-    done
-done
-# cbuild only builds repositories listed in `categories`
-grep -q '^categories' etc/config.ini 2>/dev/null ||
-    printf '\n[build]\ncategories = main extra\n' >>etc/config.ini
-
-cd "$_root" || exit 1
-export CPORTS_ROOT=$_root
-export CBUILD_DISTFILES=${CBUILD_DISTFILES:-$HOME/.cache/cports/distfiles}
-export CBUILD_PKGDEST=${CBUILD_PKGDEST:-$HOME/.cache/cports/packages}
-mkdir -p "$CBUILD_DISTFILES" "$CBUILD_PKGDEST"
-
-command -v apk      >/dev/null 2>&1 || { echo "apk missing: doas apk add base-cbuild-host" >&2; exit 1; }
-command -v bwrap    >/dev/null 2>&1 || { echo "bubblewrap missing: doas apk add base-cbuild-host" >&2; exit 1; }
-command -v ruff     >/dev/null 2>&1 || command -v flake8 >/dev/null 2>&1 ||
-    { echo "cbuild needs a template linter: doas apk add ruff" >&2; exit 1; }
-
-# a signing key is required even for a local build
-if [ ! -f etc/config.ini ] || ! grep -q '^key *=' etc/config.ini; then
-    echo "==> generating a local signing key"
-    ./cbuild keygen || exit 1
-fi
-
-# the build container is bootstrapped once
-if [ ! -d "${CBUILD_BUILD_ROOT:-$HOME/.cache/cports/root}" ] &&
-   [ ! -d build ]; then
-    echo "==> bootstrapping the build container (first run only)"
-    ./cbuild bootstrap || exit 1
-fi
-
-echo "==> building $_pkg"
-./cbuild --clean --disable-clean-pkg "extra/$_pkg" || exit 1
-echo
-echo "package written to $CBUILD_PKGDEST; install it with:"
-echo "    doas apk add --allow-untrusted $CBUILD_PKGDEST/extra/x86_64/$_pkg-*.apk"
-EOCB
-    chmod 755 "$TARGET/usr/local/bin/cports-build"
-    cat >"$TARGET/usr/local/src/chimera-cports/README.local" <<'EOR'
-Installed by chimera-install.
-
-The templates here are for cports (the Chimera ports tree). They exist because a
-few pieces of this stack are not in the official repositories: charawc (the
-compositor, with charabar and charactl), neuswc (its toolkit) and neuwld (its
-DRM/EGL library), plus booster, luciole and wallust.
-
-Build one of them:
-
-    cports-build charawc
-    doas apk add --allow-untrusted ~/.cache/cports/packages/extra/x86_64/charawc-*.apk
-
-The first run does the setup for you: it clones the official cports tree into
-~/.cache/cports/tree, copies these templates into user/, generates a local
-signing key and bootstraps the build container (a few hundred MiB, once). It all
-runs as your user -- cbuild refuses to run as root and needs unprivileged user
-namespaces.
-
-Requirements, installed with CPORTS_TEMPLATES=yes: base-cbuild-host (apk-tools,
-bubblewrap, git, python) and ruff (cbuild requires a template linter).
-
-Override CPORTS_ROOT to use a checkout you already have.
-
-The already-built versions of the compositor stack are available from the
-prebuilt overlay (PREBUILT_REPO in the installer), which needs no compiling.
-EOR
-    tchroot "chown -R '$USER_NAME' /usr/local/src/chimera-cports" 2>/dev/null || true
-    info "cports templates in /usr/local/src/chimera-cports (+ /usr/local/bin/cports-build)"
-}
 
 # wallpaper: fetched at install time so the target does not need a browser
 install_wallpaper() {
@@ -4423,7 +4275,7 @@ write_install_summary() {
     # back through a console that is already gone.
     {
         echo "# chimera-install: effective answers"
-        for _v in DESKTOP DESKTOP_SOURCE FILEMANAGER PREBUILT_REPO INITRAMFS \
+        for _v in DESKTOP FILEMANAGER PREBUILT_REPO INITRAMFS \
                   BOOT_FALLBACK BOOTLOADER SECUREBOOT TWO_PHASE DROP_INITRAMFS_TOOLS; do
             eval "printf '%s=%s\n' \"$_v\" \"\${$_v}\""
         done
@@ -4526,7 +4378,6 @@ main() {
     setup_autologin
     install_wallpaper
     install_fastfetch
-    write_cports_templates
     install_kernel_refresh
     # keys must exist before install_bootloader signs the images; enrollment
     # happens later, inside sign_efi_files (single phase) or phase 2
