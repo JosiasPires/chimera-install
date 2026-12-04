@@ -43,8 +43,8 @@ jobs:
   site:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -60,7 +60,7 @@ jobs:
           # publish from a neutral directory: the artifact root must be the
           # site root, not a nested folder
           rm -rf public && cp -r build/site public
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: site
           path: public
@@ -80,7 +80,7 @@ jobs:
       # it finishes
       PYTHONUNBUFFERED: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: overlay
 
@@ -112,7 +112,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           unshare -rm true && echo "user namespaces OK"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: chimera-linux/cports
           ref: ${{ env.CPORTS_REF }}
@@ -196,20 +196,19 @@ jobs:
       # Sources are fetched from codeberg/git.sr.ht and those forges rate limit
       # the shared runner IP (HTTP 429), which fails the fetch and everything that
       # depends on it. A successful download is reused from here.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
-          # sources: the tarballs, kept because the forges rate limit the shared
-          # runner IP. bldroot: the chroot with every makedepend installed
-          # through apk, which otherwise costs a couple of minutes per run --
-          # luciole pulls GTK4, libc++ and friends, and installs them again on
-          # every single push. cbuild updates the root in place, so a stale one
-          # is corrected, not trusted.
-          path: |
-            cports/sources
-            cports/bldroot
-          key: cports-${{ env.CPORTS_REF }}-${{ hashFiles('cports/**/template.py') }}
+          # sources: the tarballs, kept because codeberg and git.sr.ht rate limit
+          # the shared runner IP (HTTP 429). The bldroot is deliberately NOT
+          # cached: it is ~820 MB and carries /etc/shadow mode 0000, so tar
+          # aborts with "Cannot open: Permission denied" and takes the whole
+          # entry down with it -- sources included, which is how this cache
+          # silently stopped working once. Its apk cache is empty too, so a
+          # restore would not save the dependency installs anyway.
+          path: cports/sources
+          key: cports-sources-${{ env.CPORTS_REF }}-${{ hashFiles('cports/**/template.py') }}
           restore-keys: |
-            cports-${{ env.CPORTS_REF }}-
+            cports-sources-${{ env.CPORTS_REF }}-
 
       - name: bootstrap cbuild
         working-directory: cports
@@ -452,14 +451,14 @@ jobs:
           } > ../public/apk/build-manifest.txt
           cat ../public/apk/build-manifest.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: build-logs
           path: /tmp/build-*.log
           retention-days: 7
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: apks
           path: public
@@ -478,16 +477,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: site
           path: public
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         continue-on-error: true   # absent when the apks job failed
         with:
           name: apks
           path: public
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       # upload-pages-artifact always names its output "github-pages", and
       # deploy-pages refuses to run when the run holds two of them. A retried
       # deploy job therefore poisons the run: delete any previous one first.
@@ -503,8 +502,8 @@ jobs:
             echo "deleting stale github-pages artifact $id"
             curl -s -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/$id"
           done
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: public
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
