@@ -1,0 +1,44 @@
+# neuswc -- swc fork by paddle1407, the compositor toolkit charawc is built on.
+#
+# It carries its own IPC now: there is no neuipc dependency, and the protocol
+# set is much larger than shrub900's fork (output management, layer shell,
+# session lock, idle notify, pointer constraints, input method...), which is
+# what makes wlr-randr, grim and a real screen locker work in charawc.
+#
+# The X11 bridge is deliberately off: this is a pure Wayland desktop.
+pkgname = "neuswc"
+pkgver = "0.1_git20261014"
+pkgrel = 0
+build_style = "meson"
+hostmakedepends = ["meson", "pkgconf"]
+makedepends = [
+    "libdrm-devel",
+    "libinput-devel",
+    "libxkbcommon-devel",
+    # the devel subpackage carries the header and the .pc, not the library the
+    # tests link against: -lwld needs the runtime package too
+    "neuwld",
+    "neuwld-devel",
+    "neuwld-devel-static",
+    "pixman-devel",
+    "udev-devel",
+    "wayland-devel",
+    "wayland-protocols",
+]
+depends = ["neuwld"]
+pkgdesc = "Wayland compositor toolkit for charaWC"
+license = "MIT"
+url = "https://github.com/paddle1407/neuswc"
+source = f"{url}/archive/74ebe020117940545e25fd29edd3f40b8ddb5785.tar.gz"
+sha256 = "e899e725ff748dc4f0e18c73134c4f6da2bffb8b6016abfe2c4453479f7929ec"
+# swc-launch opens DRM/input and switches VT: setuid root is by design
+file_modes = {"usr/bin/swc-launch": ("root", "root", 0o4755)}
+
+
+def post_install(self):
+    self.install_license("LICENSE")
+
+
+@split("devel")
+def _(self):
+    return self.default_devel()

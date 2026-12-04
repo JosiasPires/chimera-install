@@ -1,0 +1,74 @@
+# charawc -- a small Wayland compositor built on neuswc + neuwld by paddle1407.
+#
+# It replaces bswc, and with it the whole toolbox the old stack needed:
+# charawc speaks wlr-output-management (wlr-randr / kanshi), layer-shell with
+# exclusive zones (the bar reserves its space), session lock (hyprlock or its
+# own locker), idle-notify, clipboard, drag and drop and input methods. It also
+# starts and stops charabar itself (bar.enabled in config.lua), so there is no
+# bar script and no wallpaper tool to run.
+#
+# charabar is built from the same tarball (src/charabar) and its Makefile expects
+# the neuswc checkout beside it -- the two protocol XMLs it needs are not in
+# wayland-protocols. The submodules are empty in the release tarball, so neuswc
+# comes in as a second source and a symlink recreates the layout it expects.
+pkgname = "charawc"
+pkgver = "0.1_git20261014"
+pkgrel = 0
+_neuswc_commit = "74ebe020117940545e25fd29edd3f40b8ddb5785"
+_charawc_commit = "3ee33ae3c1929f0f864b03ce9b7af6b62cc27f20"
+build_wrksrc = f"charawc-{_charawc_commit}"
+hostmakedepends = ["pkgconf", "wayland-progs", "lua5.4"]
+makedepends = [
+    "cairo-devel",
+    "libspng-devel",
+    "libxcursor-devel",
+    "libxkbcommon-devel",
+    "lua5.4-devel",
+    "neuswc",
+    "neuswc-devel",
+    "pango-devel",
+    "wayland-devel",
+    "wayland-protocols",
+]
+depends = ["neuswc"]
+pkgdesc = "Small Wayland compositor with a Lua config and charabar"
+license = "MIT"
+url = "https://github.com/paddle1407/charawc"
+source = [
+    f"{url}/archive/{_charawc_commit}.tar.gz",
+    f"https://github.com/paddle1407/neuswc/archive/{_neuswc_commit}.tar.gz",
+]
+sha256 = [
+    "80a48d65adb6151eba2552938d2ea7a6388959f15de2b64bb469424c1f76072c",
+    "e899e725ff748dc4f0e18c73134c4f6da2bffb8b6016abfe2c4453479f7929ec",
+]
+
+
+def prepare(self):
+    # src/charabar/Makefile reads ../neuswc/protocol/*.xml, and the submodule is
+    # empty in the tarball. Both sources land side by side in the work dir, so a
+    # relative symlink points charabar at the neuswc tree; relative because the
+    # build runs inside a chroot where the host path does not exist.
+    # wrksrc/{charawc-<sha>,neuswc-<sha>}, and the link lives two levels down, so
+    # "../../neuswc-<sha>" is the path -- relative on purpose, because the build
+    # runs inside a chroot where the host paths do not exist
+    link = self.cwd / f"charawc-{_charawc_commit}" / "src/neuswc"
+    target = f"../../neuswc-{_neuswc_commit}"
+    # the tarball carries src/neuswc as an empty directory (the submodule), and
+    # a symlink cannot take the place of an existing directory
+    if link.is_dir() and not link.is_symlink() and not any(link.iterdir()):
+        link.rmdir()
+    if not link.is_symlink():
+        link.symlink_to(target, target_is_directory=True)
+
+
+def build(self):
+    self.do("make", "-C", "src/charawc", "PNG=1")
+    self.do("make", "-C", "src/charabar")
+
+
+def install(self):
+    self.install_bin("src/charawc/charawc")
+    self.install_bin("src/charawc/charactl")
+    self.install_bin("src/charabar/charabar")
+    self.install_license("LICENSE")
