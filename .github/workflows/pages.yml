@@ -461,6 +461,9 @@ jobs:
         with:
           name: build-logs
           path: /tmp/build-*.log
+          # a run where every package was reused builds nothing, so there is no
+          # log to upload; warning about it on every such run is noise
+          if-no-files-found: ignore
           retention-days: 7
 
       - uses: actions/upload-artifact@v6

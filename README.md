@@ -730,6 +730,9 @@ One package dominates: measured on a full run, `luciole` takes about eight
 minutes of the ten the `apks` job spends building, while `booster`, `neuwld`,
 `neuswc`, `charawc` and `wallust` together take a little over one.
 
+Measured: a full run takes about 13 minutes; a run where no package changed
+takes **1.6 minutes**.
+
 So the job does not rebuild what did not change. It publishes
 `/apk/build-manifest.txt` listing, for every package, the `sha256` of its
 `template.py` plus its `patches/` and the `.apk` that came out of it, together
