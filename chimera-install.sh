@@ -2625,7 +2625,13 @@ prebuilt_install_key() {
     # índice, então o nome é publicado ao lado das chaves (/NAME) e o arquivo é
     # salvo exatamente com ele. Tudo dentro do alvo: o fetch do live pode falhar
     # calado, e o Chimera guarda as chaves em /usr/lib/apk/keys, não em /etc.
-    _keys="${_pkbase%/user/*}/keys"
+    # the repository lives at <site>/apk/<category>/<arch> and the keys at
+    # <site>/apk/keys, so drop the last two path components. This used to strip
+    # "/user/*", which silently became a no-op when the category was renamed to
+    # extra: the key URL then pointed inside the arch directory, 404ed, and every
+    # package came in with --allow-untrusted.
+    _apkroot=$(printf '%s' "$_pkbase" | sed 's#/[^/]*/[^/]*$##')
+    _keys="$_apkroot/keys"
     _kname=""
     if [ -n "$PREBUILT_KEY" ]; then
         _kname=${PREBUILT_KEY##*/}

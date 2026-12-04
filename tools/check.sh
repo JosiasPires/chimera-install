@@ -120,6 +120,16 @@ if ! awk '
     _rc=1
 fi
 
+# The overlay moved from the "user" category to "extra". A path that still says
+# apk/user does not fail loudly: apk just cannot reach it and everything falls
+# back to --allow-untrusted, so the install looks fine and every package is
+# unsigned.
+if grep -n 'apk/user' chimera-install.sh | grep -v '^\s*[0-9]*:\s*#' >/dev/null 2>&1; then
+    echo "FAILED: the installer still points at apk/user; the category is extra"
+    grep -n 'apk/user' chimera-install.sh | head -3
+    _rc=1
+fi
+
 [ -z "$_notes" ] || echo "shellcheck (advisory):$_notes"
 echo "checked $_n script(s)"
 [ "$_rc" = 0 ] && echo "OK" || echo "FAILURES"
