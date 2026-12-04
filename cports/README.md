@@ -1,68 +1,71 @@
-# cports templates for the bswc Wayland stack
+# cports templates
 
-None of the packages bswc needs (`neuwld`, `neuswc`, `neuipc`, `bswc`) exist in
-the Chimera binary repositories, so they belong in
-[cports](https://github.com/chimera-linux/cports) — Chimera's own packaging
-system — instead of being built by hand.
+Chimera does not package the compositor this desktop runs on, so it lives here
+as [cports](https://github.com/chimera-linux/cports) templates. CI builds them
+and publishes the result as a signed `.apk` repository next to the documentation
+(`/apk/extra/x86_64` on this project's Pages site), which is what the installer
+downloads. Nothing here is built on the target machine.
 
-These templates are the starting point for that. Each one pins a real commit
-and the checksum of the matching source archive (verified by downloading them),
-so what is left to check is only the packaging mechanics:
+## What is in the `extra` category
 
-| Package | Upstream | Pinned commit | sha256 |
-| --- | --- | --- | --- |
-| `neuwld` | <https://git.sr.ht/~shrub900/neuwld> (`amdgpu` branch) | `b619fb04867597ffe97498308d4910f6e5b1d2ae` | `669c0551…f42` |
-| `neuwld` (no AMD) | same repo, `main` | `712fa71be579f3796b3cd500de87c736a8617dd7` | `6821c577…a03` |
-| `neuswc` | <https://git.sr.ht/~shrub900/neuswc> | `0a80f1f8a1a0792c61eb74f42933ff09b95e7215` | `84c0220c…347` |
-| `neuipc` | <https://codeberg.org/binkd/neuipc> | `d654f2fa0013237f1681fd1d8c6653a38c3cc753` | `8b9855ce…042` |
-| `bswc` | <https://codeberg.org/binkd/bswc> | `f2d175af1c69a4ae75a40f8b31e60c1da8f45dd4` | `974e23ec…eab` |
+| Package | Upstream | Notes |
+| --- | --- | --- |
+| `neuwld` | <https://github.com/paddle1407/neuwld> | DRM/EGL layer. One build for every GPU: the gbm backend asks Mesa for the renderer, so AMD, Intel and NVIDIA use the same package |
+| `neuswc` | <https://github.com/paddle1407/neuswc> | compositor toolkit; ships the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods, screencopy) |
+| `charawc` | <https://github.com/paddle1407/charawc> | the compositor, plus `charabar` and `charactl`. Vendors `libspng` and needs the `neuswc` tree for the bar's protocol headers, so `neuswc` is a second source and `prepare()` recreates the layout the Makefile expects |
+| `booster` | <https://github.com/anatol/booster> | initramfs generator (not packaged upstream) |
+| `luciole` | <https://github.com/noctalia-dev/luciole> | file manager; C++23, needs two types libc++ does not implement, see `files/libcxx_compat.h` |
+| `wallust` | <https://codeberg.org/explosion-mental/wallust> | colour schemes from an image. Chimera is musl and upstream publishes a static musl build, so the template unpacks that instead of dragging cargo into the build container |
 
-> **Status:** the templates have not been built with `cbuild` yet. The build
-> commands inside them are exactly the ones the installer runs successfully
-> from source (`meson setup --prefix=/usr && ninja && meson install`,
-> `bmake DERIVE=1`, `bmake install PREFIX=/usr`). The two things most likely to
-> need a tweak are the unpacked directory name (`wrksrc`) and the install
-> prefix/paths for `bswc`'s hand-written Makefile.
+`main/` holds one template, `chimera-repo-extra`: the category template that
+lets `cbuild` publish a repository *named* `extra` at all.
 
-## Workflow
+## Why a category of its own
+
+Chimera's official tree has `main`; the `user` category is for packages on their
+way in. Using `user` here worked until the day a package needed something that
+lives in Chimera's own `user` repository: the build container mounts the
+repositories matching the categories it was told to build, so `tomlplusplus`
+(for luciole) was reported as missing. `extra` is that name, and the workflow
+adds Chimera's `user` repository to the container explicitly.
+
+## Building one by hand
+
+On a Chimera system, as a regular user (`cbuild` refuses to run as root or in a
+chroot):
 
 ```sh
-# on a Chimera system, as a *regular user* (cbuild refuses to run as root
-# or inside a chroot)
-apk add base-cbuild-host                 # python, apk, bwrap, git, flake8, black
+apk add base-cbuild-host                  # python, apk-tools, bwrap, git
 git clone https://github.com/chimera-linux/cports ~/cports
-cp -r cports/{neuwld,neuswc,neuipc,bswc} ~/cports/user/   # from this repository
+cp -r cports/extra/* ~/cports/extra/      # from this repository
+cp -r cports/main/*  ~/cports/main/
+printf '\n[build]\ncategories = main extra\n' >> ~/cports/etc/config.ini
 cd ~/cports
-./cbuild user/neuwld      # remember: the amdgpu template builds the amdgpu branch
-./cbuild user/neuswc
-./cbuild user/neuipc
-./cbuild user/bswc
+./cbuild keygen                            # once
+./cbuild bootstrap                         # once
+./cbuild pkg extra/charawc
 ```
 
-`cbuild` writes an apk repository under `cports/packages/<category>/<arch>/`.
-Install from it either by pointing apk at it:
+The packages land in `~/cports/packages/extra/x86_64/`. Install them either by
+adding that path to `/etc/apk/repositories.d/` and copying `etc/keys/*.pub` into
+`/etc/apk/keys`, or directly with `apk add --allow-untrusted <file>.apk`.
 
-```
-# /etc/apk/repositories.d/00-cports.list
-/home/user/cports/packages/user
-```
+The installer can leave a checkout and a `cports-build <pkg>` wrapper in
+`/usr/local/src/chimera-cports` for exactly this, after the first boot.
 
-and copying `cports/etc/keys/*.pub` into `/etc/apk/keys`, or by installing the
-`.apk` files directly with `apk add --allow-untrusted <file>.apk`.
+## Template conventions
 
-## Notes
+cbuild is strict, and each of these cost a build:
 
-* `neuwld` has three branches: `main`, `amdgpu` and `notjustamdgpu`. The
-  `amdgpu` branch is what the installer selects when you choose the AMD driver;
-  for Intel/NVIDIA switch the template to `main` and pass `-Ddriver=intel` /
-  `-Ddriver=nouveau` in `configure_args`.
-* `neuswc` needs `libinput`, `libxkbcommon`, `pixman`, `libdrm`, `wayland` and
-  `neuwld`; the X11 bridge is optional and is deliberately left out (pure
-  Wayland).
-* `bswc` builds with BSD make (`bmake`) and `DERIVE=1` disables the X11 bridge
-  and produces a static binary.
-* The old [wayland.fyi guide](https://thadathino.nekoweb.org/guides/waylandfyi_guide)
-  documents musl-specific patches (`-Wno-implicit-function-declaration`,
-  `gl_cleanup_*` → `gl_*_cleanup` renames). If a build fails on those, apply
-  them with a `pre_build` patch in the template rather than editing sources by
-  hand.
+* the primary block has a fixed order — `pkgname pkgver pkgrel depends
+  pkgdesc license url source source_paths sha256`. `sha256` goes last, and the
+  linter says which line is out of place.
+* a package with a `license` needs a license *file* installed
+  (`self.install_license`), or the build fails at packaging.
+* when a source is unpacked next to another file, cbuild no longer flattens the
+  single top-level directory, so `source_paths` is needed to keep the paths
+  predictable.
+* a source whose file name has no archive suffix cannot be extracted; `url>name`
+  renames it on the way in (used for `LICENSE`).
+* `install_man` and `install_completion` split into `-man`, `-doc`, `-bashcomp`,
+  `-zshcomp` and `-fishcomp` subpackages automatically.

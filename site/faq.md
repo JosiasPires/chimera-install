@@ -80,10 +80,14 @@ is the catch-all for everything else, and its `.portal` file declares
 follow the colour scheme; without a backend, an app that asks for it silently
 falls back to its own defaults.
 
-What does **not** work here is screen sharing (`ScreenCast`) and `Screenshot`:
-those need `xdg-desktop-portal-wlr`, which talks `wlr-screencopy`, and neuswc
-does not implement it — that is also why `grim` fails and `swcsnap` is the
-screenshot tool of this stack.
+`wlr-screencopy` **is** implemented by neuswc (`zwlr_screencopy_manager_v1` is
+exported by `libswc.so`), which is what makes `grim` work: `super+p` selects an
+area with `slurp` and `Print` grabs the whole output. Screen *sharing* through
+the portal is a separate question — it needs `xdg-desktop-portal-wlr` as the
+`ScreenCast` backend, which this project does not install.
+
+The installer writes the two scripts under `~/.local/bin` and binds them; the
+compositor side is what was checked, not a screenshot taken on a live session.
 
 To see what an installation actually has:
 

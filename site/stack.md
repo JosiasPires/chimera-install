@@ -63,7 +63,7 @@ passthrough — a plain `vga`/bochs device only provides `card0`.
 console (real fonts, scrollback) and disables the tty1 autologin.
 
 It coexists with the compositor rather than fighting it: `swc-launch` picks a
-free VT, switches to it and takes the DRM by itself, so `bswc` starts and draws
+free VT, switches to it and takes the DRM by itself, so `charawc` starts and draws
 while kmscon keeps tty1. `~/start-gui.sh` runs `kmscon-launch-gui`, which sends
 kmscon an escape asking it to release the GPU first — that matters for
 compositors that grab the *current* VT (sway through libseat), less so here.
@@ -75,12 +75,12 @@ a VT of its own.
 
 ## Screen lock
 
-`SCREENLOCK=yes` builds [physlock](https://github.com/muennich/physlock) and
-binds `super+l`. physlock does not draw on Wayland at all: it switches to a VT
-and asks for the password through PAM, which is exactly the property you want
-from a lock screen — a client cannot paint over it.
+`LOCKER=swaylock` installs [swaylock](https://github.com/swaywm/swaylock) and
+binds `super+Escape`. It locks through `ext-session-lock`, which `charawc`
+implements: the compositor itself puts the lock surface on top and stops
+forwarding input, so a client cannot paint over it.
 
-The build needs three things that are easy to get wrong on Chimera: `pam-devel`
-does not exist (it is `linux-pam-devel`), the Makefile links `-lsystemd` by
-default (use `HAVE_SYSTEMD=0 HAVE_ELOGIND=1`, since elogind provides the same
-sd-login API), and PAM service files live in `/usr/lib/pam.d`, not `/etc/pam.d`.
+`hyprlock` is the lock screen people usually pair with these, and Chimera does
+not package it — it belongs to Hyprland and drags hyprlang/hyprutils with it.
+The protocol is the same one, so swaylock is the one that fits without a second
+toolchain.

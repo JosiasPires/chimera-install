@@ -10,16 +10,15 @@ by CI on every change.
 echo "https://USER.github.io/chimera-install/apk/extra/x86_64" |
     doas tee /etc/apk/repositories
 doas apk update
-doas apk add bswc neuswc neuwld neuipc mojito wawa
+doas apk add neuwld neuswc charawc
 ```
 
-If the repository is published unsigned, apk needs to be told to trust it:
+The index is signed in CI and the public key is published at `/apk/keys/`. The
+installer installs that key into the target before its first `apk add`, so the
+packages verify; if the key cannot be fetched it says so and falls back to
+`--allow-untrusted`.
 
-```sh
-doas apk add --allow-untrusted bswc neuswc neuwld neuipc
-```
-
-The installer does exactly this for you when you pick `DESKTOP_SOURCE=prebuilt`.
+The installer does all of this for you when you pick the prebuilt stack.
 To use a different repository, set one variable — in the answer file or by
 editing the top of the script:
 
@@ -87,18 +86,23 @@ You can also work in the official tree instead:
 
 ```sh
 git clone https://github.com/chimera-linux/cports ~/cports
-cp -r cports/neuipc cports/bswc ~/cports/user/
-cd ~/cports && ./cbuild user/neuipc && ./cbuild user/bswc
+cp -r cports/extra/* ~/cports/extra/ && cp -r cports/main/* ~/cports/main/
+printf '\n[build]\ncategories = main extra\n' >>~/cports/etc/config.ini
+cd ~/cports && ./cbuild pkg extra/charawc
 ```
 
 ## How the packages are published
 
-`.github/workflows/pages.yml` builds them on `ubuntu-latest`:
+`.github/workflows/pages.yml` builds them on `ubuntu-24.04`:
 
 1. install a static `apk` binary, `bubblewrap` and `ruff` (cbuild's linter);
 2. allow unprivileged user namespaces, which the runner blocks by default;
-3. check out `chimera-linux/cports`, overlay our templates into `user/`;
-4. `./cbuild bootstrap`, then `./cbuild pkg user/...` for each package;
+3. check out `chimera-linux/cports`, overlay our templates into `extra/` and the
+   category template into `main/`, and declare both in `etc/config.ini`
+   (`categories = main extra`) — without that cbuild only builds `main`, and
+   without Chimera's own `user` repository the dependencies that live there
+   (`tomlplusplus`, for luciole) are reported as missing;
+4. `./cbuild bootstrap`, then `./cbuild pkg extra/...` for each package;
 5. `apk index` to produce a real `APKINDEX.tar.gz` — the previous repository had
    a file with that name that was not even gzip, which is why `apk update`
    refused it;

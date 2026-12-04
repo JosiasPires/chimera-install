@@ -632,7 +632,7 @@ to change something and rebuild it yourself.
 
 ---
 
-## 10.1 Services, logging and memory
+## 11. Services, logging and memory
 
 **Logging is opt-in.** `syslog-ng` ships with `base-full` but is left disabled;
 `SYSLOG=yes` enables it and daemons write to `/var/log/messages`. Off is the
@@ -730,7 +730,7 @@ a handful of megabytes.
 
 ---
 
-## 11. What the install keeps
+## 12. What the install keeps
 
 `base-full` plus a small package set on top, no firmware bundle unless the
 hardware needs it, and `systemd-boot-ukify` only when a UKI is actually built.
@@ -751,7 +751,7 @@ trusts the old key stops verifying. Set the secret (PEM private key) to keep
 `ci.rsa`/`ci.rsa.pub` stable.
 
 
-## 12. Verification status
+## 13. Verification status
 
 Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 
@@ -818,7 +818,7 @@ hardware with no working EGL. In QEMU, a render node comes from:
 with `virglrenderer` on the host (the device cannot be hotplugged: `Device
 'virtio-gpu-pci' does not support hotplugging`), or GPU passthrough.
 
-## Troubleshooting
+## 14. Troubleshooting
 
 **`grub-install: error: attempt to install to encrypted disk without cryptodisk enabled`**
 Your `/boot` is inside the LUKS container. The installer avoids that by
@@ -873,66 +873,60 @@ is kernel bytes in the clear — besides making `sbctl verify` report
 
 ---
 
-## 14. Repository layout
+## 15. Repository layout
 
 > Pendências, backlog e decisões abertas: **[docs/TODO.md](docs/TODO.md)**
 
 ```
-chimera-install.sh          the installer (single file, POSIX sh)
-README.md                   this document
-LICENSE                     BSD-2-Clause
-cports/                     cports templates for the packages Chimera lacks
-  README.md                 how to build/install them
-docs/                       design notes (packaging research, sizes)
+chimera-install.sh          the installer (one file, sh/mksh)
+cports/extra/               cports templates for the packages Chimera lacks
+cports/main/                the category template that publishes them
+site/                       the VitePress documentation (published by CI)
+tools/                      qemu-test.py, gen-packages.py, check.sh
+examples/                   answer files
+extras/                     rofi theme and fonts, installed into the target
+docs/                       design notes and the verification log
+.github/workflows/pages.yml builds the site and the .apk repository
 ```
 
 ---
 
-## 15. Pesquisa de pacotes
+## 16. Finding a package
 
-O índice em `https://pkgs.chimera-linux.org/packages` casa por **exato**; `*` e
-`?` viram curinga e dá para buscar pelo que o pacote *fornece*:
+The index at <https://pkgs.chimera-linux.org/packages> matches names **exactly**
+unless you use a wildcard, and it can search by what a package *provides*:
 
-| consulta | encontra |
+| Query | Finds |
 | --- | --- |
-| `name=*base*` | qualquer pacote com "base" no nome |
-| `name=cmd:chpasswd` | pacote que instala esse executável (`shadow`) |
-| `name=so:libupower-glib.so.3` | quem fornece a biblioteca |
-| `name=pc:libudev` | quem fornece o `.pc` do pkg-config (`udev-devel`) |
+| `name=*base*` | any package with "base" in the name |
+| `name=cmd:chpasswd` | the package that installs that executable (`shadow`) |
+| `name=so:libupower-glib.so.3` | whoever provides the library |
+| `name=pc:libudev` | whoever provides the pkg-config file (`udev-devel`) |
 
-Isso é o que responde "esse comando existe no Chimera?" sem chutar pacote:
+That is how to answer "does this tool exist in Chimera?" without guessing a
+package name:
 
 ```
-cmd:chpasswd     -> shadow        cmd:fsck.fat   -> dosfstools
-cmd:sfdisk       -> util-linux-fdisk    cmd:mkfs.vfat -> dosfstools
-cmd:mkswap       -> util-linux-mkfs     cmd:uuidgen   -> util-linux-uuid-progs
-cmd:bootctl      -> systemd-boot        cmd:ukify     -> systemd-boot-ukify
-cmd:openssl      -> openssl3            cmd:fetch     -> chimerautils-extra
-pc:libudev       -> udev-devel   (udev-libs só traz o .so, não o .pc)
-pc:freetype2     -> freetype-devel
+cmd:chpasswd  -> shadow              cmd:mkfs.vfat -> dosfstools
+cmd:sfdisk    -> util-linux-fdisk    cmd:bootctl   -> systemd-boot
+cmd:mkswap    -> util-linux-mkfs     cmd:ukify     -> systemd-boot-ukify
+cmd:openssl   -> openssl3            cmd:fetch     -> chimerautils-extra
+pc:libudev    -> udev-devel  (udev-libs has the .so, not the .pc)
+pc:freetype2  -> freetype-devel
 ```
 
-Lição aprendida na marra: `udev-libs` **não** serve para compilar (falta
-`libudev.pc`, que vem em `udev-devel`), `doas` não existe (o pacote é
-`opendoas`) e `booster`, `wld` e `swc` não existem como pacote — são compilados
-do fonte por este instalador.
+Lessons that cost a rebuild each time they are forgotten:
 
-## 16. Package research
+* `udev-libs` is not enough to build against — `libudev.pc` ships in
+  `udev-devel`.
+* the package is `opendoas`, not `doas`.
+* `main` is the base system and `user` is everything else (`iwd`, `mksh`,
+  `sway`, `foot`, `dunst`, `librewolf`). The installer enables both, and it has
+  to: half the desktop comes from `user`.
+* on a live system, `apk search -x <name>` is exact and `apk search <term>` is
+  not.
 
-Handy for extending the package lists:
-
-* Web index: `https://pkgs.chimera-linux.org/packages?name=*TERM*&arch=x86_64`
-  — the asterisks are required to match *inside* names
-  (`name=*base*` finds `base-full-minimal`, `qt6-qtbase-gui`, …).
-* From a live system: `apk search -x <name>` (exact) and `apk search <term>`.
-* Repositories: `main` (base system) and `user` (everything else, e.g. `iwd`,
-  `mksh`, `sway`, `foot`). Both are needed in practice.
-* Package pages show dependencies, provides and contents, which is how the
-  base-package split (`base-full-*`, `base-bootstrap`) was mapped out here.
-
----
-
-## 16.1 Site and package repository
+## 17. The site and the package repository
 
 `site/` is a [VitePress](https://vitepress.dev) site: `site/*.md` are the pages,
 `site/.vitepress/config.mts` the navigation and `site/.vitepress/theme/gruvbox.css`
@@ -979,7 +973,7 @@ first `apk add`, so packages verify as `signed repository`. If the key cannot be
 fetched it says so and falls back to `--allow-untrusted` rather than installing
 nothing.
 
-## 17. Credits
+## 18. Credits
 
 * [Chimera Linux](https://chimera-linux.org) — distribution, `chimera-bootstrap`,
   `dinit-chimera`, `console-setup`, docs.

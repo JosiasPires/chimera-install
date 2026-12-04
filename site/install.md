@@ -53,11 +53,12 @@ is the default in the script and needs no configuration.
 7. Network stack: `iwd` + `dhcpcd`, NetworkManager (with its own wifi backend
    choice), or nothing.
 
-**Desktop** — only when the Wayland stack is enabled: the DRM driver, the source
-of the packages, the shell extras (ble.sh, starship), file manager, and the
-optional tools (rofi, notification daemon, bar, screenshot helper, image
-viewer, wallpaper, fonts, browser), plus the screenlock. Everything optional is
-**on by default**: the wizard asks what to leave out, not what to add.
+**Desktop** — only when the Wayland stack is enabled: which DRM backend
+`neuwld` should prefer, the file manager, and the optional pieces — rofi (with
+its emoji mode), the notification daemon, SpaceMono Nerd Font, a browser, the
+screen lock, screenshots and the portals. Everything optional is **on by
+default**: the wizard asks what to leave out, not what to add. The bar and the
+wallpaper are not questions: they are part of the compositor's config.
 
 **Services and packaging**: sshd, syslog-ng, the default editor, and whether to
 leave the cports templates in the target.
@@ -70,17 +71,21 @@ A summary is shown before anything is written.
 for comments. Standard keys include:
 
 ```
-DISK FIRMWARE SWAP_SIZE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
-INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS BOOT_FALLBACK TWO_PHASE HOSTNAME_T
-TIMEZONE KEYMAP LOCALE NETSTACK NM_WIFI GRUB_SERIAL DESKTOP DRM_DRIVER
-DESKTOP_SOURCE CPORTS CPORTS_TEMPLATES EXTRA_PKGS USER_NAME USER_GROUPS
-USER_SHELL ROOT_PASS USER_PASS DKEEP EDITOR
-FASTFETCH BLE STARSHIP FILEMANAGER WALLUST WALLPAPER WAYLAND_IMPL AUTOLOGIN
-ROFI NOTIFIER MOJITO CHUM SWIV HST WAWA SPACEMONO ROFI_EMOJI BROWSER
-PPD WLR_RANDR KMSCON SCREENLOCK SSHD SYSLOG PREBUILT_REPO PREBUILT_KEY
+DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL INITRAMFS
+BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
+GRUB_SERIAL DESKTOP DRM_DRIVER DESKTOP_SOURCE CPORTS EXTRA_PKGS
+USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
+USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
+BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
+EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY SSHD SYSLOG NM_WIFI EDITOR
+EDITOR_BIN CPORTS_TEMPLATES APK_CACHE_DEV KERNEL_EXTRA SCREEN_MODE
 ```
 
-Unknown keys are an error: a typo does not get silently ignored.
+Unknown keys are an error: a typo does not get silently ignored. Keys from the
+previous stack (`MOJITO`, `WAWA`, `SWIV`, `CHUM`, `WALLUST`, `SCREENLOCK`,
+`WAYLAND_IMPL`, `KMSCON`, `SWAP_SIZE`) are recognised and ignored with a warning,
+so an old file still installs.
 
 Other flags: `-l FILE` (log), `-t DIR` (target mountpoint), `-c` (check only,
 nothing is written), `-y` (skip the final confirmation), `-h`.

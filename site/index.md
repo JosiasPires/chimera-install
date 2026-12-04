@@ -37,8 +37,8 @@ path to a login prompt.
 
 The desktop half is deliberately small: `charawc` as compositor — one Lua file
 for the bar, the wallpaper, the tiling and the keys —, `foot` as terminal, `rofi` for the
-launcher. Optional pieces — physlock as the screen lock,
-a bar, a file manager — are questions in the wizard, not assumptions.
+launcher. The optional pieces — a file manager, a browser, a screen lock,
+screenshots — are questions in the wizard, not assumptions.
 
 ## Quick start
 
