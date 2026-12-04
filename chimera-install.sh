@@ -70,7 +70,9 @@ TERMINAL_EMU="foot"
 # load, instead of one it silently refuses.
 WALLPAPER_URL="https://josiaspires.github.io/chimera-install/wallpapers/bacher-erloest.png"
 # photo used by the rofi theme (dotfiles); optional, the theme copes without it
-ROFI_IMAGE_URL="https://raw.githubusercontent.com/JosiasPires/dotfiles/main/.config/rofi/images/brejo.jpg"
+# second wallpaper source: upload.wikimedia.org refuses some networks, and the
+# two-phase test once came out with a black desktop because of it
+WALLPAPER_URL_2="https://raw.githubusercontent.com/JosiasPires/dotfiles/main/.config/rofi/images/brejo.jpg"
 # pinned: the font is a release asset, not an apk
 SPACEMONO_URL="https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/SpaceMono.zip"
 WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.png"
@@ -3773,7 +3775,7 @@ install_wallpaper() {
     _wgot=no
     # the live image has fetch, not curl, and upload.wikimedia.org answers 403
     # to a client that does not look like a browser
-    for _wu in "$WALLPAPER_URL" "$ROFI_IMAGE_URL"; do
+    for _wu in "$WALLPAPER_URL" "$WALLPAPER_URL_2"; do
         [ -n "$_wu" ] || continue
         if have curl && curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' \
                 --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$_wu"; then
