@@ -77,7 +77,14 @@ every file in that directory before the build, sorted by name.
 
 | patch | what it fixes |
 |---|---|
+| `0002-popup-parent-without-grab.patch` | a grabbing `xdg_popup` whose parent popup never grabbed is an `invalid_grab` per the protocol, and `neuswc` posted that error, which kills the client: luciole 1.0.0 creates a context menu with `grab = false` (`browser_page.cpp`: `config.grab = dismiss == PopupDismiss::OutsideClick`) and then a submenu of it, which does grab. The patch adopts the parent into the grab chain (marks it grabbed and inserts it into `popup_grab.popups`), so the submenu passes the topmost check and dismissing takes the whole menu down |
 | `0001-child-views-above-parent.patch` | a child view (a menu, a tooltip, a subsurface carrying content) stayed stacked relative to its parent, so any window repainting over that spot buried it: the context menu of an application showed up *under* the neighbouring window, or only in the gap between windows. With it, a child that has a parent, is not a window and has a buffer is shown and pushed to `STACK_LAYER_OVERLAY` — the layer the shell panels use, above normal and pinned windows, below `STACK_LAYER_LOCK`, so a lock screen still covers a menu. It only restacks when the layer is still lower, because a client repaints its menu on every pointer motion and restacking each time makes the menu blink |
+
+`extra/luciole/` carries no patch file: its `prepare()` rewrites two things in
+the source instead, the libc++ gap header and a settings guard that treats
+`ENOTSUP` from `std::filesystem::equivalent()` as fatal (the user sees
+"cannot inspect base configuration: Not supported" and nothing is ever saved).
+Both rewrites fail the build with a clear message if the upstream text moves.
 
 The whole story, the measurements and the two approaches that were tried and
 rejected are in [docs/popups.md](../docs/popups.md). When bumping `neuswc`,

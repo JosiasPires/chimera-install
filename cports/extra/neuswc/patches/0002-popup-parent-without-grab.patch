@@ -1,0 +1,34 @@
+--- a/libswc/xdg_shell.c
++++ b/libswc/xdg_shell.c
+@@ -1584,9 +1584,28 @@
+ 		return;
+ 	}
+ 	if (parent_popup && !parent_popup->grabbed) {
+-		wl_resource_post_error(resource, XDG_POPUP_ERROR_INVALID_GRAB,
+-		                       "parent popup did not take an explicit grab");
+-		return;
++		/*
++		 * The protocol says this is an invalid_grab error, and a client that
++		 * never grabbed its menu does deserve it -- but real clients do it:
++		 * luciole 1.0.0 creates a context menu with grab = false
++		 * (browser_page.cpp sets grab = dismiss == OutsideClick) and then
++		 * opens a submenu of it, which does grab. Killing the application
++		 * helps nobody, so adopt the parent: mark it grabbed and put it in
++		 * the grab chain, so the submenu hangs off it and dismissing the
++		 * chain takes the whole menu down.
++		 */
++		if (!pointer || !keyboard) {
++			popup_dismiss(popup);
++			return;
++		}
++		parent_popup->grabbed = true;
++		if (wl_list_empty(&popup_grab.popups)) {
++			popup_grab.client = client;
++			view_ref_set(&popup_grab.restore, keyboard->focus.view);
++			view_ref_clear(&popup_grab.pending);
++			popup_grab_watch_pointer(pointer);
++		}
++		wl_list_insert(&popup_grab.popups, &parent_popup->grab_link);
+ 	}
+ 	popup->grabbed = true;
+ 

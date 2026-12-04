@@ -10,8 +10,8 @@
 # prepare() adds a small compatibility header, the same way the project would
 # have to for any libc++ port.
 pkgname = "luciole"
-pkgver = "0.1.0_git20261201"
-pkgrel = 1
+pkgver = "1.0.0_git20261204"
+pkgrel = 0
 build_style = "meson"
 # upstream defaults to werror=true; a different compiler than they test with is
 # not a reason to refuse to build the package
@@ -65,9 +65,9 @@ depends = [
 pkgdesc = "Native Wayland file manager"
 license = "MIT"
 url = "https://github.com/noctalia-dev/luciole"
-_commit = "beb2c5449492bc6df0f36bccae3a3d4a2aa8312e"
+_commit = "be890a1fcc136f55942b5d1858969f525a1ad00d"
 source = f"{url}/archive/{_commit}.tar.gz"
-sha256 = "fd74eb0a89f8b20b09375e555c36b7ad3a81142c7aa17cd4dec81a119e546e69"
+sha256 = "65b6235d9dd222ac66b259b76fda344985685d4b1565890554894e0a4c7ac8d8"
 
 
 def prepare(self):
@@ -108,6 +108,34 @@ def prepare(self):
             _t = _p.read_text()
             if _stb in _t:
                 _p.write_text(_t.replace(_stb, "stb_image_resize2.h"))
+
+    # libc++ on musl answers ENOTSUP (EOPNOTSUPP, 95) out of
+    # std::filesystem::equivalent(), and the settings writer treats every error
+    # other than ENOENT as fatal: saving never happens and the user sees
+    # "settings.toml: cannot inspect base configuration: Not supported".
+    # config.toml and settings.toml are two different names in one directory,
+    # so an inconclusive answer is not a reason to refuse the write.
+    _settings = self.cwd / "src" / "config" / "settings.cpp"
+    _src = _settings.read_text()
+    _from = (
+        "        if (aliasError && aliasError != std::errc::no_such_file_or_directory) {\n"
+        '          return std::unexpected(std::format("cannot inspect base configuration: {}", '
+        "aliasError.message()));\n"
+        "        }"
+    )
+    _to = (
+        "        // libc++ on musl answers ENOTSUP here; the two paths are different\n"
+        "        // file names in the same directory, so carry on rather than refuse\n"
+        "        if (aliasError && aliasError != std::errc::no_such_file_or_directory) {\n"
+        "          aliasError.clear();\n"
+        "        }"
+    )
+    if _from in _src:
+        _settings.write_text(_src.replace(_from, _to, 1))
+    else:
+        self.error(
+            "settings.cpp: the equivalent() guard moved, the patch needs updating"
+        )
 
     _dst = self.cwd / "compat" / "libcxx_compat.h"
     _dst.parent.mkdir(exist_ok=True)

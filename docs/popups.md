@@ -324,3 +324,64 @@ bloqueio continua cobrindo tudo.
 Os dois casos relatados junto com este (o crash do Luciole ao abrir menus GTK4
 e o `settings.toml: cannot inspect base configuration`) continuam sem
 diagnóstico — são camada do aplicativo, não do empilhamento.
+
+## Segunda correção: popup filha de popup sem grab não mata mais o cliente
+
+O crash do luciole ao abrir o menu de seleção das configurações não era stack nem
+posicionamento: era **erro de protocolo**, e o cliente morria por isso. Capturado
+com `WAYLAND_DEBUG`:
+
+```
+xdg_surface#28.get_popup(new id xdg_popup#37, xdg_surface#33, ...)
+xdg_popup#37.grab(wl_seat#8, 1577)
+wl_display#1.error(xdg_popup#37, 0, "parent popup did not take an explicit grab")
+```
+
+A sequência no log mostra o menu `#40` nascendo **sem chamar `grab()`** e o
+submenu `#37`, que chama, sendo filho dele. No luciole isso é deliberado:
+`browser_page.cpp` faz `config.grab = dismiss == PopupDismiss::OutsideClick`, e
+`context_menu_popup.cpp` cria o submenu com `grab = true`. O protocolo diz que
+esse caso é `invalid_grab`, então o neuswc estava tecnicamente certo — mas o
+efeito era matar o aplicativo.
+
+Ao relaxar a primeira checagem apareceu a segunda, do outro lado da cadeia:
+
+```
+xdg_wm_base#9: error 2: grabbing popup is not a child of the topmost
+```
+
+Ou seja: não bastava marcar a popup-mãe como `grabbed`, ela precisava estar **na
+cadeia** de grab. O patch `0002-popup-parent-without-grab.patch` faz as duas
+coisas: marca a mãe como grabbed e a insere em `popup_grab.popups` antes de a
+filha entrar, então a filha passa na checagem de topmost e o menu inteiro é
+dispensado junto.
+
+Decisão consciente: o protocolo permite recusar, e nós aceitamos. Está registrado
+no comentário do patch, com o arquivo e a linha do luciole que motivam o caso.
+Se algum dia aparecer um terceiro erro encadeado no mesmo caminho, o certo passa
+a ser corrigir o cliente, não afrouxar mais o compositor.
+
+## O `settings.toml` do luciole (patch no cliente)
+
+Sintoma: ao selecionar algo nas configurações, "settings.toml: cannot inspect
+base configuration: **Not supported**". A mensagem vem de
+`src/config/settings.cpp`, que chama
+`std::filesystem::equivalent(config.toml, settings.toml, ec)` e trata qualquer
+erro diferente de `ENOENT` como fatal:
+
+```cpp
+if (aliasError && aliasError != std::errc::no_such_file_or_directory) {
+  return std::unexpected(std::format("cannot inspect base configuration: {}",
+                                     aliasError.message()));
+}
+```
+
+"Not supported" é `ENOTSUP`/`EOPNOTSUPP` (95). Os dois caminhos são nomes
+diferentes no mesmo diretório, e o diretório existia vazio — então "não consegui
+inspecionar" não é razão para recusar a escrita. O template do pacote reescreve
+esse trecho em `prepare()` para limpar o erro e seguir; a substituição é
+verificada e o build **falha com mensagem clara** se o trecho mudar de lugar no
+upstream (`self.error("settings.cpp: the equivalent() guard moved...")`).
+
+É o único uso de `equivalent()` no código de produção (os outros estão em testes,
+que o pacote desabilita com `-Dtests=disabled`).
