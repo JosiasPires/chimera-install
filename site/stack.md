@@ -13,7 +13,7 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `rofi` | launcher | Chimera `user` |
 | `mako` | notifications | Chimera `main` |
 | `thunar` (or `luciole`) | file manager | Chimera `user` / this overlay |
-| `wallust` | palette from the wallpaper, into foot and luciole | this overlay |
+| `wallust` | palette from the wallpaper, into foot, luciole, rofi and mako | this overlay |
 | `grim` + `slurp` | screenshots, area and full | Chimera `main` |
 | `swaylock` | session lock | Chimera `main` |
 

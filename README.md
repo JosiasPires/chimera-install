@@ -588,13 +588,15 @@ writes two files, both specified in `~/.config/wallust/wallust.toml`:
 | --- | --- |
 | `~/.config/foot/colors.ini` | `foot.ini` includes it, so only the colours change and the rest of the terminal config survives. foot 1.28 wants `[colors-dark]`/`[colors-light]` (it rejects the old `[colors]`) and `RRGGBB` without `#`, which is why the template uses the `strip` filter |
 | `~/.config/luciole/colors.toml` | luciole's palette file: 28 Material roles in snake_case (`surface`, `on_surface`, `primary`, ...). luciole **watches** this file and swaps the palette live |
+| `~/.config/rofi/colors.rasi` | the palette (`theme.rasi` does `@import "colors"`) **and** `inputbar { background-image: url(…) }`, pointing at the wallpaper wallust just read — so the photo behind the search box is the current wallpaper, not a bundled one |
+| `~/.config/mako/colors` | the notification colours; `mako/config` pulls it in with `include=` |
 
 `colors.toml` is not `settings.toml`: the latter holds the user's overrides, the
 former is only the palette. The templates live in
 `~/.config/wallust/templates/` (edit them), and the session launcher runs
-`wallust run <wallpaper>` on every login, so a new wallpaper is a new palette
-without touching anything else. The installer also runs it once, so the first
-session does not start on the fallback colours.
+`wallust run <wallpaper>` on every login, so a new wallpaper is a new palette —
+and a new photo behind rofi's search box — without touching anything else. The
+installer also runs it once, after rofi and mako have written their configs.
 
 ### 10.2 The wallpaper, the bar and the tiling
 
