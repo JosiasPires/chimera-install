@@ -1201,7 +1201,10 @@ package_list() {
     # configure_base), so logs stay on the console and the clock is left alone.
     # Both are one "dinitctl enable" away if you want them.
     _pkgs="$_pkgs syslog-ng chrony"
-    [ "$SSHD" = yes ] && _pkgs="$_pkgs openssh"
+    # the dinit service is its own package: without openssh-dinit, `openssh`
+    # lands but nothing on the boot target starts it, and the enable step below
+    # links a path that does not exist
+    [ "$SSHD" = yes ] && _pkgs="$_pkgs openssh openssh-dinit"
     # cports Usage.md: cbuild needs python3, apk-tools, git and bwrap, and the
     case $EDITOR_BIN in
         nano) : ;;
