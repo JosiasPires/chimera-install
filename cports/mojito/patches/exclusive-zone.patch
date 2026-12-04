@@ -1,0 +1,23 @@
+mojito never sets an exclusive zone on its layer surface, so the value stays 0
+("no space requested") and the compositor has nothing to subtract: libswc turns
+the exclusive zone into the screen's usable geometry, which bswc uses for tiling,
+so with the zone at 0 windows are laid out underneath the bar and only a large
+`gaps` keeps them clear of it.
+
+-1 means "as much space as my surface occupies", which is what an edge-anchored
+panel wants (libswc adds the margin itself when the value is -1).
+
+--- a/mojito.c
++++ b/mojito.c
+@@ -601,6 +601,11 @@
+                 ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+     }
+     zwlr_layer_surface_v1_set_anchor(status_bar->layer_surface, anchor);
++    /* Reserve the bar's space. Without this the zone stays 0 ("no space
++     * requested") and the compositor tiles windows underneath the bar; -1 means
++     * "as much as my surface occupies", which is what an edge-anchored panel
++     * wants. */
++    zwlr_layer_surface_v1_set_exclusive_zone(status_bar->layer_surface, -1);
+ 
+     int32_t top = geo.has_y ? geo.y : 0;
+     int32_t left = geo.has_x ? geo.x : 0;
