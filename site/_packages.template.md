@@ -7,7 +7,7 @@ by CI on every change.
 ## Using the repository
 
 ```sh
-echo "https://USER.github.io/chimera-install/apk/user/x86_64" |
+echo "https://USER.github.io/chimera-install/apk/extra/x86_64" |
     doas tee /etc/apk/repositories
 doas apk update
 doas apk add bswc neuswc neuwld neuipc mojito wawa
@@ -24,7 +24,7 @@ To use a different repository, set one variable — in the answer file or by
 editing the top of the script:
 
 ```sh
-PREBUILT_REPO="https://USER.github.io/chimera-install/apk/user/x86_64"
+PREBUILT_REPO="https://USER.github.io/chimera-install/apk/extra/x86_64"
 PREBUILT_KEY="https://USER.github.io/chimera-install/apk/keys/ci.rsa.pub"
 ```
 

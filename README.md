@@ -17,7 +17,7 @@ sh chimera-install.sh
 
 The live image ships `fetch` (chimerautils); it has neither `curl` nor `wget`.
 Prebuilt `apk` packages (the Wayland stack and luciole) come from this project's
-own overlay, `https://josiaspires.github.io/chimera-install/apk/user/x86_64`.
+own overlay, `https://josiaspires.github.io/chimera-install/apk/extra/x86_64`.
 
 The script never touches anything outside the disk you select, and it refuses
 to run unless it finds `chimera-bootstrap` (i.e. it thinks it is on a Chimera
@@ -917,13 +917,13 @@ deploys both to Pages:
 | Path | What |
 | --- | --- |
 | `/` | the VitePress site (base path `/<repository>/`, taken from the event) |
-| `/apk/user/x86_64/` | the `.apk` packages plus a real `APKINDEX.tar.gz` |
+| `/apk/extra/x86_64/` | the `.apk` packages plus a real `APKINDEX.tar.gz` |
 
 Enable it once in the repository settings: **Settings → Pages → Source: GitHub
 Actions**. Then point the installer at your own repository:
 
 ```sh
-PREBUILT_REPO=https://USER.github.io/REPO/apk/user/x86_64
+PREBUILT_REPO=https://USER.github.io/REPO/apk/extra/x86_64
 ```
 
 With a valid index the installer adds the packages by name (`apk add neuwld

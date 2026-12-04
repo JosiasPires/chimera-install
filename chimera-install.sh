@@ -392,6 +392,13 @@ load_answers() {
             APK_CACHE_DEV|KERNEL_EXTRA|SCREEN_MODE)
                 eval "$key=\$val"
                 ;;
+            WALLUST|MOJITO|CHUM|SWIV|WAWA|SCREENLOCK)
+                # gone with the move to charaWC: the bar is charabar and the
+                # compositor draws the wallpaper, so these have nothing to
+                # configure. Warn instead of dying so an answers file written
+                # for the old stack still installs.
+                warn "answer file: $key is no longer used (ignored)"
+                ;;
             *) die "unknown key in answer file: $key" ;;
         esac
     done <"$ANSWERS"

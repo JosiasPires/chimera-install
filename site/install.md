@@ -24,7 +24,7 @@ On a system that does have `curl`, `curl -fsSL <same URL> | sh` works too. Pipin
 is safe: the prompts read and write `/dev/tty`, never stdin.
 
 The prebuilt packages the desktop step installs come from this project's own
-overlay, `https://josiaspires.github.io/chimera-install/apk/user/x86_64` — that
+overlay, `https://josiaspires.github.io/chimera-install/apk/extra/x86_64` — that
 is the default in the script and needs no configuration.
 
 ## The walkthrough
