@@ -116,6 +116,35 @@ o buffer, e a view nunca entra no desenho. O caminho mais provável é a ordem e
 `compositor_view_set_parent`/`view_show` acima: a view é marcada visível com
 `extents` vazios e nada a reavalia quando o buffer chega.
 
+## Instrumentação (o que o compositor reportou)
+
+Foi construído um `neuswc` com `fprintf` em `commit()` e em
+`surface_apply_pending()` (só para views com pai), instalado na VM de teste.
+Resultado, lendo `~/.config/charawc/log/charawc.log` depois de um clique direito:
+
+```
+popupdbg: now visible view=0x...0580 screens=0x0 ext=0,0 0x0 buf=0
+popupdbg: now visible view=0x...db00 screens=0x0 ext=0,0 0x0 buf=0
+```
+
+Duas views de popup ficam visíveis com **buffer nulo, extents vazios e máscara
+de telas zero** — ou seja, nunca entram no desenho. Em paralelo, a view da
+janela (decoração) aparece 205 vezes em `commit()` e 54 em `attach`, sempre com
+buffer.
+
+E, decisivo: as duas views de popup **nunca aparecem em `commit()`**. O cliente
+commita a superfície do popup (o `WAYLAND_DEBUG` do LibreWolf mostra
+`attach`+`commit`), mas o servidor não vê esse commit na view correspondente.
+
+O que isso descarta: não é `drm_syncobj`, não é `shm_buffer_read`, não é
+`logical_buffer` — as três portas de saída de `surface_apply_pending()` deixariam
+um `popupdbg: dropped by ...` no log, e não há nenhum.
+
+O que sobrou como suspeita: `surface->view` dessas superfícies não está
+apontando para a view do popup no momento do commit (as duas condições que a
+instrumentação testava). É o próximo ponto a olhar, e o caminho barato é logar
+em `commit()` sem filtro, imprimindo `surface` e `surface->view`.
+
 ## Próximo passo, se for mexer
 
 Patch em `libswc` (o template do `neuswc` em `cports/extra/neuswc/`, com o
