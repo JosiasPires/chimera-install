@@ -1,7 +1,7 @@
 # chimera-install
 
 An interactive, single-file installer for a **lean Chimera Linux** system built
-around a **pure Wayland** desktop (bswc / neuswc / neuwld), with optional full
+around a **pure Wayland** desktop (charawc / neuswc / neuwld), with optional full
 disk encryption, a Booster initramfs, three different boot paths, zram swap,
 `mksh` as the login shell, `iwd` for wireless and `foot` as the terminal.
 
@@ -50,7 +50,7 @@ live medium).
 | Swap | none | zram only (`ram/N`, zstd, swappiness 100) — there is no disk swap partition |
 | Terminal | `foot` | — |
 | CPU microcode | detected (AMD/Intel) and loaded early | — |
-| Desktop | bswc stack built on request | built from git or from cports templates |
+| Desktop | charawc stack, prebuilt packages on request | built in CI from the cports templates in this repository |
 
 Everything is asked interactively with `dialog` menus, and every answer can be
 pre-seeded from a file (see [§4](#4-non-interactive-answer-files)).
@@ -115,12 +115,13 @@ sh chimera-install.sh -c
 9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
    **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — also
    becomes the portal file picker, see "File manager and file picker" below); wallust for colours.
-10. **Extra tools**, all on by default and each one can be refused: rofi and
-    its emoji mode, the notification daemon (`mako` / none), mojito (bar), chum
-    (area screenshot), swiv (image viewer), wawa (wallpaper), SpaceMono Nerd
-    Font, browser (librewolf / none).
-11. **Desktop extras** — power-profiles-daemon, wlr-randr and the **screenlock**
-    (physlock + `super+l`).
+10. **Extra tools**, each one can be refused: rofi and its emoji mode, the
+    notification daemon (`mako` / none), SpaceMono Nerd Font, browser (librewolf
+    / none). The bar is `charabar`, which the compositor starts with the values
+    from its own config, so it is not a separate question; the same goes for the
+    wallpaper.
+11. **Desktop extras** — power-profiles-daemon, wlr-randr, the **screen lock**
+    (`swaylock` on `super+Escape`) and **screenshots** (`grim` + `slurp`).
 
 **Services and packaging**
 
@@ -147,7 +148,7 @@ Three ready-made files live in [`examples/`](examples/):
 | File | What it installs |
 | --- | --- |
 | `answers-minimal.txt` | the smallest working system (no desktop, no FDE) |
-| `answers-desktop.txt` | EFISTUB + UKI + LUKS, bswc from the prebuilt overlay, thunar, physlock |
+| `answers-desktop.txt` | EFISTUB + UKI + LUKS, charawc from the prebuilt overlay, thunar, swaylock, grim |
 | `answers-luciole.txt` | the same desktop with **luciole** as file manager and portal file picker |
 
 Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
@@ -493,105 +494,141 @@ cache). There is no disk swap partition, in any configuration.
   user; `root` keeps `/bin/sh`.
 * `opendoas` with Chimera's default `/etc/doas.conf` (`permit persist :wheel`).
 * `foot` + `foot-terminfo`, exported as `TERMINAL` via
-  `/etc/profile.d/10-terminal.sh`, and used by the bswc config.
+  `/etc/profile.d/10-terminal.sh`, and used by the charawc bindings.
 
 ---
 
-## 10. Wayland stack (bswc)
+## 10. Wayland stack (charawc)
 
-bswc is a tiling compositor built on `swc`/`wld` (neuswc/neuwld forks), and it
-uses `neuipc` for its IPC. None of those are in the Chimera repositories, so
-there are two supported ways to get them:
+`charawc` is a tiling compositor built on `neuswc`/`neuwld`, with its IPC built
+in. Every piece is published as an `.apk` in this repository's `extra`
+category, so a normal install compiles nothing:
 
-### 10.1 From git (`DESKTOP_SOURCE=git`, default)
+| package | |
+| --- | --- |
+| `neuwld` | DRM/EGL layer. One build for every GPU: its gbm backend goes through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package, and `DRM_DRIVER` only chooses which backend to prefer |
+| `neuswc` | compositor toolkit, with the protocols this desktop needs: output management, layer shell with exclusive zones, session lock, idle notification, pointer constraints, input methods |
+| `charawc` | the compositor, plus `charabar` (the bar) and `charactl` (control client) |
 
-The installer builds, in order, inside the target:
+Nothing else has to be built: no `neuipc`, no separate bar, no wallpaper
+program, no screenshot helper with its own dependencies.
 
-1. `neuwld` — `https://git.sr.ht/~shrub900/neuwld`
-   (`meson setup build -Ddriver=<amdgpu|intel|nouveau>`).
-   The Alpine-era wayland.fyi guide tells AMD users to switch to the `amdgpu`
-   branch, but that guide is old: `main` is tried first and the fork's
-   `amdgpu` branch is only used if `main` does not know the driver.
-2. `neuswc` — `https://git.sr.ht/~shrub900/neuswc`
-3. `neuipc` — `https://codeberg.org/binkd/neuipc`
-4. `bswc` — `https://codeberg.org/binkd/bswc` (`bmake DERIVE=1`, i.e. pure
-   Wayland, no X11 bridge, static)
+### 10.1 One Lua file
 
-Everything is installed with `--prefix=/usr` so musl's default loader path
-finds the libraries without touching `/etc/ld-musl-*`.
+`~/.config/charawc/config.lua`, and it **returns** one table:
 
-Dependencies installed for the build: `wayland wayland-protocols libinput
-libxkbcommon pixman libdrm udev-libs mesa mesa-dri mesa-libgallium fontconfig
-freetype fonts-dejavu llvm-clang binutils bmake meson samurai pkgconf git`.
+```lua
+return {
+    mod = "logo",
 
-Afterwards the installer writes `~/.config/bswc/bswc.conf` (from the example,
-with the inline comments stripped: the bswc parser rejects them) and an
-executable `~/start-bswc.sh`. bswc searches `$XDG_CONFIG_HOME`, then
-`~/.config`, then `/etc`, and **uses the first file it finds** — there is no
-merge, so the whole config has to live in one file. The per-user file is the
-default because it is editable without root; the root account gets its own copy
-under `/root/.config/bswc/`.
+    appearance = {
+        wallpaper = { path = "/usr/share/backgrounds/bacher-erloest.png", mode = "fill" },
+    },
 
-```sh
-export XDG_RUNTIME_DIR=/run/user/$(id -u)
-mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
-export TERMINAL=foot MOZ_ENABLE_WAYLAND=1
-exec bswc
+    bar = {
+        enabled = true,
+        position = "top",
+        height = 28,
+        modules = { left = { "workspaces", "window" }, right = { "network", "clock" } },
+    },
+
+    tiling = { enabled = true, layout = "master", gaps = { inner = 10, outer = 10 } },
+
+    bindings = {
+        { key = "mod+Return", spawn = { "foot" } },
+        { key = "mod+q", action = "close" },
+    },
+}
 ```
 
-### `gaps` and the bar
+Two things about this file are worth knowing before editing it:
 
-`gaps` is the only inset bswc has, and it doubles as the space reserved for the
-bar: bswc tiles over the whole output and ignores the exclusive zone the bar
-requests through layer-shell. The bar sits at `1920x30+4+4`, so it covers the top
-34 pixels — with `set gaps 10` the windows slide underneath it.
+* **unknown settings are an error**, and **one unknown action rejects the whole
+  file** — the session then starts on the built-in defaults, which look exactly
+  like a working compositor with no bar and no wallpaper. Moving a window in the
+  tiling is `tile_move_left`, not `move_left`; there is no `move_left`.
+* because of the above, the installer validates the file with
+  `charawc -C -c config.lua` and reports what the compositor said. It reads the
+  output, not the exit status: `charawc -C` exits 0 while printing that it gave
+  up on the file.
 
-Keep `gaps` above the bar height (the default is 50; 40 is a good minimum if you
-want tight gaps). Changing the bar height means changing both:
-`MOJITO_HEIGHT` in `~/bin/bar.sh` and `set gaps` in `~/.config/bswc/bswc.conf`.
+Reload a change with `super+shift+r`. A file that fails to parse is reported and
+the running configuration is kept, so a bad edit cannot end the session.
 
-`swc` opens the DRM device directly, so the user needs `video`, `render` and
-`input` — that is why they are in the default `USER_GROUPS`. No seat manager
-(seatd/elogind) is required for swc-based compositors.
+### 10.2 The wallpaper, the bar and the tiling
 
-### 10.2 Building the stack yourself (cports templates)
+**The compositor draws the wallpaper itself**, through `libspng` — **PNG only**.
+The installer downloads a PNG (`/usr/share/backgrounds/bacher-erloest.png`) and
+only writes `appearance.wallpaper` when the file it has can load; otherwise the
+desktop is the solid `background` colour. There is no wallpaper program to
+configure and none to forget.
+
+**The bar is `charabar`**, a separate process the compositor starts, restarts
+and stops with the values it validated from the `bar` section. `exclusive = true`
+is what keeps windows out of the bar's strip: the tiling gaps are real insets,
+and they no longer have to reserve room for the bar. That is the bug the
+previous stack had — its compositor tiled over the whole output and ignored the
+exclusive zone, so the only way to keep windows out from under the bar was a gap
+bigger than the bar.
+
+**Tiling is per workspace** and off by default upstream; this installer turns it
+on with the `master` layout.
+
+### 10.3 Session, lock and screenshots
+
+`~/start-charawc.sh` runs `swc-launch charawc` on the tty, waits for the wayland
+socket, exports it, and then runs `~/.config/charawc/autostart.sh` — the file to
+edit for extra programs. It also starts a session D-Bus daemon, because `mako`
+and the portals need one and the compositor's own session entry is not used
+here.
+
+`swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
+groups for this part. `super+Escape` locks with `swaylock` — Chimera does not
+package `hyprlock`, and both speak the same `ext-session-lock` protocol that
+`charawc` implements. `super+p` grabs an area with `grim` + `slurp`, `Print`
+grabs the whole output.
+
+The compositor's log is `~/.config/charawc/log/charawc.log`, deliberately
+outside the runtime directory: a desktop that comes up blank is exactly the case
+where the log has to survive a reboot.
+
+### 10.4 Building the stack yourself (cports templates)
 
 `DESKTOP_SOURCE=cports` is **not** an install-time option: `cbuild` refuses to
 run as root and needs bubblewrap, so it cannot work inside the installer. The
-installer used to accept it and then die after writing ~5 GB to the disk; it now
-rejects it before touching anything and tells you what to do instead.
+installer rejects it before touching anything and says what to do instead.
 
 Two honest paths to a stack you can build and patch:
 
-1. **Install normally** (`DESKTOP_SOURCE=prebuilt` or `git`) and answer yes to
-   the *cports templates* question. The installer then leaves
-   `/usr/local/src/chimera-cports` (9 templates: bswc, neuswc, neuwld, neuipc,
-   mojito, wawa, pfetch, wallust), the `cports-build <pkg>` wrapper, and
-   `base-cbuild-host` (python, apk-tools, git, bubblewrap) in the system. After
-   the first boot, as your user:
+1. **Install normally** and answer yes to the *cports templates* question. The
+   installer leaves `/usr/local/src/chimera-cports` (the templates from this
+   repository: `charawc`, `neuswc`, `neuwld`, `booster`, `luciole`, `wallust`,
+   `pfetch`), the `cports-build <pkg>` wrapper and `base-cbuild-host` in the
+   system. After the first boot, as your user:
 
    ```sh
-   cports-build bswc
-   doas apk add --allow-untrusted ~/.cache/cports/packages/bswc-*.apk
+   cports-build charawc
+   doas apk add --allow-untrusted ~/.cache/cports/packages/extra/x86_64/charawc-*.apk
    ```
 
-   Nothing is compiled during the install; this is only a ready-to-use
-   packaging setup for later.
+   Nothing is compiled during the install; this is a ready-to-use packaging
+   setup for later.
 
 2. **Use the Chimera cports tree directly**, if you would rather work in the
-   official tree:
+   official one. The templates live in the `extra` category, which the tree does
+   not declare by default:
 
    ```sh
    git clone https://github.com/chimera-linux/cports ~/cports
-   cp -r cports/neuipc cports/bswc ~/cports/user/
-   cd ~/cports && ./cbuild user/neuipc && ./cbuild user/bswc
+   cp -r cports/extra/* ~/cports/extra/ && cp -r cports/main/* ~/cports/main/
+   printf '\n[build]\ncategories = main extra\n' >>~/cports/etc/config.ini
+   cd ~/cports && ./cbuild pkg extra/charawc
    ```
 
 **Should a normal install answer yes to the templates question?** No. If you
-only want the desktop, `DESKTOP_SOURCE=prebuilt` gives you the compiled `.apk`s
-with no toolchain and no compiling, and `git` builds everything during the
-install. The templates exist for when you want to change something (a patch to
-bswc, a different mojito build) and rebuild it yourself.
+only want the desktop, `DESKTOP_SOURCE=prebuilt` gives you the compiled
+packages with no toolchain and no compiling. The templates are for when you want
+to change something and rebuild it yourself.
 
 ---
 
@@ -680,7 +717,7 @@ their RSS suggests, because RSS counts every shared page once per process. The
 idle breakdown of a 6 GiB VM is:
 
 ```
-AnonPages    32 MB   the processes themselves (bswc is 17 MB of RSS)
+AnonPages    32 MB   the processes themselves (charawc is under 20 MB of RSS)
 Slab         63 MB   kernel objects, 48 MB unreclaimable
 Cached      157 MB   page cache, reclaimable
 VmallocUsed  32 MB   per-subsystem allocations
@@ -732,15 +769,17 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | root login over the serial console | verified: the installer writes `agetty-serial` when the cmdline has `ttyS0` |
 | two-phase install (`TWO_PHASE=yes`) | verified end to end: phase 1, reboot, `~/finish-chimera-setup.sh` (2m09s), reboot into the booster UKI |
 | Secure Boot, end to end | verified on the installed machine: `Setup Mode: ✓ Disabled`, `Secure Boot: ✓ Enabled`, `Vendor Keys: microsoft`, both UKIs in the `sbctl` database, `sbctl verify` clean (no ✗), and `BdsDxe: starting Boot0005 "Chimera Linux" … \EFI\Linux\chimera.efi` → `Enter passphrase` → `Unlocking...` |
-| bswc stack | verified with the prebuilt overlay: compositor, wallpaper, bar, rofi, thunar, librewolf |
-| `bswc` on a machine without a DRM render node | fails by design (`Could not determine render node path`); the installer now warns |
-| `SCREENLOCK=yes` (physlock) | verified: builds against elogind (`HAVE_SYSTEMD=0 HAVE_ELOGIND=1`), setuid bit set, PAM service in `/usr/lib/pam.d/physlock`, `super+l` bound; locking a VT shows `root: Password:` and it unlocks through `system-login` |
+| charawc stack | verified on an installed system (968 packages, `virtual-1` 1280x800 on virgl): `charawc 0.1_git20261014`, `neuswc` and `neuwld` from `/apk/extra`, the bar showing workspaces/`foot`/clock/network, `foot` tiled in master with 10 px gaps and clear of the bar, and the PNG wallpaper drawn by the compositor |
+| `charawc -C` on the generated config | verified: accepts the file; and the installer now reports what it prints, because the exit status is 0 even when the compositor falls back to its defaults |
+| `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
+| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs the compositor's session-lock protocol, which `charawc` implements, and has not been locked through end to end |
+| `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
 | `CPORTS_TEMPLATES=yes` | verified: templates in `/usr/local/src/chimera-cports`, `/usr/local/bin/cports-build`, and `base-cbuild-host` (the metapackage the cports Usage.md documents) added to the package list; a full `cports-build <pkg>` has not been run |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
 | tty1 autologin | verified: `boot.d/agetty` is enabled, so `autologin` actually starts a session (before, the unit was written but never linked in and the machine had no getty at all) |
-| `FILEMANAGER=luciole` | verified on an installed system: luciole 0.1.0 runs on musl under bswc (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole |
+| `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
 | `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL, so the base must not end in `/x86_64`; both a v2 (gzip) and a v3 (ADB) index now work |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
 | notifications | mako (dunst is X11-only here and could not start) |
@@ -761,10 +800,12 @@ context — there is no fallback at that layer:
 [swc:../libswc/swc.c:192] ERROR: Could not initialize video backend
 ```
 
-The *dumb* fallback only exists inside `neuwld`/`wld`
-(`wld_drm_create_context: Falling back to dumb DRM driver`), which is why a
-compositor built on **hmc/wld (luwm)** runs on a VM with plain virtio-gpu while
-**bswc/neuswc does not**. In QEMU, to get a render node:
+`charawc` itself now goes through `neuwld`'s gbm backend, which asks Mesa for
+the renderer instead of a fixed driver name — on a VM with virtio-gpu that is
+`virgl`, and it selects it by itself (`wld: EGL 1.5, GL renderer: virgl`,
+`selected DRM backend gbm`). The dumb fallback still exists inside
+`neuwld`/`wld` (`wld_drm_create_context: Falling back to dumb DRM driver`) for
+hardware with no working EGL. In QEMU, a render node comes from:
 
 ```xml
 <video>
@@ -927,23 +968,31 @@ PREBUILT_REPO=https://USER.github.io/REPO/apk/extra/x86_64
 ```
 
 With a valid index the installer adds the packages by name (`apk add neuwld
-neuswc neuipc bswc`), so `apk` records them and can upgrade them. The previous
+neuswc charawc`), so `apk` records them and can upgrade them. The previous
 overlay published an `APKINDEX.tar.gz` that was not even a gzip stream, which is
 why the old path had to list files through the GitHub API and install them by
 URL; that fallback is still there for repositories without a usable index.
 
-Packages are unsigned for now: `apk index` does not sign, and signing the index
-needs `abuild-sign`. The installer detects whether the index carries a signature
-and picks `--allow-untrusted` only when it does not.
+The repository index is signed in CI (`APK_SIGN_KEY` → `ci.rsa`, published at
+`/apk/keys/`), and the installer installs that key into the target before the
+first `apk add`, so packages verify as `signed repository`. If the key cannot be
+fetched it says so and falls back to `--allow-untrusted` rather than installing
+nothing.
 
 ## 17. Credits
 
 * [Chimera Linux](https://chimera-linux.org) — distribution, `chimera-bootstrap`,
   `dinit-chimera`, `console-setup`, docs.
 * [booster](https://github.com/anatol/booster) — initramfs generator.
+* [paddle1407's charawc](https://github.com/paddle1407/charawc) — the
+  compositor, its bar (`charabar`) and control client (`charactl`), plus the
+  neuswc / neuwld it is built on (a `swc`/`wld` fork, with the wayland protocols
+  this desktop needs).
 * binkd's [bswc](https://codeberg.org/binkd/bswc) and
-  [neuipc](https://codeberg.org/binkd/neuipc) — compositor and IPC.
-* shrub900's neuwld / neuswc — the `swc`/`wld` forks bswc builds on.
+  [neuipc](https://codeberg.org/binkd/neuipc) — the stack this one replaced;
+  the reasoning is in `docs/REVIEW.md`.
+* shrub900's neuwld / neuswc — the forks `bswc` was built on, which
+  paddle1407's tree descends from.
 * The old [wayland.fyi guide](https://thadathino.nekoweb.org/guides/waylandfyi_guide)
   for the build ordering and the musl quirks (`-Wno-implicit-function-declaration`,
   the gl function renames) — treated as hints, not as gospel.

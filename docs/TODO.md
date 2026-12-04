@@ -1,5 +1,13 @@
 # Estado do projeto
 
+> **Nota (stack trocada).** Este arquivo é registro de sessões. O desktop agora é
+> `charawc` — com `charabar` (barra) e `charactl` (controle), um único
+> `~/.config/charawc/config.lua`, wallpaper desenhado pelo compositor, `grim`+`slurp`
+> para captura e `swaylock` para lock. Não existem mais `bswc`, `neuipc`, `mojito`,
+> `wawa`, `swiv`, `chum`, `hst`, `physlock` nem `wallust` compilado com cargo.
+> As entradas abaixo que citam esses nomes descrevem o que havia **naquele
+> momento**; para o comportamento atual, `README.md` §10 e `site/stack.md`.
+
 Documento de estado, não diário. Substitui o antigo TODO cronológico, que
 mantinha como pendentes vários itens já implementados e testados (teste com
 `DESKTOP=yes`, config do bswc, cports, screenlock) e por isso enganava mais do
@@ -236,8 +244,9 @@ compositores que tomam o VT atual, como sway via libseat.
 arquivo gerado por outro passo tem que ser condicional — o `die` de um
 `ukify`/`booster`/`apk` não diz qual arquivo faltou.
 
-**A barra precisa de stdin.** O `mojito` imprime `setup done` e sai quando não
-recebe dados; `bar.sh | mojito -p -f 'monospace 10'` é a invocação correta.
+**A barra é processo filho do compositor.** `charabar` recebe um snapshot do
+`bar` já validado por `--settings` e é reiniciado quando essa seção muda; não há
+`bar.sh` nem stdin a alimentar.
 
 **`swaylock` não serve nesta stack.** 1.8 exige `ext-session-lock-v1` e 1.7 exige
 `wlr-input-inhibitor` junto com layer-shell; o neuswc tem layer-shell, não os
@@ -250,10 +259,11 @@ chimera-install.sh          instalador (sh/mksh, wizard + answer file, duas fase
 tools/check.sh              sh -n / mksh -n / shellcheck, guardas de estilo
 tools/qemu-test.py          harness de VM: instala, responde prompts, valida fim
 Makefile                    check, smoke, e2e, e2e-sb, clean
-cports/                     templates (bswc, neuswc, neuwld, neuipc, mojito,
-                            wawa, hst, pfetch, wallust) para cbuild
-extras/                     bar (mojito), rofi (tema + emoji), screenshots
-                            (chum/swcsnap) e wallust; ~/bin/audio é gerado
+cports/extra/               templates (charawc, neuswc, neuwld, booster,
+                            luciole, wallust, pfetch) para cbuild
+cports/main/                template da categoria extra
+extras/                     rofi (tema + emoji) e fontes; captura é grim+slurp,
+                            sem helper próprio; ~/bin/audio é gerado
                             pelo instalador, não fica aqui
 examples/answers-*.txt      answer files de exemplo (rastreados no git)
 local-test/                 answer files e scripts das minhas rodadas; ignorado
