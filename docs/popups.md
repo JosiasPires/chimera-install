@@ -210,3 +210,50 @@ compositor só posiciona popups; não há indício de que ele participe do crash
 O pacote já patcheia duas facilidades ausentes no libc++ do Chimera
 (`cports/extra/luciole/files/libcxx_compat.h`); um crash ao abrir um `GtkDropDown`
 precisa de backtrace do app antes de qualquer conclusão.
+
+## Reprodução em VM limpa (instalação nova, sem instrumentação)
+
+Feita numa instalação nova, com ponteiro injetado por `ydotool` (o clique do VNC
+não chega à aplicação nesta VM — ver "Armadilhas" no fim).
+
+- clique direito no meio da página: a janela **ganha foco** (o título na barra
+  muda), e **nenhum pixel de menu aparece** em lugar nenhum da tela;
+- `charactl list_windows` continua com 2 janelas: **não** há toplevel novo;
+- `WAYLAND_DEBUG` no cliente: `get_popup` = 0 — **não** há `xdg_popup`;
+- no instante do clique nascem **2 subsurfaces**, filhas da superfície `#50`,
+  posicionadas em `(-200, -200)` e `(-198, -198)`.
+
+## O compositor desenha subsurface corretamente (teste controlado)
+
+Cliente mínimo escrito para isolar isso: um toplevel 600x400 branco com borda
+azul e uma subsurface 200x100 vermelha com borda amarela, offset configurável.
+
+| offset da filha | resultado na tela |
+|---|---|
+| `(100, 100)` (dentro do pai) | vermelho em `106,106`–`293,193` — exato |
+| `(650, 40)` (fora do pai) | desenhada, mas **cortada em x=708** |
+
+`x=708` é a borda da janela vizinha (o LibreWolf começa em 709). Ou seja: a
+filha é desenhada **fora dos limites do pai**, sem clipping pelo pai — mas fica
+**abaixo das janelas que estão acima do pai na ordem de empilhamento**.
+
+Isso é o comportamento esperado do protocolo: uma subsurface é composta junto
+com o pai e herda o lugar do pai na pilha. E é exatamente o sintoma relatado:
+"o menu fica **debaixo da janela**". Uma aplicação que desenhe menu como
+subsurface que ultrapassa o retângulo do pai vai ter o menu coberto pela janela
+vizinha, sempre.
+
+## Armadilhas de método (custaram vários ciclos)
+
+- **Clique do VNC não chega à aplicação** nesta VM: `vncdo move/click` não
+  produz efeito nenhum (teclado funciona). Solução: `ydotool` com daemon
+  (`ydotoold`) iniciado por serviço dinit **antes** do compositor — o charawc
+  não pega dispositivos de entrada em hotplug.
+- **Sintaxe do `ydotool mousemove`**: é `mousemove -a -x N -y N` (flags), não
+  posição solta depois de `-a`.
+- **`pkill -f librewolf` via SSH mata a própria sessão** (o padrão aparece na
+  linha de comando do ssh). Usar `pkill -x`.
+- **O log do compositor é append**: zerar antes de cada medição, senão se lê
+  linha de sessão antiga.
+- **`grep -a` em binário no Chimera pode devolver 0** mesmo com a string
+  presente; conferir por md5 contra o build local.
