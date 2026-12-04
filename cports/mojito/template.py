@@ -2,7 +2,7 @@
 # wld.pc upstream nao os puxa sozinho (ver GUIDE.md).
 pkgname = "mojito"
 pkgver = "0.1_git20260830"
-pkgrel = 0
+pkgrel = 1
 build_style = "makefile"
 make_cmd = "gmake"
 make_build_args = ["PKGS=wayland-client wld pixman-1 fontconfig libdrm"]
