@@ -20,6 +20,11 @@ on:
   pull_request:
     paths: ["site/**", "cports/**", "tools/**"]
   workflow_dispatch:
+    inputs:
+      rebuild_all:
+        description: "Rebuild every package instead of reusing the published ones"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -193,8 +198,18 @@ jobs:
       # depends on it. A successful download is reused from here.
       - uses: actions/cache@v4
         with:
-          path: cports/sources
-          key: cports-sources-${{ hashFiles('cports/**/template.py') }}
+          # sources: the tarballs, kept because the forges rate limit the shared
+          # runner IP. bldroot: the chroot with every makedepend installed
+          # through apk, which otherwise costs a couple of minutes per run --
+          # luciole pulls GTK4, libc++ and friends, and installs them again on
+          # every single push. cbuild updates the root in place, so a stale one
+          # is corrected, not trusted.
+          path: |
+            cports/sources
+            cports/bldroot
+          key: cports-${{ env.CPORTS_REF }}-${{ hashFiles('cports/**/template.py') }}
+          restore-keys: |
+            cports-${{ env.CPORTS_REF }}-
 
       - name: bootstrap cbuild
         working-directory: cports
@@ -234,6 +249,46 @@ jobs:
             fi
           done
 
+
+      - name: reuse the published packages that did not change
+        # luciole takes about eight minutes of the ten this job spends building,
+        # and it is rebuilt on every push even when its template did not move.
+        # A package whose template and patches hash the same as the one recorded
+        # in the published manifest is downloaded back instead of rebuilt; the
+        # manifest also records the cports ref, so a base system change forces a
+        # real rebuild of everything.
+        working-directory: cports
+        env:
+          SITE: https://josiaspires.github.io/chimera-install/apk
+        run: |
+          mkdir -p packages/extra/x86_64
+          : > /tmp/reused.txt
+          if [ "${{ inputs.rebuild_all }}" = "true" ]; then
+            echo "::notice title=reuse::rebuild_all requested, building everything"
+            exit 0
+          fi
+          curl -fsSL "$SITE/build-manifest.txt" -o /tmp/manifest.old || {
+            echo "::notice title=reuse::no manifest published yet, building everything"
+            exit 0
+          }
+          _ref_old=$(sed -n 's/^ref\t//p' /tmp/manifest.old | head -1)
+          if [ "$_ref_old" != "$CPORTS_REF" ]; then
+            echo "::notice title=reuse::cports ref moved ($_ref_old -> $CPORTS_REF), building everything"
+            exit 0
+          fi
+          for dir in ../overlay/cports/extra/*/; do
+            _pkg=$(basename "$dir")
+            [ -f "$dir/template.py" ] || continue
+            _hash=$(cat "$dir/template.py" "$dir"/patches/* 2>/dev/null | sha256sum | cut -d' ' -f1)
+            _rec=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $2"\t"$3}' /tmp/manifest.old)
+            [ -n "$_rec" ] || continue
+            [ "${_rec%%\t*}" = "$_hash" ] || continue
+            _file=${_rec#*\t}
+            if curl -fsSL "$SITE/extra/x86_64/$_file" -o "packages/extra/x86_64/$_file"; then
+              echo "::notice title=reused::$_pkg ($_file)"
+              printf '%s ' "$_pkg" >> /tmp/reused.txt
+            fi
+          done
 
       - name: build
         working-directory: cports
@@ -285,7 +340,13 @@ jobs:
           echo "build order: $order"
           failed=""
           verbose_done=""
+          reused=$(cat /tmp/reused.txt 2>/dev/null || true)
           for pkg in $order; do
+            case " $reused " in
+              *" $pkg "*)
+                echo "=== extra/$pkg (reused: template and patches unchanged)"
+                continue ;;
+            esac
             echo "=== extra/$pkg"
             # one invocation per package: a failure must not hide the others, and
             # the reason is surfaced as an annotation so it is readable without
@@ -368,6 +429,28 @@ jobs:
             echo "::warning title=no key published::looked for ${KEYP:-<empty>}.pub"
           fi
           apk adbdump ../public/apk/extra/x86_64/APKINDEX.tar.gz | head -5
+
+      - name: record what was built
+        # The next run reads this to decide what it can download back instead of
+        # rebuilding. It carries the cports ref so that a base system move
+        # invalidates every package at once.
+        working-directory: cports
+        run: |
+          {
+            printf 'ref\t%s\n' "$CPORTS_REF"
+            for dir in ../overlay/cports/extra/*/; do
+              _pkg=$(basename "$dir")
+              [ -f "$dir/template.py" ] || continue
+              _hash=$(cat "$dir/template.py" "$dir"/patches/* 2>/dev/null | sha256sum | cut -d' ' -f1)
+              _pn=$(sed -n 's/^pkgname *= *"\(.*\)"/\1/p' "$dir/template.py")
+              _pv=$(sed -n 's/^pkgver *= *"\(.*\)"/\1/p' "$dir/template.py")
+              _pr=$(sed -n 's/^pkgrel *= *\([0-9]*\).*/\1/p' "$dir/template.py")
+              _file="${_pn:-$_pkg}-${_pv}-r${_pr:-0}.apk"
+              [ -f "packages/extra/x86_64/$_file" ] || continue
+              printf '%s\t%s\t%s\n' "$_pkg" "$_hash" "$_file"
+            done
+          } > ../public/apk/build-manifest.txt
+          cat ../public/apk/build-manifest.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
