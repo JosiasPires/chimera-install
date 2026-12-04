@@ -36,23 +36,25 @@ works but leaves them untracked.
 
 {{PACKAGES}}
 
-### neuwld and the AMD backend
+### neuwld and the GPUs
 
-`neuwld` from the `main` branch implements the **intel** and **nouveau**
-backends. On an AMD GPU there is no accelerated path: `neuwld` falls back to the
-*dumb* DRM driver, so the compositor starts but draws in software. The
-`notjustamdgpu` branch adds the amdgpu backend, and it is published as a second
-package rather than replacing the first:
+There is **one** `neuwld`, and it works on every GPU. Its first backend is
+`gbm`, which asks Mesa for a renderer instead of naming a driver: on a virtual
+machine it gets `virgl`, on AMD `radeonsi`, on Intel `iris` — the same package,
+no variant to pick.
 
-```sh
-doas apk add neuwld-amd
+```
+wld: EGL 1.5, GL renderer: virgl (AMD Radeon Graphics (radeonsi, renoir, ACO, ...))
+wld: selected DRM backend gbm
 ```
 
-`neuwld-amd` declares `provides = neuwld` (so `neuswc`, `neuipc`, `mojito`,
-`chum`, `swiv` and `bswc` are satisfied) and `replaces = neuwld` (so it can take
-its files). The installer selects it when the GPU reports vendor `0x1002`, or
-when you answer `amdgpu` to the GPU driver question; `auto` reads
-`/sys/class/drm/*/device/vendor`.
+If `gbm` cannot get a context, `neuwld` falls back to the `intel` and `nouveau`
+backend names, and only then to the *dumb* DRM driver — which still draws, in
+software, so a machine without working EGL is slow instead of dead.
+
+The GPU question in the wizard (`auto`, `amdgpu`, `intel`, `nouveau`) only picks
+which backend to *prefer*, through `WLD_DRM_DRIVER`; `auto` lets `gbm` decide.
+`WLD_DRM_NO_<NAME>` disables one by name.
 
 ### luciole and libc++
 

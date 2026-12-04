@@ -1,0 +1,141 @@
+# Popups do `xdg-shell` não aparecem (`charawc` / `neuswc`)
+
+Estado: **investigado, não corrigido.** Um menu de contexto de aplicação Wayland
+(ex.: clique direito no LibreWolf) não é desenhado em lugar nenhum da tela.
+
+## Sintoma relatado
+
+- LibreWolf: o menu de clique direito "fica debaixo da janela".
+- Luciole: o app fecha ao abrir certos menus (esse é outro problema, do próprio
+  aplicativo — ver o fim).
+
+## Como foi reproduzido
+
+VM do `tools/qemu-test.py` instalada com `SSHD=yes`, `FILEMANAGER=luciole`,
+`BROWSER=librewolf`. Depois de entrar por SSH:
+
+```sh
+export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
+WAYLAND_DEBUG=1 librewolf about:blank >/tmp/lwdbg.log 2>&1 &
+# clique direito via VNC na janela do browser
+charactl list_windows      # continua com 2 janelas: foot e librewolf
+```
+
+## Evidência
+
+1. **É um `xdg_popup`, não um toplevel.** `charactl list_windows` não ganha
+   entrada nova quando o menu abre, e o log do cliente mostra
+   `xdg_surface#NN.get_popup(new id xdg_popup#…, xdg_surface#…, xdg_positioner#…)`.
+   Ou seja: não é o tiling transformando o menu numa janela.
+
+2. **O compositor configura o popup com coordenadas plausíveis.**
+
+   ```
+   xdg_positioner#73.set_size(296, 215)
+   xdg_positioner#73.set_anchor_rect(290, 460, 1, 1)
+   xdg_positioner#73.set_offset(-2, -2)
+   xdg_positioner#73.set_anchor(8)      # bottom_right
+   xdg_positioner#73.set_gravity(8)     # bottom_right
+   xdg_positioner#73.set_constraint_adjustment(63)
+   ———
+   xdg_popup#46.configure(-8, 459, 296, 215)     # clique no meio da janela: flip para a esquerda
+   xdg_popup#81.configure(9, 259, 296, 231)      # clique perto da borda esquerda: sem flip
+   ```
+
+   O `x = -8` do primeiro caso sai da matemática correta do positioner
+   (`anchor_x + 1 - 2 - width`), e explica por que o menu "vaza" para a esquerda
+   da janela quando a tela não tem espaço à direita. Não é erro de cálculo.
+
+3. **O cliente desenha.** O log do LibreWolf mostra o buffer indo para a
+   superfície do popup e o commit:
+
+   ```
+   -> wl_surface#51.attach(wl_buffer#80, 0, 0)
+   -> wl_surface#51.commit()
+   ```
+
+4. **Nada aparece na tela.** Comparação pixel a pixel da tela com o menu fechado
+   e aberto (mesma sessão, mesmas janelas):
+
+   ```
+   colunas com mudança: 10, 697, 708  (bordas das janelas, ring de foco)
+   nenhuma região com tamanho de menu
+   ```
+
+   Nada em 296×231, nada de 8 px na borda, nada fora da tela. Trocar de workspace
+   e voltar (repaint completo) também não revela o popup — **não é dano perdido**.
+
+## O que o código mostra
+
+`libswc` mostra uma view quando o pai fica visível:
+
+```c
+/* compositor.c */
+void compositor_view_set_parent(struct compositor_view *view, struct compositor_view *parent)
+{
+        ...
+        if (parent->visible) compositor_view_show(view);
+}
+```
+
+e o popup chama exatamente isso na colocação, **antes de ter buffer**
+(`xdg_shell.c`, `xdg_popup_place`):
+
+```c
+popup->view->always_top = parent->always_top;
+compositor_view_set_stack_layer(popup->view, parent->stack_layer, true);
+view_move(...);
+compositor_view_set_parent(popup->view, parent);
+```
+
+Em `view_show()` o buffer só é exigido de **subsurfaces**:
+
+```c
+subsurface = view->surface ? view->surface->subsurface : NULL;
+if (subsurface) { if (!subsurface->added || !view->base.buffer) return; }
+...
+view->visible = true;
+update_extents(view);        /* zero, ainda não há buffer */
+update_view_screens(view);   /* máscara vazia */
+```
+
+E `xdg_shell.c` **nunca** chama `compositor_view_show`/`compositor_view_hide`
+para um popup — os únicos `view_show` do tree estão em `subsurface.c`,
+`layer_shell.c`, `text_input.c`, `drag.c`, `window.c` e `session_lock.c`.
+
+Já descartado:
+
+- **empilhamento** — popups entram como filhas acima do pai
+  (`restore_view_children`), e a falta de desenho é total, não parcial;
+- **toplevel azulejado** — `charactl list_windows` não muda;
+- **dano perdido** — repaint completo não revela;
+- **posição errada** — não há pixels do menu em nenhum lugar da tela.
+
+Conclusão: a view do popup é criada, posicionada e configurada, o cliente manda
+o buffer, e a view nunca entra no desenho. O caminho mais provável é a ordem em
+`compositor_view_set_parent`/`view_show` acima: a view é marcada visível com
+`extents` vazios e nada a reavalia quando o buffer chega.
+
+## Próximo passo, se for mexer
+
+Patch em `libswc` (o template do `neuswc` em `cports/extra/neuswc/`, com o
+patch em `files/`), não em `charawc`:
+
+1. em `view_show()`, exigir buffer também quando a view tem pai e não é janela
+   (espelhando o caso da subsurface);
+2. reavaliar a visibilidade quando o buffer chega — o lugar natural é o fim de
+   `attach()` em `compositor.c`, ou um `popup_update_visibility()` chamado no
+   commit da superfície, como `subsurface_update_visibility()` já faz.
+
+Cada tentativa custa um build do `neuswc` (`cbuild pkg extra/neuswc`, ~2 min),
+um `apk add --force-overwrite` na VM e um reboot para a sessão subir com a
+biblioteca nova — e a verificação é a comparação de pixels descrita acima.
+
+## O crash do Luciole é outra coisa
+
+`settings.toml: cannot inspect base configuration` vem da camada de configuração
+do próprio Luciole, e os menus que derrubam o app são popovers GTK4 dele. O
+compositor só posiciona popups; não há indício de que ele participe do crash.
+O pacote já patcheia duas facilidades ausentes no libc++ do Chimera
+(`cports/extra/luciole/files/libcxx_compat.h`); um crash ao abrir um `GtkDropDown`
+precisa de backtrace do app antes de qualquer conclusão.
