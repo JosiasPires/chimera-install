@@ -3,6 +3,26 @@
 Estado: **investigado, não corrigido.** Um menu de contexto de aplicação Wayland
 (ex.: clique direito no LibreWolf) não é desenhado em lugar nenhum da tela.
 
+## Correção importante: o menu é subsurface, não popup
+
+A primeira leitura deste documento tratava o menu como `xdg_popup`. **Está
+errado.** Rodando o LibreWolf com `WAYLAND_DEBUG=1` e clicando com o botão
+direito, a contagem no log do cliente é:
+
+```
+get_popup: 0
+get_subsurface: 2
+```
+
+Ou seja: o LibreWolf desenha o menu de contexto como **subsurface da própria
+janela**, e não cria `xdg_popup` nenhum. Todo o caminho de `xdg_shell.c` que
+este documento investigou nunca é exercitado por esse menu — o que explica por
+que nenhuma instrumentação de popup disparava.
+
+O que continua valendo do material abaixo: o `configure` do popup (que veio de
+outra janela/aplicativo), a prova de que nada é pintado na tela, e a técnica de
+comparação de pixels.
+
 ## Sintoma relatado
 
 - LibreWolf: o menu de clique direito "fica debaixo da janela".
@@ -144,6 +164,28 @@ O que sobrou como suspeita: `surface->view` dessas superfícies não está
 apontando para a view do popup no momento do commit (as duas condições que a
 instrumentação testava). É o próximo ponto a olhar, e o caminho barato é logar
 em `commit()` sem filtro, imprimindo `surface` e `surface->view`.
+
+## Instrumentação do caminho de subsurface
+
+Patch em `commit()`, no flush de filhos sincronizados e em
+`subsurface_update_visibility()`, com um clique direito no LibreWolf:
+
+```
+popupdbg: ssv sub=0x…e7160 added=1 parentvis=1 buf=0x…81a20   (dezenas de vezes)
+popupdbg: ssv sub=0x…e8120 added=1 parentvis=1 buf=0
+```
+
+O subsurface que carrega conteúdo fica `added=1`, `parent_view` visível e **com
+buffer** — ou seja, `compositor_view_show()` é chamado. Os outros ficam com
+`added=1` e `buf=0` (correto: ainda vazios).
+
+Conclusão: a lógica de visibilidade de subsurface **não** está obviamente
+quebrada. Se o menu não aparece com esse estado, o suspeito passa a ser o
+caminho de desenho de views filhas (clip/posição/ordem), não a visibilidade.
+
+Ressalva honesta: essa medição foi feita numa sessão em que o LibreWolf já
+estava instável (diálogo de "closed unexpectedly"), então ela precisa ser
+repetida numa instalação limpa antes de virar conclusão.
 
 ## Próximo passo, se for mexer
 
