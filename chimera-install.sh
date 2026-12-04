@@ -3973,126 +3973,186 @@ install_wallpaper() {
 
 finish_wayland_stack() {
     # charawc keeps one Lua file per user: $XDG_CONFIG_HOME/charawc/config.lua,
-    # else ~/.config/charawc/config.lua. What the old stack spread over
-    # bswc.conf + ~/bin/bar.sh + wawa + a screenshot helper lives here: the bar
-    # is started by the compositor itself (bar.enabled), the wallpaper is drawn
-    # by the compositor, and the binds below call grim, slurp and swaylock.
-    _h=""
-    if [ -n "$USER_NAME" ]; then
-        _h=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
-    fi
-    [ -n "$_h" ] || _h=/root
+    # else ~/.config/charawc/config.lua. The file *returns* a table -- a bare
+    # `mod = "logo"` at the top level is not merged, it is ignored along with
+    # everything else, and the session starts on the built-in defaults (one
+    # yellow ring, no bar, no wallpaper), which looks like a half-installed
+    # desktop rather than a broken config.
     _conf="$_h/.config/charawc/config.lua"
     mkdir -p "$TARGET$(dirname "$_conf")"
+
+    # charawc loads the wallpaper through libspng: PNG only. The default
+    # wallpaper is a JPEG, so it is converted here when something can do it and
+    # left out of the config when nothing can -- the desktop is then the solid
+    # background colour instead of a silent no-op pointing at a file that will
+    # never load.
+    _wppic=""
+    if [ -n "$WALLPAPER_FILE" ] && [ -f "$TARGET$WALLPAPER_FILE" ]; then
+        case $WALLPAPER_FILE in
+            *.png|*.PNG) _wppic=$WALLPAPER_FILE ;;
+            *)
+                _wpbase=${WALLPAPER_FILE%.*}
+                if tchroot "command -v magick >/dev/null 2>&1 ||
+                            command -v convert >/dev/null 2>&1"; then
+                    _conv=magick
+                    tchroot "command -v magick >/dev/null 2>&1" || _conv=convert
+                    if tchroot "$_conv '$WALLPAPER_FILE' '$_wpbase.png'"; then
+                        _wppic="$_wpbase.png"
+                        info "wallpaper converted to PNG for charawc: $_wppic"
+                    else
+                        warn "could not convert $WALLPAPER_FILE to PNG; no wallpaper"
+                    fi
+                else
+                    warn "no ImageMagick: charawc needs PNG and the wallpaper is ${WALLPAPER_FILE##*.}"
+                fi
+                ;;
+        esac
+    fi
+
     cat >"$TARGET$_conf" <<EOLUA
 -- written by chimera-install: charaWC configuration
--- Reload in place with super+shift+r. Every key is optional; CONFIG.md in the
--- charawc repository documents the whole set.
+-- The file returns one table; unknown settings are an error, so a typo is
+-- reported with its line. Reload with super+shift+r (keeps the session up).
+return {
+    mod = "logo",
 
-mod = "logo"
+    appearance = {
+        cursor = { theme = "Adwaita", size = 24 },
+        rings = {
+            { width = 1, focused = "#D8A657", unfocused = "#3C3836" },
+        },
+EOLUA
+    if [ -n "$_wppic" ]; then
+        cat >>"$TARGET$_conf" <<EOLUA
+        wallpaper = {
+            path = "$_wppic",
+            mode = "fill",
+            background = "#282828",
+        },
+EOLUA
+    fi
+    cat >>"$TARGET$_conf" <<'EOLUA'
+    },
 
-appearance = {
-    cursor = { theme = "Adwaita", size = 24 },
-    wallpaper = {
-        path = "$WALLPAPER_FILE",
-        mode = "fill",
+    -- the bar is a separate program (charabar) that charaWC starts, stops and
+    -- restarts with the session, given the values it validated here
+    bar = {
+        enabled = true,
+        position = "top",
+        layer = "top",
+        exclusive = true,
+        height = 28,
+        padding = 8,
+        spacing = 8,
         background = "#282828",
+        foreground = "#D4BE98",
+        accent = "#D8A657",
+        muted = "#7C6F64",
+        modules = {
+            left = { "workspaces", "window" },
+            right = { "network", "clock" },
+        },
+        clock = { format = "%H:%M, %d/%m/%Y", interval = 30 },
     },
-}
 
--- the bar is a separate program (charabar) that charaWC starts and stops with
--- the session, passing the values validated here
-bar = {
-    enabled = true,
-    position = "top",
-    height = 28,
-    background = "#282828",
-    foreground = "#D4BE98",
-    accent = "#D8A657",
-    modules = {
-        left = { "workspaces", "window" },
-        right = { "network", "clock" },
+    -- charaWC floats by default; this desktop tiles. gaps are real insets and
+    -- the bar keeps windows out through its exclusive zone, so the outer gap no
+    -- longer has to make room for it (that is what the old stack got wrong).
+    tiling = {
+        enabled = true,
+        layout = "master",
+        gaps = { inner = 10, outer = 10 },
+        smart_gaps = false,
+        master = { count = 1, ratio = 55, side = "left" },
+        resize_step = 40,
+        insert = "after_focus",
     },
-    clock = { format = "%H:%M, %d/%m/%Y", interval = 30 },
-}
 
--- charaWC floats by default; this desktop tiles. gaps are real insets and the
--- bar reserves its own strip through the layer-shell exclusive zone, so the
--- outer gap no longer has to make room for it (that is what bswc got wrong).
-tiling = {
-    enabled = true,
-    layout = "master",
-    gaps = { inner = 10, outer = 10 },
-    smart_gaps = false,
-    master = { count = 1, ratio = 55, side = "left" },
-    resize_step = 40,
-}
+    bindings = {
+EOLUA
 
-bindings = {
-    { key = "mod+Return", spawn = { "foot" } },
-    { key = "mod+t", spawn = { "foot" } },
-    { key = "mod+q", action = "close" },
-    { key = "mod+shift+q", action = "quit" },
-    { key = "mod+f", action = "maximize" },
-    { key = "mod+shift+f", action = "fullscreen" },
-    { key = "mod+h", action = "focus_left" },
-    { key = "mod+l", action = "focus_right" },
-    { key = "mod+k", action = "focus_up" },
-    { key = "mod+j", action = "focus_down" },
-    { key = "mod+shift+h", action = "move_left" },
-    { key = "mod+shift+l", action = "move_right" },
-    { key = "mod+shift+r", action = "reload" },
-    { key = "mod+shift+t", action = "tile_workspace" },
-    { key = "mod+space", action = "tile" },
+    cat >>"$TARGET$_conf" <<'EOLUA'
+        { key = "mod+Return", spawn = { "foot" } },
+        { key = "mod+t", spawn = { "foot" } },
+        { key = "mod+q", action = "close" },
+        { key = "mod+shift+q", action = "quit" },
+        { key = "mod+f", action = "maximize" },
+        { key = "mod+shift+f", action = "fullscreen" },
+        { key = "mod+m", action = "minimize" },
+        { key = "mod+n", action = "restore" },
+        { key = "mod+c", action = "center" },
+        { key = "mod+h", action = "focus_left" },
+        { key = "mod+l", action = "focus_right" },
+        { key = "mod+k", action = "focus_up" },
+        { key = "mod+j", action = "focus_down" },
+        { key = "mod+shift+h", action = "move_left" },
+        { key = "mod+shift+l", action = "move_right" },
+        { key = "mod+shift+r", action = "reload" },
+        { key = "mod+shift+t", action = "tile_workspace" },
+        { key = "mod+space", action = "tile" },
 EOLUA
 
     if [ "$ROFI" = yes ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-    { key = "mod+d", spawn = { "rofi", "-show", "drun" } },
-    { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
+        { key = "mod+d", spawn = { "rofi", "-show", "drun" } },
+        { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
 EOLUA
     fi
     if [ "$ROFI" = yes ] && [ "$ROFI_EMOJI" = yes ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-    { key = "mod+period", spawn = { "rofi", "-modi", "emoji:~/.local/bin/rofi-emoji", "-show", "emoji" } },
+        { key = "mod+period", spawn = { "rofi", "-modi", "emoji:~/.local/bin/rofi-emoji", "-show", "emoji" } },
 EOLUA
     fi
     case $FILEMANAGER in
         thunar)
             cat >>"$TARGET$_conf" <<'EOLUA'
-    { key = "mod+e", spawn = { "thunar" } },
+        { key = "mod+e", spawn = { "thunar" } },
 EOLUA
             ;;
         luciole)
             cat >>"$TARGET$_conf" <<'EOLUA'
-    { key = "mod+e", spawn = { "luciole" } },
+        { key = "mod+e", spawn = { "luciole" } },
 EOLUA
             ;;
     esac
     if [ "$SCREENSHOT" = grim ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-    { key = "mod+p", spawn = { "sh", "-c", "~/.local/bin/screenshot-area.sh" } },
-    { key = "Print", spawn = { "sh", "-c", "~/.local/bin/screenshot-full.sh" } },
+        { key = "mod+p", spawn = { "sh", "-c", "~/.local/bin/screenshot-area.sh" } },
+        { key = "Print", spawn = { "sh", "-c", "~/.local/bin/screenshot-full.sh" } },
 EOLUA
     fi
     if [ "$LOCKER" = swaylock ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-    { key = "mod+Escape", spawn = { "swaylock", "-f" } },
+        { key = "mod+Escape", spawn = { "swaylock", "-f" } },
 EOLUA
     fi
     {
-        printf '\n'
         for _w in 1 2 3 4 5; do
-            printf '    { key = "mod+%s", action = "workspace", args = { %s } },\n' "$_w" "$_w"
-            printf '    { key = "mod+shift+%s", action = "move_workspace", args = { %s } },\n' "$_w" "$_w"
+            printf '        { key = "mod+%s", action = "workspace", args = { %s } },\n' "$_w" "$_w"
+            printf '        { key = "mod+shift+%s", action = "move_workspace", args = { %s } },\n' "$_w" "$_w"
         done
-        printf '}\n\n'
-        printf -- '-- started with the session, stopped with it\n'
-        printf 'exec_once = {\n'
-        [ "$NOTIFIER" = mako ] && printf '    { "mako" },\n'
+        printf '    },\n\n'
+        printf '    -- runs once when the session starts; exec would run on every reload\n'
+        printf '    exec_once = {\n'
+        [ "$NOTIFIER" = mako ] && printf '        { "mako" },\n'
+        printf '    },\n'
         printf '}\n'
     } >>"$TARGET$_conf"
+
     chmod 644 "$TARGET$_conf"
+
+    # charawc validates as it loads and treats an unknown key as an error, which
+    # is exactly what caught a config that looked fine and did nothing: the whole
+    # table was ignored because it was not returned. Ask the compositor itself.
+    if tchroot "command -v charawc >/dev/null 2>&1"; then
+        if _cfgout=$(tchroot_out "charawc -C -c '$_conf' 2>&1"); then
+            info "config.lua accepted by charawc -C"
+        else
+            warn "charawc rejected the generated config:"
+            printf '%s\n' "$_cfgout" | sed 's/^/    /' >&2
+        fi
+    fi
+
     info "charawc config: $_conf (user $_user)"
 
     # the session launcher: swc-launch takes the DRM device and the VT, so this
@@ -4115,6 +4175,23 @@ export XDG_RUNTIME_DIR
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
 export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=charawc
+
+# A session bus: mako, the portals and anything else built on D-Bus fail to
+# connect without one, and the compositor does not start it (its own
+# charawc-session entry does, and this launcher replaces that entry).
+_bus_pid=""
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-daemon >/dev/null 2>&1; then
+    _bus=$(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>/dev/null)
+    DBUS_SESSION_BUS_ADDRESS=$(printf '%s\n' "$_bus" | sed -n 1p)
+    _bus_pid=$(printf '%s\n' "$_bus" | sed -n 2p)
+    export DBUS_SESSION_BUS_ADDRESS
+    [ -n "$_bus_pid" ] && trap '[ -n "$_bus_pid" ] && kill "$_bus_pid" 2>/dev/null' EXIT
+    command -v dbus-update-activation-environment >/dev/null 2>&1 &&
+        dbus-update-activation-environment --systemd \
+            DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null || true
+fi
 
 if ! ls /dev/dri/card* >/dev/null 2>&1; then
     echo "no /dev/dri/card*: charaWC needs a DRM device."
