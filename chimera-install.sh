@@ -66,12 +66,16 @@ DESKTOP_SOURCE="git"     # git|cports
 CPORTS=""                # path to a cports checkout (for DESKTOP_SOURCE=cports)
 EXTRA_PKGS=""
 TERMINAL_EMU="foot"
-WALLPAPER_URL="https://upload.wikimedia.org/wikipedia/commons/2/27/Rudolf_Bacher_-_Erl%C3%B6st_-_222_-_%C3%96sterreichische_Galerie_Belvedere.jpg"
+# charawc draws the wallpaper with libspng, and libspng reads PNG. Wikimedia
+# serves this painting as a JPEG, so a PNG rendered from it is published beside
+# the packages: the install then downloads a file the compositor can actually
+# load, instead of one it silently refuses.
+WALLPAPER_URL="https://josiaspires.github.io/chimera-install/wallpapers/bacher-erloest.png"
 # photo used by the rofi theme (dotfiles); optional, the theme copes without it
 ROFI_IMAGE_URL="https://raw.githubusercontent.com/JosiasPires/dotfiles/main/.config/rofi/images/brejo.jpg"
 # pinned: the font is a release asset, not an apk
 SPACEMONO_URL="https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/SpaceMono.zip"
-WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.jpg"
+WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.png"
 
 YES=0
 ANSWERS=""
@@ -4053,6 +4057,8 @@ EOLUA
             right = { "network", "clock" },
         },
         clock = { format = "%H:%M, %d/%m/%Y", interval = 30 },
+        -- the bar's module shows nine by default; the binds here use five
+        workspaces = { count = 5, format = "%n" },
     },
 
     -- charaWC floats by default; this desktop tiles. gaps are real insets and
@@ -4085,11 +4091,20 @@ EOLUA
         { key = "mod+l", action = "focus_right" },
         { key = "mod+k", action = "focus_up" },
         { key = "mod+j", action = "focus_down" },
-        { key = "mod+shift+h", action = "move_left" },
-        { key = "mod+shift+l", action = "move_right" },
+        -- moving a window inside the tiling is tile_move_*, not move_*: there is
+        -- no move_left, and one unknown action rejects the whole file
+        { key = "mod+shift+h", action = "tile_move_left" },
+        { key = "mod+shift+l", action = "tile_move_right" },
+        { key = "mod+shift+k", action = "tile_move_up" },
+        { key = "mod+shift+j", action = "tile_move_down" },
+        { key = "mod+ctrl+h", action = "tile_resize_left" },
+        { key = "mod+ctrl+l", action = "tile_resize_right" },
+        { key = "mod+ctrl+k", action = "tile_resize_up" },
+        { key = "mod+ctrl+j", action = "tile_resize_down" },
+        { key = "mod+o", action = "tile_promote" },
         { key = "mod+shift+r", action = "reload" },
         { key = "mod+shift+t", action = "tile_workspace" },
-        { key = "mod+space", action = "tile" },
+        { key = "mod+space", action = "tile_layout_next" },
 EOLUA
 
     if [ "$ROFI" = yes ]; then
@@ -4145,11 +4160,20 @@ EOLUA
     # is exactly what caught a config that looked fine and did nothing: the whole
     # table was ignored because it was not returned. Ask the compositor itself.
     if tchroot "command -v charawc >/dev/null 2>&1"; then
-        if _cfgout=$(tchroot_out "charawc -C -c '$_conf' 2>&1"); then
-            info "config.lua accepted by charawc -C"
-        else
-            warn "charawc rejected the generated config:"
+        # charawc -C exits 0 even when it gives up on the file: an unknown
+        # action prints a warning and the session falls back to the built-in
+        # defaults, which is a working compositor with no bar and no wallpaper --
+        # exactly what a broken config looks like from the outside. So the
+        # output is what gets checked, not the exit status.
+        _cfgout=$(tchroot_out "charawc -C -c '$_conf' 2>&1")
+        if printf '%s' "$_cfgout" | grep -qiE "unknown|not applied|error|fail"; then
+            warn "charawc did not accept the generated config:"
             printf '%s\n' "$_cfgout" | sed 's/^/    /' >&2
+        elif [ -n "$_cfgout" ]; then
+            info "config.lua checked by charawc -C:"
+            printf '%s\n' "$_cfgout" | sed 's/^/    /'
+        else
+            info "config.lua accepted by charawc -C"
         fi
     fi
 
@@ -4206,11 +4230,20 @@ if ! pgrep -x charawc >/dev/null 2>&1; then
     rm -f "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null || true
 fi
 
-_log="$XDG_RUNTIME_DIR/charawc.log"
+# The runtime directory is wiped at reboot and a blank desktop is exactly the
+# case where nobody can answer "what did the compositor say?". Keep the log
+# somewhere that survives, and fall back to the runtime one if it cannot be
+# written.
+_logdir="$HOME/.config/charawc/log"
+mkdir -p "$_logdir" 2>/dev/null || true
+_log="$_logdir/charawc.log"
+if ! : >"$_log" 2>/dev/null; then
+    _log="$XDG_RUNTIME_DIR/charawc.log"
+fi
 if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
     swc-launch charawc 2>&1 | tee -a "$_log" | logger -t charawc &
 else
-    swc-launch charawc >"$_log" 2>&1 &
+    swc-launch charawc >>"$_log" 2>&1 &
 fi
 
 # wait for whichever socket appears: wayland-0 normally, wayland-1 after a
