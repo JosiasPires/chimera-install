@@ -146,7 +146,7 @@ Três bloqueadores independentes, cada um reproduzido:
 3. `if: secrets.APK_SIGN_KEY != ''` nunca funciona: secrets não existem em
    `if:`. O segredo passou a chegar por `env` e o teste é feito no shell.
 
-Também: filtro de `paths` apontava para `tools/mksite.py` (não existe) e Node 20
+Também: filtro de `paths` apontava para `tools/gen-packages.py` (não existe) e Node 20
 está EOL.
 
 ---

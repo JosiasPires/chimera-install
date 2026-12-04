@@ -60,7 +60,7 @@ when you answer `amdgpu` to the GPU driver question; `auto` reads
 facilities libc++ does not implement — `std::move_only_function` and
 `std::atomic<std::shared_ptr<T>>` (both feature macros are commented out in
 `<version>`). Chimera ships no libstdc++ at all: the `gcc` package carries only
-the compiler, so there is nothing to fall back to. `cports/luciole/files/libcxx_compat.h`
+the compiler, so there is nothing to fall back to. `cports/extra/luciole/files/libcxx_compat.h`
 provides both types and `prepare()` rewrites the references.
 
 musl is not the problem: upstream verifies libstdc++ 15.2 on Alpine/musl, and the

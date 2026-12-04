@@ -190,14 +190,14 @@ make check                                             # sh -n, mksh -n, shellch
 make smoke                                             # VM curta, só fase 1
 make e2e                                               # duas fases
 make e2e-sb                                            # duas fases + Secure Boot
-/home/alucard/.hermes/cache/scratch/venv/bin/python tools/qemu-test.py \
-    --answers examples/answers-desktop.txt --phase2 --name teste --keep
+python3 tools/qemu-test.py --answers examples/answers-desktop.txt \
+    --phase2 --name teste --keep        # precisa de vncdotool no PATH
 make site                                              # gen-packages + vitepress -> build/site
 ```
 
 O harness cria a VM com vídeo `virtio` — **obrigatório**: com `vga`/bochs não há
-`/dev/dri/renderD128` e o bswc morre com `Could not determine render node path`,
-o que já foi confundido com bug de kmscon.
+render node e o compositor morre com `Could not determine render node path`, o
+que já foi confundido com bug de kmscon.
 
 Ferramentas de diagnóstico usadas nas sessões:
 
@@ -231,9 +231,11 @@ truncado (`"booste"`) numa geração e o helper caiu no ramo do initramfs-tools
 reportando sucesso — a UKI ficou com o initrd antigo. O instalador agora faz
 `grep` de cada valor substituído no arquivo gerado e aborta se divergir.
 
-**`swc` exige render node.** Sem `/dev/dri/renderD128` não há fallback nesta
-camada (o fallback *dumb* existe só no `neuwld`). Em QEMU: `<model type='virtio'/>`
-com virglrenderer no host, ou passthrough de GPU.
+**Precisa de um DRM device, e o caminho é o gbm.** O `neuwld` escolhe o backend
+`gbm` e pede o renderer à Mesa (`virgl` numa VM com virtio-gpu), então AMD, Intel
+e NVIDIA funcionam com o mesmo pacote; o fallback *dumb* continua lá para hardware
+sem EGL, e é lento. Em QEMU: `<model type='virtio'/>` com virglrenderer no host,
+ou passthrough de GPU.
 
 **`swc-launch` resolve o VT sozinho.** Ele escolhe um VT livre, troca e toma o
 DRM; por isso convive com o kmscon, que fica no tty1. O `kmscon-launch-gui` (OSC
@@ -248,9 +250,12 @@ arquivo gerado por outro passo tem que ser condicional — o `die` de um
 `bar` já validado por `--settings` e é reiniciado quando essa seção muda; não há
 `bar.sh` nem stdin a alimentar.
 
-**`swaylock` não serve nesta stack.** 1.8 exige `ext-session-lock-v1` e 1.7 exige
-`wlr-input-inhibitor` junto com layer-shell; o neuswc tem layer-shell, não os
-outros dois. Daí o physlock, que tranca o VT e autentica por PAM.
+**`swaylock` serve, e é o que o instalador usa.** A nota antiga dizia que não,
+porque o neuswc não teria `ext-session-lock-v1` — ele tem: o `libswc.so` exporta
+`ext_session_lock_manager_v1`, `ext_session_lock_v1` e
+`ext_session_lock_surface_v1`. O `wlr-input-inhibitor` que o swaylock 1.7 pedia
+não existe aqui, mas o 1.8 não o usa. O physlock fazia o lock pelo VT/PAM e saiu
+com a stack antiga.
 
 ## 6. Estrutura
 
