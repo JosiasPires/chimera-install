@@ -11,8 +11,9 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `neuwld` | DRM/EGL layer; gbm through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package | GitHub, published as `.apk` |
 | `foot` | terminal | Chimera `main` |
 | `rofi` | launcher | Chimera `user` |
-| `dunst` (or `mako`) | notifications | Chimera `user` (`mako` is in `main`) |
+| `mako` | notifications | Chimera `main` |
 | `thunar` (or `luciole`) | file manager | Chimera `user` / this overlay |
+| `wallust` | palette from the wallpaper, into foot and luciole | this overlay |
 | `grim` + `slurp` | screenshots, area and full | Chimera `main` |
 | `swaylock` | session lock | Chimera `main` |
 

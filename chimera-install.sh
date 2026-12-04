@@ -95,7 +95,7 @@ FILEMANAGER="none"        # none|thunar|luciole
 WALLPAPER="yes"           # no = do not download a wallpaper at all
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
-NOTIFIER="dunst"          # dunst|mako|none (both speak zwlr_layer_shell_v1)
+NOTIFIER="mako"           # mako|none (Chimera main; Wayland-native, layer-shell)
 SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 BROWSER="none"            # none|librewolf (super+f)
@@ -756,8 +756,7 @@ EOF
         msg "Extra tools (every one is optional)"
         yesno "rofi (application menu, super+a)?" "$ROFI" && ROFI=yes || ROFI=no
         menu "Notifications" "Which notification daemon?" "$NOTIFIER" \
-            "dunst|dunst (Chimera user repository)" \
-            "mako|mako (Chimera main repository, 112 KiB)" \
+            "mako|mako (Wayland-native, layer-shell, 112 KiB)" \
             "none|none"
         NOTIFIER=$MENU_RESULT
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
@@ -2726,10 +2725,12 @@ install_wayland_stack_prebuilt() {
     # one neuwld for every GPU: its gbm backend goes through Mesa/EGL, so AMD,
     # Intel and NVIDIA all accelerate with the same package, and DRM_DRIVER only
     # decides which backend to prefer -- there is no second build to pick from
-    _pk="neuwld neuswc charawc"
+    # wallust derives the palette from the wallpaper: it feeds foot and
+    # luciole (see setup_wallust)
+    _pk="neuwld neuswc charawc wallust"
     [ "$FILEMANAGER" = luciole ] && _pk="$_pk luciole"
-    # the notifier is not in this overlay: mako ships in Chimera main and
-    # dunst in user, so install_extras adds it with plain apk
+    # the notifier is not in this overlay: mako ships in Chimera's main
+    # repository, so install_extras adds it with plain apk
     [ "$ROFI" = yes ] && _pk="$_pk rofi"
     [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp"
     [ "$LOCKER" = swaylock ] && _pk="$_pk swaylock"
@@ -3662,15 +3663,13 @@ EMOJIWRAP
     case $NOTIFIER in
         mako)
             # mako is in Chimera's main repository and is Wayland-native
-            # (layer-shell, which charawc implements). dunst also grew a
-            # Wayland backend -- 1.13 in the user repository links
-            # zwlr_layer_shell_v1, so the old "dunst is X11-only" note was out
-            # of date -- but mako is smaller and is what the session starts.
+            # (layer-shell, which charawc implements). It is the only notifier
+            # this project supports.
             msg "mako (notifications)"
             tchroot "apk add mako" || warn "could not install mako"
             mkdir -p "$TARGET$_h/.config/mako"
             cat >"$TARGET$_h/.config/mako/config" <<'MAKO'
-# written by chimera-install -- same look as the dunstrc it replaces:
+# written by chimera-install -- 320px wide, 1px border, 5px radius, top-right:
 # 320px wide, 1px border, 5px radius, top-right, SpaceMono 10, the same palette
 font=SpaceMono Nerd Font 10
 background-color=#242424ee
@@ -3690,32 +3689,6 @@ border-color=#EA6962
 default-timeout=0
 MAKO
             info "mako config written (super+... uses the same palette)"
-            ;;
-        dunst)
-            msg "dunst (notifications, Wayland-native via layer-shell since 1.13)"
-            tchroot "apk add dunst" || warn "could not install dunst"
-            mkdir -p "$TARGET$_h/.config/dunst"
-            cat >"$TARGET$_h/.config/dunst/dunstrc" <<'DUNST'
-[global]
-    font = SpaceMono Nerd Font 10
-    frame_width = 1
-    frame_color = "#7DAEA3"
-    corner_radius = 5
-    offset = 15x25
-    gap_size = 5
-    width = 320
-    origin = top-right
-    background = "#242424ee"
-    foreground = "#D4BE98"
-    format = "<b>%a</b>\n%s"
-
-[urgency_normal]
-    frame_color = "#89B482"
-
-[urgency_critical]
-    frame_color = "#EA6962"
-    timeout = 0
-DUNST
             ;;
     esac
 
@@ -4137,6 +4110,16 @@ fi
 
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
+# The palette follows the wallpaper: wallust rewrites foot's colours and
+# luciole's colors.toml, which luciole watches and applies without a restart.
+# There is one wallpaper (the one config.lua draws), so the glob is enough.
+if command -v wallust >/dev/null 2>&1; then
+    _wp=$(ls /usr/share/backgrounds/*.png 2>/dev/null | head -1)
+    if [ -n "$_wp" ]; then
+        wallust run "$_wp" >>"$_log" 2>&1 || true
+    fi
+fi
+
 # Programs that should start with the session belong in exec_once in
 # ~/.config/charawc/config.lua: the compositor starts them itself, keeps them
 # across a reload and stops them when it exits. This launcher owns nothing but
@@ -4184,7 +4167,211 @@ EOA
 
 
     tchroot "chown -R '$USER_NAME' '$_h/bin' '$_h/start-charawc.sh'" 2>/dev/null || true
+
+    setup_wallust
+
     info "wayland stack ready"
+}
+
+# ---------------------------------------------------------------------------
+# palette
+# ---------------------------------------------------------------------------
+# wallust turns the wallpaper into a palette and writes it into two places:
+#
+#   ~/.config/foot/colors.ini        -- included from foot.ini, so the [colors]
+#                                       block is the only thing that changes and
+#                                       the rest of the terminal config survives
+#   ~/.config/luciole/colors.toml    -- luciole's palette file. It is not
+#                                       settings.toml (the overrides file): this
+#                                       one holds the Material colour roles and
+#                                       luciole *watches* it, applying a new
+#                                       palette without a restart
+#
+# The templates live in ~/.config/wallust/templates so they can be edited;
+# wallust.toml only maps template -> target. The template names are relative to
+# this config's templates/ directory: a "~" there is taken literally and the run
+# fails with "No such file or directory".
+setup_wallust() {
+    [ "$DESKTOP" = yes ] || return 0
+    msg "Configuring wallust (palette from the wallpaper)"
+    _wc="$_h/.config/wallust"
+    mkdir -p "$TARGET$_wc/templates" "$TARGET$_h/.config/foot" "$TARGET$_h/.config/luciole"
+
+    cat >"$TARGET$_wc/wallust.toml" <<'EOW'
+# written by chimera-install
+# `wallust run <image>` regenerates both targets; the session launcher runs it
+# on `~/.config/charawc/config.lua`'s wallpaper at every login.
+[templates]
+foot = { template = "foot.ini", target = "~/.config/foot/colors.ini" }
+luciole = { template = "luciole.toml", target = "~/.config/luciole/colors.toml" }
+EOW
+
+    cat >"$TARGET$_wc/templates/foot.ini" <<'EOW'
+# written by chimera-install: foot colours, regenerated by wallust.
+# foot 1.28 uses [colors-dark]/[colors-light] and rejects the old [colors], and
+# the cursor colours live here as cursor=<text> <cursor>. foot wants RRGGBB, so
+# the leading '#' that wallust prints is stripped.
+[colors-dark]
+alpha=1.0
+background={{ background | strip }}
+foreground={{ foreground | strip }}
+cursor={{ foreground | strip }} {{ background | strip }}
+regular0={{ color0 | strip }}
+regular1={{ color1 | strip }}
+regular2={{ color2 | strip }}
+regular3={{ color3 | strip }}
+regular4={{ color4 | strip }}
+regular5={{ color5 | strip }}
+regular6={{ color6 | strip }}
+regular7={{ color7 | strip }}
+bright0={{ color8 | strip }}
+bright1={{ color9 | strip }}
+bright2={{ color10 | strip }}
+bright3={{ color11 | strip }}
+bright4={{ color12 | strip }}
+bright5={{ color13 | strip }}
+bright6={{ color14 | strip }}
+bright7={{ color15 | strip }}
+
+# the desktop has one palette; repeating it keeps foot from falling back to its
+# built-in light colours when a client asks for a light scheme
+[colors-light]
+alpha=1.0
+background={{ background | strip }}
+foreground={{ foreground | strip }}
+cursor={{ foreground | strip }} {{ background | strip }}
+regular0={{ color0 | strip }}
+regular1={{ color1 | strip }}
+regular2={{ color2 | strip }}
+regular3={{ color3 | strip }}
+regular4={{ color4 | strip }}
+regular5={{ color5 | strip }}
+regular6={{ color6 | strip }}
+regular7={{ color7 | strip }}
+bright0={{ color8 | strip }}
+bright1={{ color9 | strip }}
+bright2={{ color10 | strip }}
+bright3={{ color11 | strip }}
+bright4={{ color12 | strip }}
+bright5={{ color13 | strip }}
+bright6={{ color14 | strip }}
+bright7={{ color15 | strip }}
+EOW
+
+    # the 28 roles luciole knows (lib/ui/palette.h), in snake_case, mapped from
+    # wallust's 16-colour palette. Unknown keys are ignored by luciole, so this
+    # stays valid if upstream adds or drops a role.
+    cat >"$TARGET$_wc/templates/luciole.toml" <<'EOW'
+# written by chimera-install: luciole palette, regenerated by wallust.
+# luciole watches this file and swaps the palette live -- do not confuse it with
+# settings.toml, which holds the user's overrides.
+# Every value must be a quoted hex string: luciole rejects a bare #rrggbb.
+[colors]
+primary = "{{ color4 }}"
+on_primary = "{{ background }}"
+primary_container = "{{ color4 }}"
+on_primary_container = "{{ foreground }}"
+secondary = "{{ color2 }}"
+on_secondary = "{{ background }}"
+secondary_container = "{{ color2 }}"
+on_secondary_container = "{{ foreground }}"
+tertiary = "{{ color5 }}"
+on_tertiary = "{{ background }}"
+tertiary_container = "{{ color5 }}"
+on_tertiary_container = "{{ foreground }}"
+error = "{{ color1 }}"
+on_error = "{{ background }}"
+error_container = "{{ color1 }}"
+on_error_container = "{{ background }}"
+surface = "{{ background }}"
+on_surface = "{{ foreground }}"
+on_surface_variant = "{{ color7 }}"
+surface_container_low = "{{ color0 }}"
+surface_container = "{{ color0 }}"
+surface_container_high = "{{ color8 }}"
+surface_container_highest = "{{ color8 }}"
+outline_variant = "{{ color8 }}"
+shadow = "{{ color0 }}"
+scrim = "{{ color0 }}"
+hover = "{{ color8 }}"
+on_hover = "{{ foreground }}"
+EOW
+
+    # foot: the include pulls the generated colours in; the rest is static. The
+    # absolute path is expanded here because foot does not expand ~ in include=
+    cat >"$TARGET$_h/.config/foot/foot.ini" <<EOF
+# written by chimera-install
+include=$_h/.config/foot/colors.ini
+
+[main]
+font=SpaceMono Nerd Font:size=10
+pad=8x8
+dpi-aware=no
+
+[cursor]
+style=beam
+EOF
+
+    # a first colours.ini so foot has something to include before the palette is
+    # generated (wallust overwrites it on the first login)
+    cat >"$TARGET$_h/.config/foot/colors.ini" <<'EOF'
+[colors-dark]
+background=282828
+foreground=d4be98
+cursor=d4be98 282828
+regular0=282828
+regular1=ea6962
+regular2=a9b665
+regular3=d8a657
+regular4=7daea3
+regular5=d3869b
+regular6=89b482
+regular7=d4be98
+bright0=3c3836
+bright1=ea6962
+bright2=a9b665
+bright3=d8a657
+bright4=7daea3
+bright5=d3869b
+bright6=89b482
+bright7=ddc7a1
+
+[colors-light]
+background=282828
+foreground=d4be98
+cursor=d4be98 282828
+regular0=282828
+regular1=ea6962
+regular2=a9b665
+regular3=d8a657
+regular4=7daea3
+regular5=d3869b
+regular6=89b482
+regular7=d4be98
+bright0=3c3836
+bright1=ea6962
+bright2=a9b665
+bright3=d8a657
+bright4=7daea3
+bright5=d3869b
+bright6=89b482
+bright7=ddc7a1
+EOF
+
+    # generate now, so the first session already starts with the palette instead
+    # of the fallback above; wallust only needs the image, no display
+    if [ -n "$WALLPAPER_FILE" ] && [ -f "$TARGET$WALLPAPER_FILE" ] &&
+        tchroot "command -v wallust >/dev/null 2>&1"; then
+        if tchroot "HOME='$_h' XDG_CONFIG_HOME='$_h/.config' wallust run '$WALLPAPER_FILE'"; then
+            info "palette generated from $WALLPAPER_FILE (foot + luciole)"
+        else
+            warn "wallust could not read $WALLPAPER_FILE; both keep the fallback colours"
+        fi
+    fi
+
+    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole'" 2>/dev/null || true
+    tchroot "chmod 644 '$_h/.config/foot/foot.ini' '$_h/.config/foot/colors.ini' '$_h/.config/luciole/colors.toml'" 2>/dev/null || true
+    info "wallust config: $_wc (templates for foot and luciole)"
 }
 
 # ---------------------------------------------------------------------------

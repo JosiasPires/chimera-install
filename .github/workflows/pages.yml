@@ -460,6 +460,13 @@ jobs:
           fi
           apk adbdump ../public/apk/extra/x86_64/APKINDEX.tar.gz | head -5
 
+      - name: make the repository browsable
+        # GitHub Pages serves 404 for a directory without an index, so
+        # /apk/extra/x86_64/ could not be opened in a browser and every package
+        # had to be requested by its exact name. This writes a listing per
+        # directory, with sizes and working links.
+        run: python3 tools/apk-index.py public
+
       - name: record what was built
         # The next run reads this to decide what it can download back instead of
         # rebuilding. It carries the cports ref so that a base system move

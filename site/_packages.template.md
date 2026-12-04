@@ -4,6 +4,10 @@ The compositor stack is not in Chimera's repositories, so it is published here a
 a small apk repository, built from the templates in [`cports/`](https://github.com/JosiasPires/chimera-install/tree/main/cports)
 by CI on every change.
 
+The directory itself is browsable: open
+[`/apk/extra/x86_64/`](https://josiaspires.github.io/chimera-install/apk/extra/x86_64/)
+to see every package with its size and download one directly.
+
 ## Using the repository
 
 ```sh

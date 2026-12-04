@@ -115,7 +115,7 @@ sh chimera-install.sh -c
    **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — it also
    becomes the portal file picker, see "File manager and file picker" below).
 10. **Extra tools**, each one can be refused: rofi and its emoji mode, the
-    notification daemon (`dunst`, `mako` or none), SpaceMono Nerd Font, browser (librewolf
+    notification daemon (`mako` or none), SpaceMono Nerd Font, browser (librewolf
     / none). The bar is `charabar`, which the compositor starts with the values
     from its own config, so it is not a separate question; the same goes for the
     wallpaper.
@@ -579,6 +579,23 @@ Two things about this file are worth knowing before editing it:
 Reload a change with `super+shift+r`. A file that fails to parse is reported and
 the running configuration is kept, so a bad edit cannot end the session.
 
+### 10.2b Palette: wallust feeds foot and luciole
+
+`wallust` (our `.apk`) reads the wallpaper and derives a 16-colour palette. It
+writes two files, both specified in `~/.config/wallust/wallust.toml`:
+
+| target | why |
+| --- | --- |
+| `~/.config/foot/colors.ini` | `foot.ini` includes it, so only the colours change and the rest of the terminal config survives. foot 1.28 wants `[colors-dark]`/`[colors-light]` (it rejects the old `[colors]`) and `RRGGBB` without `#`, which is why the template uses the `strip` filter |
+| `~/.config/luciole/colors.toml` | luciole's palette file: 28 Material roles in snake_case (`surface`, `on_surface`, `primary`, ...). luciole **watches** this file and swaps the palette live |
+
+`colors.toml` is not `settings.toml`: the latter holds the user's overrides, the
+former is only the palette. The templates live in
+`~/.config/wallust/templates/` (edit them), and the session launcher runs
+`wallust run <wallpaper>` on every login, so a new wallpaper is a new palette
+without touching anything else. The installer also runs it once, so the first
+session does not start on the fallback colours.
+
 ### 10.2 The wallpaper, the bar and the tiling
 
 **The compositor draws the wallpaper itself**, through `libspng` — **PNG only**.
@@ -795,7 +812,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
 | `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs the compositor's session-lock protocol, which `charawc` implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
-| the package repository | verified end to end: CI builds every template in `cports/extra`, publishes a signed index at `/apk/extra/x86_64`, and an install pulls `neuwld neuswc charawc` (plus `luciole`, `dunst`/`mako`, `rofi`, `grim`, `slurp`, `swaylock` when selected) and records them in the apk database |
+| the package repository | verified end to end: CI builds every template in `cports/extra`, publishes a signed index at `/apk/extra/x86_64`, and an install pulls `neuwld neuswc charawc` (plus `luciole`, `wallust`, `mako`, `rofi`, `grim`, `slurp`, `swaylock` when selected) and records them in the apk database |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
@@ -803,7 +820,8 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
 | `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL, so the base must not end in `/x86_64`; both a v2 (gzip) and a v3 (ADB) index now work |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
-| notifications | dunst (Wayland-native via layer-shell since 1.13); mako is the alternative the wizard offers, and it also works |
+| notifications | mako (Wayland-native, layer-shell) |
+| palette | wallust reads the wallpaper and writes foot's colours and luciole's `colors.toml`; both follow a new wallpaper |
 
 Known blockers and their workarounds are exactly the ones listed in
 [Troubleshooting](#14-troubleshooting).
@@ -942,7 +960,7 @@ Lessons that cost a rebuild each time they are forgotten:
   `udev-devel`.
 * the package is `opendoas`, not `doas`.
 * `main` is the base system and `user` is everything else (`iwd`, `rofi`,
-  `thunar`, `dunst`, `librewolf`; `sway` and `foot`, confusingly, are in `main`).
+  `thunar`, `librewolf`; `sway`, `foot` and `mako`, confusingly, are in `main`).
   The installer enables both, and it has to: half the desktop comes from `user`.
 * on a live system, `apk search -x <name>` is exact and `apk search <term>` is
   not.
@@ -973,7 +991,7 @@ deploys both to Pages:
 | Path | What |
 | --- | --- |
 | `/` | the VitePress site (base path `/<repository>/`, taken from the event) |
-| `/apk/extra/x86_64/` | the `.apk` packages plus a real `APKINDEX.tar.gz` |
+| `/apk/extra/x86_64/` | the `.apk` packages plus a real `APKINDEX.tar.gz`; the directory has a generated `index.html`, so it opens in a browser and each package can be downloaded by clicking it |
 
 Enable it once in the repository settings: **Settings → Pages → Source: GitHub
 Actions**. Then point the installer at your own repository:

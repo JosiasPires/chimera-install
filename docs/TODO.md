@@ -13,8 +13,8 @@
 > seção que os descreve é histórica. O overlay tem **sete** pacotes — `booster`,
 > `charawc`, `luciole`, `neuswc`, `neuwld`, `wallust` em `cports/extra` e o
 > template de categoria em `cports/main` —, não os dez que o texto abaixo lista.
-> `neuipc` não existe. E o `mako` continua sendo um daemon Wayland válido (está no
-> `main` do Chimera); o padrão do instalador é `dunst`.
+> `neuipc` não existe. O notificador é `mako` (Chimera `main`); `dunst` saiu do
+> projeto em 04/12.
 
 Documento de estado, não diário. Substitui o antigo TODO cronológico, que
 mantinha como pendentes vários itens já implementados e testados (teste com
@@ -164,9 +164,7 @@ assinatura e o boot morreria no firmware.
 (`SEAT=none`) foi **removido**: `swc-launch` abre o DRM sem seat manager, mas
 áudio, notificações, screenshots e gvfs dependem de sessão e degradam calados.
 
-**Notificações**: `dunst` (padrão) ou `mako`. A nota antiga de que o `dunst`
-empacotado seria X11-only está errada desde o 1.13: ele passou a falar
-`zwlr_layer_shell_v1`, que o `charawc` implementa.
+**Notificações**: `mako`. (O `dunst` foi removido do projeto em 04/12.)
 
 **Papel de parede**: `wawa` (nativo da stack); `wbg` exigia patch e ficou como
 alternativa histórica.
