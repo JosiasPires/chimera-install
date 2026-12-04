@@ -1,3 +1,11 @@
+    # ubuntu-24.04 by name parked this job on "waiting for a hosted runner to
+    # come online" for twenty minutes, twice, while the site job on
+    # ubuntu-latest started in seconds -- so ask for ubuntu-latest and handle
+    # whatever it is today. What matters is the AppArmor step below: Ubuntu
+    # 24.04+ restricts unprivileged user namespaces by default, bwrap needs
+    # them, and without the sysctl every exec inside the cbuild sandbox dies
+    # with "execve: Permission denied" (exit 127) -- apk triggers included.
+    # Chimera's own CI disables the same two knobs.
 name: pages
 
 # Builds the site and the apk repository, then publishes both to GitHub Pages.
@@ -71,19 +79,27 @@ jobs:
     # is the same image today, and print what we actually got so a future
     # rollout to another release is visible in the log instead of mysterious.
     runs-on: ubuntu-latest
+    env:
+      # cbuild prints through Python; without this the step looks silent until
+      # it finishes
+      PYTHONUNBUFFERED: 1
     steps:
       - uses: actions/checkout@v4
         with:
           path: overlay
 
+      - name: disable apparmor userns restrictions
+        # without this every apk trigger inside cbuild's sandbox fails with
+        # "execve: Permission denied" (exit 127) on Ubuntu 24.04 and newer
+        run: |
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true
+
       - name: host dependencies
         run: |
           . /etc/os-release
           echo "image: $PRETTY_NAME"
-          case "$VERSION_ID" in
-              24.04) ;;
-              *) echo "::warning::image is $PRETTY_NAME, not 24.04: if apk triggers fail with execve: Permission denied, this is why" ;;
-          esac
           sudo apt-get update -qq
           sudo apt-get install -qy python3 git bubblewrap openssl ca-certificates curl
           # cbuild needs apk-tools 3.x; Chimera publishes a static binary
