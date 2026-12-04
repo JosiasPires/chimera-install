@@ -95,7 +95,6 @@ BLE="yes"                 # yes = install ble.sh (bash line editor)
 STARSHIP="yes"            # yes = install starship prompt
 FILEMANAGER="none"        # none|thunar|luciole
 WALLPAPER="yes"           # no = do not download a wallpaper at all
-WAYLAND_IMPL="libwayland" # libwayland|freeway
 AUTOLOGIN="yes"           # yes (with FDE) = log in on tty1 automatically
 ROFI="yes"                # app menu (packaged)
 NOTIFIER="mako"           # mako|none (dunst is X11-only in Chimera and is gone)
@@ -390,7 +389,7 @@ load_answers() {
             DESKTOP_SOURCE|CPORTS|EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
-            WAYLAND_IMPL|AUTOLOGIN|ROFI|NOTIFIER| \
+            AUTOLOGIN|ROFI|NOTIFIER| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
             PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN|CPORTS_TEMPLATES| \
             APK_CACHE_DEV|KERNEL_EXTRA|SCREEN_MODE)
@@ -721,14 +720,11 @@ EOF
     # it, and the question only invited people to say yes to something they would
     # never use, so it is answer-file only now (GRUB_SERIAL=yes).
 
-    if [ "$DESKTOP_SOURCE" = prebuilt ]; then
-        _dscan="Install the charaWC Wayland stack (neuwld, neuswc, charawc) from the prebuilt repository?"
-    else
-        _dscan="Build the charaWC Wayland stack (neuwld, neuswc, charawc) from source?"
-    fi
-    if yesno "$_dscan" "$DESKTOP"; then
+    # nothing is compiled here: the three packages are published by this
+    # project's CI, so the question is install-or-not, not build-or-not
+    if yesno "Install the charaWC desktop (charawc, neuswc, neuwld) from this project's package repository?" "$DESKTOP"; then
         DESKTOP=yes
-        menu "GPU driver" "Which DRM backend should neuwld use? (amd installs the\nnotjustamdgpu build, neuwld-amd)" "$DRM_DRIVER" \
+        menu "GPU driver" "Which DRM backend should neuwld prefer?\n(one package for every GPU: its gbm backend asks Mesa)" "$DRM_DRIVER" \
             "auto|auto: any KMS device, accelerated or dumb (works in VMs)" \
             "amdgpu|AMD (radeonsi/amdgpu, needs mesa)" \
             "intel|Intel" \
@@ -774,10 +770,6 @@ EOF
         WALLPAPER=no
     fi
 
-    menu "Wayland library" "Which libwayland implementation?" "$WAYLAND_IMPL" \
-        "libwayland|libwayland (freedesktop, packaged)" \
-        "freeway|freeway (shrub900, built from source)"
-    WAYLAND_IMPL=$MENU_RESULT
 
     if [ "$DESKTOP" = yes ]; then
         msg "Extra tools (every one is optional)"
@@ -790,7 +782,8 @@ EOF
         [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
         menu "Browser" "Which browser for super+f?" none \
             "none|no browser" \
-            "librewolf|librewolf (Firefox fork, packaged in Chimera)"
+            "librewolf|librewolf (Firefox fork, in Chimera's user repository)"
+        BROWSER=$MENU_RESULT
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
         # charawc speaks wlr-output-management, so wlr-randr changes the mode at
         # runtime; this only pins a mode for the boot itself
@@ -1232,9 +1225,7 @@ package_list() {
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
     [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools openresolv"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
-    # wawa (wallpaper) is not in main: it comes from the prebuilt overlay or
-    # from cports. wbg was dropped -- it needs wl_output.scale, which neuswc
-    # does not send, and had to be patched to show anything.
+    # the wallpaper is not a package any more: charawc draws it
     # installed but not enabled: the services are off by default (see
     # configure_base), so logs stay on the console and the clock is left alone.
     # Both are one "dinitctl enable" away if you want them.
@@ -2605,7 +2596,25 @@ install_luciole_prebuilt() {
         info "luciole installed from $_lbase"
     else
         warn "luciole is not in $_base yet; build it later with: cports-build luciole"
+        return 0
     fi
+
+    # xdg-desktop-portal picks its FileChooser backend from portals.conf, and
+    # nothing prefers luciole by default: the package ships ls portal file, but
+    # gtk would answer the dialog even though luciole is the file manager that is
+    # actually running. Without this file the portal keeps working -- it just
+    # opens the wrong dialog, which is why nobody notices it is missing.
+    _lh=""
+    [ -n "$USER_NAME" ] && _lh=$(tchroot_out "eval echo ~$USER_NAME" | tr -d '\r')
+    [ -n "$_lh" ] || return 0
+    mkdir -p "$TARGET$_lh/.config/xdg-desktop-portal"
+    cat >"$TARGET$_lh/.config/xdg-desktop-portal/portals.conf" <<'EOP'
+[preferred]
+org.freedesktop.impl.portal.FileChooser=luciole
+EOP
+    chmod 644 "$TARGET$_lh/.config/xdg-desktop-portal/portals.conf"
+    tchroot "chown -R '$USER_NAME' '$_lh/.config/xdg-desktop-portal'" 2>/dev/null || true
+    info "portals.conf written: the file chooser is luciole's"
 }
 
 # Install from the prebuilt overlay, tolerating names it does not have yet.
@@ -2697,19 +2706,6 @@ prebuilt_add() {
 # num AMD o compositor fica sem aceleração, então a variante `neuwld-amd`
 # (branch notjustamdgpu) é escolhida aqui. Lê o vendor PCI do que o kernel
 # expôs em /sys/class/drm.
-gpu_vendor() {
-    _gv=""
-    for _d in /sys/class/drm/card*/device/vendor; do
-        [ -r "$_d" ] || continue
-        _gv=$(cat "$_d" 2>/dev/null)
-        case $_gv in
-            0x1002) echo amd; return 0 ;;
-            0x10de) echo nvidia; return 0 ;;
-            0x8086) echo intel; return 0 ;;
-        esac
-    done
-    echo unknown
-}
 
 install_wayland_stack_prebuilt() {
     msg "Installing the charaWC stack from prebuilt packages"
@@ -2819,35 +2815,6 @@ install_wayland_stack_prebuilt() {
 }
 
 # wallpaper: fetched at install time so the target does not need a browser
-# libwayland replacement, built from source (https://git.sr.ht/~shrub900/freeway)
-# sr.ht and codeberg occasionally refuse connections (HTTP 418 / reset); a single
-# failed clone used to abort the whole install. Retry a few times before giving up.
-tclone() { # <cd dir> <dest name> <url> [branch]
-    _tc=0
-    while [ "$_tc" -lt 3 ]; do
-        # $4 is optional (branch); with `set -u` a bare $4 aborts the install.
-        # The low-speed settings make git give up on a stalled transfer instead
-        # of hanging forever: sr.ht accepts the connection and then says nothing,
-        # which is what made a retry loop look like an endless build.
-        tchroot "cd $1 && rm -rf $2 && git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=25 clone --depth 1 ${4:-} $3 $2" && return 0
-        _tc=$((_tc + 1))
-        [ "$_tc" -ge 3 ] && return 1
-        warn "clone of $2 failed, retrying ($_tc/2)"
-        sleep 5
-    done
-    return 1
-}
-
-install_wayland_impl() {
-    [ "$WAYLAND_IMPL" = freeway ] || return 0
-    msg "Building freeway (libwayland replacement)"
-    tclone /usr/local/src freeway https://git.sr.ht/~shrub900/freeway ||
-        warn "could not clone freeway, keeping libwayland"; return 0
-    tchroot "cd /usr/local/src/freeway && bmake && bmake install" ||
-        die "freeway build failed"
-    info "freeway installed (wayland-client/server provided by it)"
-}
-
 # bash + ble.sh + starship
 install_shell_extras() {
     if [ "$BLE" = yes ]; then
@@ -2914,8 +2881,6 @@ alias ls='ls --color=auto'
 alias ll='ls -lah'
 alias grep='grep --color=auto'
 
-# wallust writes these when it runs; they are optional
-[ -f "$HOME/.config/wallust/sequences.sh" ] && . "$HOME/.config/wallust/sequences.sh"
 BASHRC
 
     # autologin on tty1 jumps straight into the compositor
@@ -2936,8 +2901,6 @@ BASHP
     info "shell config written to $_h/.bashrc"
 }
 
-# wallust: generate colour schemes from the wallpaper and push them into the
-# programs that read a generated file
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
 # shell starts the compositor
 setup_autologin() {
@@ -3090,7 +3053,7 @@ install_extras() {
         mkdir -p "$TARGET$_h/.config/rofi/images"
         # The look comes from the dotfiles: config.rasi (modes + keys) ends with
         # `@theme "theme"`, theme.rasi is the adi1090x layout, colors.rasi holds
-        # the palette (rewritten by wallust). All embedded, no network needed
+        # the palette. All embedded, no network needed
         # except for the inline photo.
         cat >"$TARGET$_h/.config/rofi/config.rasi" <<'RASICONF'
 configuration {
@@ -3670,7 +3633,7 @@ EMOJISCRIPT
             # when a configured mode is missing
             # no config edit: rofi silently ignores "name:command" in modes:
             # from config and then refuses to start, so the mode is passed with
-            # -modi at launch time (see the bswc binding below)
+            # -modi at launch time (see the charawc binding in config.lua)
             cat >"$TARGET$_h/.local/bin/emoji" <<'EMOJIWRAP'
 #!/bin/sh
 # open the emoji picker directly
@@ -3685,11 +3648,11 @@ EMOJIWRAP
 
     case $NOTIFIER in
         mako)
-            # dunst 1.13 as packaged in Chimera is X11-only: it aborts with
-            # "Cannot open X11 display / Couldn't initialize X11 output" on a
-            # pure Wayland compositor. mako is Wayland-native (layer-shell),
-            # 112 KiB installed against dunst's 245 KiB, and the session no
-            # longer has to start a daemon nobody launched before.
+            # mako is in Chimera's main repository and is Wayland-native
+            # (layer-shell, which charawc implements). dunst also grew a
+            # Wayland backend -- 1.13 in the user repository links
+            # zwlr_layer_shell_v1, so the old "dunst is X11-only" note was out
+            # of date -- but mako is smaller and is what the session starts.
             msg "mako (notifications)"
             tchroot "apk add mako" || warn "could not install mako"
             mkdir -p "$TARGET$_h/.config/mako"
@@ -3848,7 +3811,7 @@ write_cports_templates() {
 # run clones the official tree, drops our templates into user/ and bootstraps a
 # build container. Everything runs as you, never root (cbuild refuses root, and
 # the sandbox needs unprivileged user namespaces).
-#   cports-build pfetch
+#   cports-build charawc
 set -u
 [ "$(id -u)" != 0 ] || { echo "run as your user, not root (use doas only for the apk step)" >&2; exit 1; }
 [ -n "${1:-}" ] || { echo "usage: cports-build <package>" >&2; exit 1; }
@@ -3913,7 +3876,7 @@ Installed by chimera-install.
 The templates here are for cports (the Chimera ports tree). They exist because a
 few pieces of this stack are not in the official repositories: charawc (the
 compositor, with charabar and charactl), neuswc (its toolkit) and neuwld (its
-DRM/EGL library), plus booster, luciole and pfetch.
+DRM/EGL library), plus booster, luciole and wallust.
 
 Build one of them:
 
@@ -3938,6 +3901,7 @@ EOR
     info "cports templates in /usr/local/src/chimera-cports (+ /usr/local/bin/cports-build)"
 }
 
+# wallpaper: fetched at install time so the target does not need a browser
 install_wallpaper() {
     [ "$WALLPAPER" != no ] || return 0
     [ "$DESKTOP" = yes ] || return 0
@@ -4048,6 +4012,7 @@ EOLUA
         height = 28,
         padding = 8,
         spacing = 8,
+        font = "SpaceMono Nerd Font 10",
         background = "#282828",
         foreground = "#D4BE98",
         accent = "#D8A657",
@@ -4147,8 +4112,9 @@ EOLUA
             printf '        { key = "mod+shift+%s", action = "move_workspace", args = { %s } },\n' "$_w" "$_w"
         done
         printf '    },\n\n'
-        printf '    -- runs once when the session starts; exec would run on every reload\n'
+        printf '    -- started with the session, stopped with it; `exec` runs again on every reload\n'
         printf '    exec_once = {\n'
+        printf '        { "foot" },\n'
         [ "$NOTIFIER" = mako ] && printf '        { "mako" },\n'
         printf '    },\n'
         printf '}\n'
@@ -4270,41 +4236,16 @@ fi
 
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
-# user hook: wayland clients belong in this file, which the installer never
-# rewrites, instead of in the launcher
-[ -x "$HOME/.config/charawc/autostart.sh" ] &&
-    "$HOME/.config/charawc/autostart.sh" >/tmp/autostart.log 2>&1 &
-
+# Programs that should start with the session belong in exec_once in
+# ~/.config/charawc/config.lua: the compositor starts them itself, keeps them
+# across a reload and stops them when it exits. This launcher owns nothing but
+# the compositor.
 wait
 EOS
     chmod 755 "$TARGET$_h/start-charawc.sh"
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "launcher written to $_h/start-charawc.sh"
 
-    # the user-editable half
-    mkdir -p "$TARGET$_h/.config/charawc"
-    cat >"$TARGET$_h/.config/charawc/autostart.sh" <<'EOAS'
-#!/bin/sh
-# autostart.sh -- what starts together with the compositor.
-#
-# Called by ~/start-charawc.sh once the wayland socket exists, with
-# XDG_RUNTIME_DIR and WAYLAND_DISPLAY already exported. Configuration proper
-# (bar, wallpaper, binds, tiling) is config.lua next to this file; this is for
-# programs.
-#
-# One terminal on the first workspace; delete to boot without one.
-command -v foot >/dev/null 2>&1 && foot >/dev/null 2>&1 &
-
-# examples
-#wl-paste --watch cliphist store &
-
-# Resolution is not set here: charawc speaks wlr-output-management, so
-# 'wlr-randr --output HDMI-A-1 --mode 1920x1080' changes it while running, and
-# video= on the kernel cmdline makes it stick across boots.
-EOAS
-    chmod 755 "$TARGET$_h/.config/charawc/autostart.sh"
-    tchroot "chown '$USER_NAME' '$_h/.config/charawc/autostart.sh'" 2>/dev/null || true
-    info "autostart hook written to $_h/.config/charawc/autostart.sh"
 
     # audio keeps the distribution default: pipewire, wireplumber and
     # pipewire-pulse are started by their user services at login. ~/bin/audio is
@@ -4580,7 +4521,6 @@ main() {
         build_initramfs_tools
     fi
 
-    install_wayland_impl
     install_shell_extras
     setup_autologin
     install_wallpaper
@@ -4592,7 +4532,7 @@ main() {
     sbctl_ensure_keys
     install_bootloader
     [ "$TWO_PHASE" = yes ] && write_finish_script
-    # the stack goes first: the extras (luciole, pfetch) want the runtime and the
+    # the stack goes first: luciole wants the runtime and the
     # protocol headers the compositor brings, and the old order built mojito/chum
     # before swc.pc existed
     install_wayland_stack_prebuilt

@@ -39,7 +39,7 @@ ou de captura VNC — não de inspeção de código.
 | zram | `zram-device@zram0` no boot, `swapon --show` |
 | `SCREENLOCK=yes` (physlock) | compila com `HAVE_SYSTEMD=0 HAVE_ELOGIND=1`, setuid, PAM em `/usr/lib/pam.d/physlock`, trava o VT (`root: Password:`) e destrava com a senha |
 | `KMSCON=yes` | kmscon v10.1.2 no tty1 com login e sessão no `seat0`; bswc sobe e desenha **com o kmscon vivo** (janela `foot` na tela) |
-| `CPORTS_TEMPLATES=yes` | `/usr/local/src/chimera-cports` com 9 templates (bswc, neuswc, neuwld, neuipc, mojito, wawa, hst, pfetch, wallust) + `/usr/local/bin/cports-build` |
+| `CPORTS_TEMPLATES=yes` | `/usr/local/src/chimera-cports` com os templates atuais (charawc, neuswc, neuwld, booster, luciole, wallust) + `/usr/local/bin/cports-build` |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, `/var/log/messages` populado |
 | memória em idle | 517 MiB de 5919; AnonPages ~32 MB; bswc 17 MB de RSS |
 | boot até o `login:` | 8,5 s (LUKS em 3,8 s) |
@@ -100,7 +100,7 @@ extraídos da UKI direto no `qemu-system-x86_64` com
 ### 2.1.2 O overlay de .apk no GitHub Actions
 
 Os dez pacotes compilam aqui, um a um, com `cbuild`: `neuipc`, `neuwld`,
-`neuswc`, `bswc`, `hst`, `mojito`, `wawa`, `pfetch`, `wallust` e `luciole`.
+`neuswc`, `neuwld`, `charawc`, `booster`, `wallust` e `luciole`.
 
 No runner do GitHub o job falhava, e a causa era **a imagem do runner**:
 `ubuntu-latest` passou a apontar para 26.04, e lá os *triggers* do apk não
@@ -260,7 +260,7 @@ tools/check.sh              sh -n / mksh -n / shellcheck, guardas de estilo
 tools/qemu-test.py          harness de VM: instala, responde prompts, valida fim
 Makefile                    check, smoke, e2e, e2e-sb, clean
 cports/extra/               templates (charawc, neuswc, neuwld, booster,
-                            luciole, wallust, pfetch) para cbuild
+                            luciole, wallust) para cbuild
 cports/main/                template da categoria extra
 extras/                     rofi (tema + emoji) e fontes; captura é grim+slurp,
                             sem helper próprio; ~/bin/audio é gerado

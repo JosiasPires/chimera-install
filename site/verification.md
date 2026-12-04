@@ -23,7 +23,7 @@ capture — not from reading the code. The same list lives in
 | `SCREENLOCK=yes` | physlock builds against elogind, setuid, PAM in `/usr/lib/pam.d`, locks a VT (`root: Password:`) and unlocks through `system-login` |
 | `CPORTS_TEMPLATES=yes` | templates, `cports-build` and `base-cbuild-host` in the target |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
-| `cports-build` | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg user/pfetch` (5 s) produced an `.apk` that installed and ran |
+| `cports-build` | end to end, before the stack changed: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produced an `.apk` that installed and ran |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; bswc 17 MB RSS |
 | boot to login | 8.5 s (LUKS unlock 3.8 s) |
 

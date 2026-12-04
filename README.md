@@ -603,7 +603,7 @@ Two honest paths to a stack you can build and patch:
 1. **Install normally** and answer yes to the *cports templates* question. The
    installer leaves `/usr/local/src/chimera-cports` (the templates from this
    repository: `charawc`, `neuswc`, `neuwld`, `booster`, `luciole`, `wallust`,
-   `pfetch`), the `cports-build <pkg>` wrapper and `base-cbuild-host` in the
+   `wallust`), the `cports-build <pkg>` wrapper and `base-cbuild-host` in the
    system. After the first boot, as your user:
 
    ```sh
