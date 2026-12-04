@@ -1,10 +1,41 @@
-    # 24.04 and not ubuntu-latest: latest is 26.04 now, and there every apk
-    # trigger inside the cbuild sandbox dies with "execve: Permission denied"
-    # (exit 127) while the same triggers run fine on 24.04 -- which is also the
-    # only thing Chimera's own CI uses (ubuntu-24.04 and ubuntu-24.04-arm).
-    # Disabling the AppArmor userns restriction is not what fixes it; that was
-    # already 0 when the failure repeated. The downside of pinning is queue
-    # time, which showed up during the 04 Dec Actions incident and not since.
+name: pages
+
+# Builds the site and the apk repository, then publishes both to GitHub Pages.
+# One site serves the documentation and the packages:
+#
+#   https://<user>.github.io/<repo>/                     the docs
+#   https://<user>.github.io/<repo>/apk/extra/x86_64/    the apk repository
+#
+# Enable it once in Settings -> Pages -> Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "cports/**"
+      - "tools/**"
+      - "docs/**"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths: ["site/**", "cports/**", "tools/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write      # needed to drop a stale "github-pages" artifact before upload
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  CPORTS_REF: master
+
+jobs:
+  site:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,14 +62,13 @@
           retention-days: 7
 
   apks:
-    # ubuntu-24.04 is what this build needs (on the 26.04 image every apk
-    # trigger inside cbuild's sandbox dies with "execve: Permission denied",
-    # exit 127, while the same apk operations work outside the sandbox), but
-    # asking for that label by name left the job parked on "waiting for a hosted
-    # runner to come online" for 20 minutes and counting, twice, while the site
-    # job on ubuntu-latest started in seconds. So: ask for ubuntu-latest, which
-    # is the same image today, and print what we actually got so a future
-    # rollout to another release is visible in the log instead of mysterious.
+    # 24.04 and not ubuntu-latest: latest is 26.04 now, and there every apk
+    # trigger inside the cbuild sandbox dies with "execve: Permission denied"
+    # (exit 127) while the same triggers run fine on 24.04 -- which is also the
+    # only thing Chimera's own CI uses (ubuntu-24.04 and ubuntu-24.04-arm).
+    # Turning off the AppArmor userns restriction is not the fix: it already
+    # read 0 when the failure repeated. The cost of pinning is queue time, and
+    # that only showed up during the 04 Dec Actions incident.
     runs-on: ubuntu-24.04
     env:
       # cbuild prints through Python; without this the step looks silent until
@@ -49,18 +79,14 @@
         with:
           path: overlay
 
-      - name: disable apparmor userns restrictions
-        # without this every apk trigger inside cbuild's sandbox fails with
-        # "execve: Permission denied" (exit 127) on Ubuntu 24.04 and newer
-        run: |
-          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo sysctl kernel.apparmor_restrict_unprivileged_unconfined=0 || true
-          sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true
-
       - name: host dependencies
         run: |
           . /etc/os-release
           echo "image: $PRETTY_NAME"
+          case "$VERSION_ID" in
+              24.04) ;;
+              *) echo "::warning::image is $PRETTY_NAME, not 24.04: if apk triggers fail with execve: Permission denied, this is why" ;;
+          esac
           sudo apt-get update -qq
           sudo apt-get install -qy python3 git bubblewrap openssl ca-certificates curl
           # cbuild needs apk-tools 3.x; Chimera publishes a static binary
