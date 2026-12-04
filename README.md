@@ -724,6 +724,25 @@ every run, so the published name changes each deploy and a system that already
 trusts the old key stops verifying. Set the secret (PEM private key) to keep
 `ci.rsa`/`ci.rsa.pub` stable.
 
+### Build time in CI
+
+One package dominates: measured on a full run, `luciole` takes about eight
+minutes of the ten the `apks` job spends building, while `booster`, `neuwld`,
+`neuswc`, `charawc` and `wallust` together take a little over one.
+
+So the job does not rebuild what did not change. It publishes
+`/apk/build-manifest.txt` listing, for every package, the `sha256` of its
+`template.py` plus its `patches/` and the `.apk` that came out of it, together
+with the `cports` ref. The next run downloads a package back from the published
+repository instead of compiling it when that hash still matches; when the
+`cports` ref moves, everything is rebuilt. To force a full rebuild, run the
+workflow by hand with `rebuild_all` checked.
+
+The `sources` and `bldroot` directories are cached between runs for the same
+reason: the bldroot is a chroot whose makedepends (`GTK4`, `libc++` and friends
+for `luciole`) are installed through `apk`, and rebuilding it on every push was
+minutes of pure repetition.
+
 
 ## 13. Verification status
 
