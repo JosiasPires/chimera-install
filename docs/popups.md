@@ -221,9 +221,19 @@ não chega à aplicação nesta VM — ver "Armadilhas" no fim).
 - `charactl list_windows` continua com 2 janelas: **não** há toplevel novo;
 - `WAYLAND_DEBUG` no cliente: `get_popup` = 0 — **não** há `xdg_popup`;
 - no instante do clique nascem **2 subsurfaces**, filhas da superfície `#50`,
-  posicionadas em `(-200, -200)` e `(-198, -198)`.
+  posicionadas em `(-200, -200)` e `(-198, -198)` — mas `#50` é a **própria
+  janela do LibreWolf** (`xdg_surface#53.get_toplevel` = 1,
+  `set_window_geometry(20, 20, 560, 750)`), então essas subsurfaces são
+  auxiliares da janela, **não** o menu.
 
-## O compositor desenha subsurface corretamente (teste controlado)
+Resumo do estado no cliente: o LibreWolf **não cria superfície nenhuma** para o
+menu de contexto neste ambiente — nem `xdg_popup` (`get_popup` = 0), nem
+toplevel novo, nem desenho dentro do buffer da janela. O clique foca a janela e
+morre ali. Portanto o menu **não pode ser reproduzido** com a injeção de input
+disponível, e o que está provado abaixo é o comportamento do compositor, não a
+causa do sintoma relatado.
+
+## O que acontece quando a filha passa do pai (teste controlado)
 
 Cliente mínimo escrito para isolar isso: um toplevel 600x400 branco com borda
 azul e uma subsurface 200x100 vermelha com borda amarela, offset configurável.
