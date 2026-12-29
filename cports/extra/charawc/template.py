@@ -33,10 +33,16 @@ makedepends = [
 depends = ["neuswc"]
 pkgdesc = "Small Wayland compositor with a Lua config and charabar"
 license = "MIT"
-url = "https://github.com/paddle1407/charawc"
+#
+# paddle1407 took the repositories down (GitHub 404, Dec 2026). The tarballs are
+# vendored in vendor/<pkg>-<pkgver>/ of this repository and published at the URL
+# below, so the build never depends on somebody's fork staying up. The sha256
+# values are the original ones: the archives are byte-identical to what
+# github.com/paddle1407/<repo>/archive/<sha>.tar.gz served.
+url = "https://josiaspires.github.io/chimera-install/apk/sources"
 source = [
-    f"{url}/archive/{_charawc_commit}.tar.gz",
-    f"https://github.com/paddle1407/neuswc/archive/{_neuswc_commit}.tar.gz",
+    f"{url}/charawc-{_charawc_commit}.tar.gz",
+    f"{url}/neuswc-{_neuswc_commit}.tar.gz",
 ]
 sha256 = [
     "80a48d65adb6151eba2552938d2ea7a6388959f15de2b64bb469424c1f76072c",

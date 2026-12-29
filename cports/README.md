@@ -29,7 +29,21 @@ repositories matching the categories it was told to build, so `tomlplusplus`
 (for luciole) was reported as missing. `extra` is that name, and the workflow
 adds Chimera's `user` repository to the container explicitly.
 
-## Building one by hand
+### Upstream is gone: the sources are vendored
+
+`paddle1407` took `charawc`, `neuswc` and `neuwld` down (GitHub answers 404 for
+all of them). The three tarballs for the pinned commits are kept in
+`vendor/<pkg>-<pkgver>/` in this repository, byte-identical to what the upstream
+archives served (the `sha256` in the templates is unchanged), and published at
+<https://josiaspires.github.io/chimera-install/apk/sources>.
+
+CI copies them into `cports/sources/<pkg>-<pkgver>/` before building: cbuild
+uses a source that is already there and never touches the network, so the build
+does not depend on a fork staying up either. For a manual build, copy
+`vendor/*/` into `~/cports/sources/` before `./cbuild pkg`, or let cbuild fetch
+them from the mirror URL in the template.
+
+# Building one by hand
 
 On a Chimera system, as a regular user (`cbuild` refuses to run as root or in a
 chroot):

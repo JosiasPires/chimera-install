@@ -115,6 +115,20 @@ def main(argv: list[str]) -> int:
             listing(keys, skip=set()),
         ))
 
+    # a flat directory (sources/) has no arch below it: list its files directly
+    for category in categories:
+        if category.name == "keys":
+            continue
+        subs = [d for d in category.iterdir() if d.is_dir()]
+        if subs:
+            continue
+        (category / "index.html").write_text(page(
+            category.name,
+            "Upstream source tarballs, kept here because the original repositories "
+            "are gone. cbuild verifies the sha256 pinned in the template.",
+            listing(category, skip={"index.html"}),
+        ))
+
     # one page per category/arch, with the install hint
     for category in categories:
         for arch in sorted(p for p in category.iterdir() if p.is_dir()):

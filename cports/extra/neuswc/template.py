@@ -32,8 +32,14 @@ makedepends = [
 depends = ["neuwld"]
 pkgdesc = "Wayland compositor toolkit for charaWC"
 license = "MIT"
-url = "https://github.com/paddle1407/neuswc"
-source = f"{url}/archive/74ebe020117940545e25fd29edd3f40b8ddb5785.tar.gz"
+#
+# paddle1407 took the repositories down (GitHub 404, Dec 2026). The tarballs are
+# vendored in vendor/<pkg>-<pkgver>/ of this repository and published at the URL
+# below, so the build never depends on somebody's fork staying up. The sha256
+# values are the original ones: the archives are byte-identical to what
+# github.com/paddle1407/<repo>/archive/<sha>.tar.gz served.
+url = "https://josiaspires.github.io/chimera-install/apk/sources"
+source = f"{url}/neuswc-74ebe020117940545e25fd29edd3f40b8ddb5785.tar.gz"
 sha256 = "e899e725ff748dc4f0e18c73134c4f6da2bffb8b6016abfe2c4453479f7929ec"
 # swc-launch opens DRM/input and switches VT: setuid root is by design
 file_modes = {"usr/bin/swc-launch": ("root", "root", 0o4755)}

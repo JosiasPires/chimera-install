@@ -28,8 +28,14 @@ makedepends = [
 ]
 pkgdesc = "Wayland DRM/EGL abstraction library for charaWC"
 license = "MIT"
-url = "https://github.com/paddle1407/neuwld"
-source = f"{url}/archive/c0a9af3998852be579c5179c07b49de0d9c211ad.tar.gz"
+#
+# paddle1407 took the repositories down (GitHub 404, Dec 2026). The tarballs are
+# vendored in vendor/<pkg>-<pkgver>/ of this repository and published at the URL
+# below, so the build never depends on somebody's fork staying up. The sha256
+# values are the original ones: the archives are byte-identical to what
+# github.com/paddle1407/<repo>/archive/<sha>.tar.gz served.
+url = "https://josiaspires.github.io/chimera-install/apk/sources"
+source = f"{url}/neuwld-c0a9af3998852be579c5179c07b49de0d9c211ad.tar.gz"
 sha256 = "34ffb21971fd352389e13ee3101142df34bae597e6d6bb3069c2981c350406bc"
 
 
