@@ -39,7 +39,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CPORTS_REF: master
+  # pinned to a commit: cbuild is cloned from cports' master, which is a moving
+  # target. On 2026-12-27 it dropped owner/group support in file_modes, and the
+  # rebuild that move triggered failed hours later on neuswc. Bump this
+  # deliberately, with the rebuild it forces.
+  CPORTS_REF: 65a51079d080293bb24768d25741bb1e6c0ea34a
 
 jobs:
   site:

@@ -42,7 +42,10 @@ url = "https://josiaspires.github.io/chimera-install/apk/sources"
 source = f"{url}/neuswc-74ebe020117940545e25fd29edd3f40b8ddb5785.tar.gz"
 sha256 = "e899e725ff748dc4f0e18c73134c4f6da2bffb8b6016abfe2c4453479f7929ec"
 # swc-launch opens DRM/input and switches VT: setuid root is by design
-file_modes = {"usr/bin/swc-launch": ("root", "root", 0o4755)}
+# cbuild dropped the (owner, group, mode) tuple on 2026-12-27 (commit 2d5b54cf:
+# "remove username/group support from file_modes"); now it is just the mode.
+# setuid is still applied -- the 0o4755 carries the bit.
+file_modes = {"usr/bin/swc-launch": 0o4755}
 
 
 def post_install(self):
