@@ -29,19 +29,23 @@ repositories matching the categories it was told to build, so `tomlplusplus`
 (for luciole) was reported as missing. `extra` is that name, and the workflow
 adds Chimera's `user` repository to the container explicitly.
 
-### Upstream is gone: the sources are vendored
+### Upstream was deleted: the sources are vendored and mirrored here
 
 `paddle1407` took `charawc`, `neuswc` and `neuwld` down (GitHub answers 404 for
-all of them). The three tarballs for the pinned commits are kept in
-`vendor/<pkg>-<pkgver>/` in this repository, byte-identical to what the upstream
-archives served (the `sha256` in the templates is unchanged), and published at
-<https://josiaspires.github.io/chimera-install/apk/sources>.
+all of them). The three projects are back as mirrors under this project's
+account — <https://github.com/JosiasPires/charawc>, `.../neuswc`, `.../neuwld` —
+restored from a fork that kept the history: `main` points at the commit this
+project builds from, and the fork's own branches are kept as `fork-*`. The
+archives served by the mirrors hash exactly like the original ones.
 
-CI copies them into `cports/sources/<pkg>-<pkgver>/` before building: cbuild
-uses a source that is already there and never touches the network, so the build
-does not depend on a fork staying up either. For a manual build, copy
-`vendor/*/` into `~/cports/sources/` before `./cbuild pkg`, or let cbuild fetch
-them from the mirror URL in the template.
+The tarballs are also kept in `vendor/<pkg>-<pkgver>/` in this repository, byte
+identical (the `sha256` in the templates is unchanged), and published at
+<https://josiaspires.github.io/chimera-install/apk/sources>. CI copies them into
+`cports/sources/<pkg>-<pkgver>/` before building: cbuild reuses a source that is
+already there and never touches the network, so a build cannot fail because a
+repository or a fork went away. For a manual build, copy `vendor/*/` into
+`~/cports/sources/` before `./cbuild pkg`, or let cbuild fetch from the mirror
+URL in the template.
 
 # Building one by hand
 
