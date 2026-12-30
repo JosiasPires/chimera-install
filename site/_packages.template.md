@@ -62,9 +62,11 @@ If `gbm` cannot get a context, `neuwld` falls back to the `intel` and `nouveau`
 backend names, and only then to the *dumb* DRM driver — which still draws, in
 software, so a machine without working EGL is slow instead of dead.
 
-The GPU question in the wizard (`auto`, `amdgpu`, `intel`, `nouveau`) only picks
-which backend to *prefer*, through `WLD_DRM_DRIVER`; `auto` lets `gbm` decide.
-`WLD_DRM_NO_<NAME>` disables one by name.
+The backend can be forced for debugging with `WLD_DRM_DRIVER=<name>`
+(the names are `gbm`, `intel`, `nouveau`, `dumb`) or one can be removed with
+`WLD_DRM_NO_<NAME>` — there is no GPU question in the installer, because there
+is one package for every GPU. A name that is not in that list, `amdgpu` for
+instance, matches nothing and leaves only the software `dumb` driver.
 
 ### luciole and libc++
 

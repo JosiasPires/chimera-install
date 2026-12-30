@@ -61,7 +61,6 @@ NETSTACK="iwd"           # iwd|networkmanager|none
 GRUB_SERIAL="no"          # yes = console=ttyS0,115200 + a getty on the serial port
                           # (headless boxes and VMs driven by `virsh console`); answer-file only
 DESKTOP="yes"
-DRM_DRIVER="amdgpu"      # amdgpu|intel|nouveau
 EXTRA_PKGS=""
 TERMINAL_EMU="foot"
 # charawc draws the wallpaper with libspng, and libspng reads PNG. Wikimedia
@@ -364,7 +363,7 @@ usage: $PROGNAME [options]
 Answer file keys:
   DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
   INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
-  GRUB_SERIAL DESKTOP DRM_DRIVER EXTRA_PKGS USER_NAME
+  GRUB_SERIAL DESKTOP EXTRA_PKGS USER_NAME
   USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
 
 Interactive answers are read from the terminal, so the installer can be piped:
@@ -389,7 +388,7 @@ load_answers() {
         case $key in
             DISK|FIRMWARE|ZRAM|ZRAM_FRAC|FDE|FDE_PASS|ESP_SIZE| \
             KERNEL|INITRAMFS|BOOTLOADER|SECUREBOOT|HOSTNAME_T| \
-            TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP|DRM_DRIVER| \
+            TIMEZONE|KEYMAP|LOCALE|NETSTACK|GRUB_SERIAL|DESKTOP| \
             EXTRA_PKGS|USER_NAME|USER_GROUPS|SBCTL_MS| \
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
@@ -403,7 +402,7 @@ load_answers() {
                 # accepted and silently ignored
                 [ "$key" = EDITOR ] && EDITOR_BIN=$val
                 ;;
-            WALLUST|MOJITO|CHUM|SWIV|WAWA|SCREENLOCK|HST|NEAR|WAYLAND_IMPL|KMSCON|SWAP_SIZE|DESKTOP_SOURCE|CPORTS|CPORTS_TEMPLATES)
+            WALLUST|MOJITO|CHUM|SWIV|WAWA|SCREENLOCK|HST|NEAR|WAYLAND_IMPL|KMSCON|SWAP_SIZE|DESKTOP_SOURCE|CPORTS|CPORTS_TEMPLATES|DRM_DRIVER)
                 # keys that no longer exist: the bar is charabar, the compositor
                 # draws the wallpaper, the lock is swaylock, the terminal comes
                 # from Chimera, and nothing is compiled from source during the
@@ -718,12 +717,6 @@ EOF
     # project's CI, so the question is install-or-not, not build-or-not
     if yesno "Install the charaWC desktop (charawc, neuswc, neuwld) from this project's package repository?" "$DESKTOP"; then
         DESKTOP=yes
-        menu "GPU driver" "Which DRM backend should neuwld prefer?\n(one package for every GPU: its gbm backend asks Mesa)" "$DRM_DRIVER" \
-            "auto|auto: any KMS device, accelerated or dumb (works in VMs)" \
-            "amdgpu|AMD (radeonsi/amdgpu, needs mesa)" \
-            "intel|Intel" \
-            "nouveau|NVIDIA (open source)"
-        DRM_DRIVER=$MENU_RESULT
     else
         DESKTOP=no
     fi
@@ -831,7 +824,7 @@ terminal         : $TERMINAL_EMU
 root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
 user             : $_user (shell $USER_SHELL)
 network          : $NETSTACK
-wayland stack    : $DESKTOP$( [ "$DESKTOP" = yes ] && echo " (neuwld driver: $DRM_DRIVER)" )
+wayland stack    : $DESKTOP
 file manager     : $FILEMANAGER
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -2707,11 +2700,6 @@ prebuilt_add() {
     return 1
 }
 
-# qual é a GPU: o pacote `neuwld` publicado vem da main (intel + nouveau) e
-# num AMD o compositor fica sem aceleração, então a variante `neuwld-amd`
-# (branch notjustamdgpu) é escolhida aqui. Lê o vendor PCI do que o kernel
-# expôs em /sys/class/drm.
-
 install_wayland_stack_prebuilt() {
     # DESKTOP=no means a system with no desktop at all: without this guard the
     # "minimal" answers file still pulled charawc/neuswc/neuwld plus rofi, grim,
@@ -2725,8 +2713,8 @@ install_wayland_stack_prebuilt() {
     _base=$PREBUILT_REPO
     _repo=$(prebuilt_base)
     # one neuwld for every GPU: its gbm backend goes through Mesa/EGL, so AMD,
-    # Intel and NVIDIA all accelerate with the same package, and DRM_DRIVER only
-    # decides which backend to prefer -- there is no second build to pick from
+    # Intel and NVIDIA all accelerate with the same single package -- there is
+    # no second build and nothing to ask the user about
     # wallust derives the palette from the wallpaper: it feeds foot and
     # luciole (see setup_wallust)
     _pk="neuwld neuswc charawc wallust"

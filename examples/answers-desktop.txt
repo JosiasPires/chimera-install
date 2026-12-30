@@ -23,7 +23,6 @@ NETSTACK=iwd
 DESKTOP=yes
 # point this at your own overlay once you publish one (see the Packages page)
 PREBUILT_REPO=https://josiaspires.github.io/chimera-install/apk/extra/x86_64
-DRM_DRIVER=auto
 AUTOLOGIN=yes
 ROFI=yes
 NOTIFIER=mako

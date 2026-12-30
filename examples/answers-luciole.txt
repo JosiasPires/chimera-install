@@ -29,7 +29,6 @@ DESKTOP=yes
 # apk appends /<arch> itself, so keep the arch directory here (a repository URL
 # without it is derived internally when the overlay is used as a repository)
 PREBUILT_REPO=https://josiaspires.github.io/chimera-install/apk/extra/x86_64
-DRM_DRIVER=auto
 AUTOLOGIN=yes
 ROFI=yes
 NOTIFIER=mako

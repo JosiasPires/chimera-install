@@ -109,8 +109,8 @@ sh chimera-install.sh -c
 
 **Desktop (only when the Wayland stack is enabled)**
 
-8. **Wayland stack** itself and the **DRM backend** `neuwld` should prefer
-   (`auto` / `amdgpu` / `intel` / `nouveau` — one package covers all of them).
+8. **Wayland stack** itself (one `neuwld` package covers every GPU; there is no
+   DRM backend question).
 9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
    **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — it also
    becomes the portal file picker, see "File manager and file picker" below).
@@ -155,7 +155,7 @@ Format: `KEY=VALUE`, one per line, `#` for comments. Keys:
 ```
 DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL INITRAMFS
 BOOTLOADER SECUREBOOT HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
-GRUB_SERIAL DESKTOP DRM_DRIVER EXTRA_PKGS
+GRUB_SERIAL DESKTOP EXTRA_PKGS
 USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
@@ -188,7 +188,6 @@ USER_PASS=changeme
 USER_SHELL=/bin/bash
 NETSTACK=iwd
 DESKTOP=yes
-DRM_DRIVER=amdgpu
 ```
 
 Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
@@ -530,7 +529,7 @@ category, so a normal install compiles nothing:
 
 | package | |
 | --- | --- |
-| `neuwld` | DRM/EGL layer. One build for every GPU: its gbm backend goes through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package, and `DRM_DRIVER` only chooses which backend to prefer |
+| `neuwld` | DRM/EGL layer. One build for every GPU: its gbm backend goes through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package |
 | `neuswc` | compositor toolkit, with the protocols this desktop needs: output management, layer shell with exclusive zones, session lock, idle notification, pointer constraints, input methods |
 | `charawc` | the compositor, plus `charabar` (the bar) and `charactl` (control client) |
 
