@@ -873,7 +873,10 @@ The package also carries a 2D `amdgpu` backend (SDMA 4.x, linear dma-buf,
 shadow scanout, async sync_file fences) in the driver order **`gbm`, `amdgpu`,
 `intel`, `nouveau`, `dumb`**: `gbm` is tried first, `amdgpu` is the second
 fallback and can be forced with `WLD_DRM_DRIVER=amdgpu` or
-`CHARAWC_DRIVER=amdgpu ~/start-charawc.sh`. On Renoir/gfx90c the backend runs
+`CHARAWC_DRIVER=amdgpu ~/start-charawc.sh`; the installer asks which of
+`gbm`, `amdgpu` or `dumb` to use when the charaWC stack is selected (answer
+key `CHARAWC_DRIVER=`) and writes that default into `~/start-charawc.sh`, which
+still accepts a per-session `CHARAWC_DRIVER=` override. On Renoir/gfx90c the backend runs
 `blend_region` and `blend_scaled` as GFX9 compute shaders by default for areas
 of at least 128x128 pixels; `WLD_AMDGPU_COMPUTE=0` disables the compute path
 and other GPUs never use it. `neuswc` now implements `wp_viewporter`/

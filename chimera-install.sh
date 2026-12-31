@@ -61,6 +61,8 @@ NETSTACK="iwd"           # iwd|networkmanager|none
 GRUB_SERIAL="no"          # yes = console=ttyS0,115200 + a getty on the serial port
                           # (headless boxes and VMs driven by `virsh console`); answer-file only
 DESKTOP="yes"
+# charaWC DRM backend chosen for the installed session: gbm|amdgpu|dumb
+CHARAWC_DRIVER="gbm"
 EXTRA_PKGS=""
 TERMINAL_EMU="foot"
 # charawc draws the wallpaper with libspng, and libspng reads PNG. Wikimedia
@@ -370,7 +372,7 @@ Answer file keys:
   DISK FIRMWARE ZRAM ZRAM_FRAC FDE FDE_PASS ESP_SIZE KERNEL
   INITRAMFS BOOTLOADER SECUREBOOT SBCTL_MS HOSTNAME_T TIMEZONE KEYMAP LOCALE NETSTACK
   GRUB_SERIAL DESKTOP EXTRA_PKGS USER_NAME
-  USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP
+  USER_GROUPS USER_SHELL ROOT_PASS USER_PASS DKEEP CHARAWC_DRIVER
 
 Interactive answers are read from the terminal, so the installer can be piped:
   curl -fsSL URL | sh
@@ -403,7 +405,7 @@ load_answers() {
             AUTOLOGIN|ROFI|NOTIFIER| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
             PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
-            APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE)
+            APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE|CHARAWC_DRIVER)
                 eval "$key=\$val"
                 # EDITOR is the name everyone reaches for; the installer reads
                 # EDITOR_BIN, so an answer file with EDITOR=nano used to be
@@ -756,6 +758,11 @@ EOF
 
 
     if [ "$DESKTOP" = yes ]; then
+        menu "charaWC driver" "Which DRM backend should charaWC use?" "$CHARAWC_DRIVER" \
+            "gbm|gbm — Mesa EGL (AMD, Intel, NVIDIA; first in the driver order)" \
+            "amdgpu|amdgpu — 2D SDMA 4.x backend (compute GFX9 on Renoir/gfx90c)" \
+            "dumb|dumb — software fallback (slow, no GPU acceleration)"
+        CHARAWC_DRIVER=$MENU_RESULT
         msg "Extra tools (every one is optional)"
         yesno "rofi (application menu, super+a)?" "$ROFI" && ROFI=yes || ROFI=no
         menu "Notifications" "Which notification daemon?" "$NOTIFIER" \
@@ -840,6 +847,8 @@ validate_config() {
         *) die "NM_WIFI must be iwd or wpa_supplicant" ;; esac
     case $NOTIFIER in mako|none) ;;
         *) die "NOTIFIER must be mako or none" ;; esac
+    case $CHARAWC_DRIVER in gbm|amdgpu|dumb) ;;
+        *) die "CHARAWC_DRIVER must be gbm, amdgpu or dumb (got '$CHARAWC_DRIVER')" ;; esac
     case $LOCKER in swaylock|none) ;;
         *) die "LOCKER must be swaylock or none" ;; esac
     case $SCREENSHOT in grim|none) ;;
@@ -909,6 +918,7 @@ root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
 user             : $_user (shell $USER_SHELL)
 network          : $NETSTACK
 wayland stack    : $DESKTOP
+charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/a" )
 file manager     : $FILEMANAGER
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -4195,18 +4205,15 @@ export XDG_RUNTIME_DIR
     mkdir -p "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
 }
-# DRM backend: neuwld tries them in order gbm, amdgpu, intel, nouveau, dumb.
-# gbm asks Mesa (radeonsi/iris/virgl); amdgpu is the 2D SDMA 4.x backend and
-# on Renoir/gfx90c also uses GFX9 compute blend by default (>=128x128 pixels,
-# WLD_AMDGPU_COMPUTE=0 disables it); the older intel/nouveau drivers and dumb
-# software come after. To force one for this session without editing anything:
-#   CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL (first in the order)
-#   CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x (second)
-#   CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software (last)
-if [ -n "${CHARAWC_DRIVER:-}" ]; then
-    WLD_DRM_DRIVER=$CHARAWC_DRIVER
-    export WLD_DRM_DRIVER
-fi
+# DRM backend chosen at install time: @CHARAWC_DRIVER@ (gbm, amdgpu or dumb).
+# neuwld tries gbm, amdgpu, intel, nouveau, dumb in that order; setting
+# WLD_DRM_DRIVER restricts it to the chosen backend. Override for one session:
+#   CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL
+#   CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x
+#   CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software
+CHARAWC_DRIVER=${CHARAWC_DRIVER:-@CHARAWC_DRIVER@}
+WLD_DRM_DRIVER=$CHARAWC_DRIVER
+export WLD_DRM_DRIVER
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
 export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
@@ -4297,6 +4304,7 @@ fi
 # the compositor.
 wait
 EOS
+    sed_inplace "$TARGET$_h/start-charawc.sh" "s/@CHARAWC_DRIVER@/$CHARAWC_DRIVER/g"
     chmod 755 "$TARGET$_h/start-charawc.sh"
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "launcher written to $_h/start-charawc.sh"
@@ -4810,7 +4818,7 @@ write_install_summary() {
     # back through a console that is already gone.
     {
         echo "# chimera-install: effective answers"
-        for _v in DESKTOP FILEMANAGER PREBUILT_REPO INITRAMFS \
+        for _v in DESKTOP CHARAWC_DRIVER FILEMANAGER PREBUILT_REPO INITRAMFS \
                   BOOT_FALLBACK BOOTLOADER SECUREBOOT TWO_PHASE DROP_INITRAMFS_TOOLS; do
             eval "printf '%s=%s\n' \"$_v\" \"\${$_v}\""
         done

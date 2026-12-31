@@ -21,6 +21,8 @@ USER_GROUPS=wheel,video,input,render,audio,network
 USER_SHELL=/bin/bash
 NETSTACK=iwd
 DESKTOP=yes
+# charaWC DRM backend: gbm (Mesa EGL), amdgpu (2D SDMA 4.x) or dumb (software)
+CHARAWC_DRIVER=gbm
 # point this at your own overlay once you publish one (see the Packages page)
 PREBUILT_REPO=https://josiaspires.github.io/chimera-install/apk/extra/x86_64
 AUTOLOGIN=yes

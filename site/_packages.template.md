@@ -82,8 +82,9 @@ there is one package for every GPU.
 
 The backend can be forced for debugging with `WLD_DRM_DRIVER=<name>`
 (the names are `gbm`, `amdgpu`, `intel`, `nouveau`, `dumb`, in that priority
-order) or one can be removed with `WLD_DRM_NO_<NAME>`. `~/start-charawc.sh`
-passes a shorthand through:
+order) or one can be removed with `WLD_DRM_NO_<NAME>`. `~/start-charawc.sh` passes a shorthand through, and the installer asks which of
+`gbm`, `amdgpu` or `dumb` to use when the charaWC stack is selected (answer key
+`CHARAWC_DRIVER=`), writing that default into the launcher:
 
 ```sh
 CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL (first in the order)
