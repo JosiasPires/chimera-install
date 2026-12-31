@@ -7,7 +7,7 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `charawc` | tiling compositor, one Lua config file | GitHub, built in CI and published as `.apk` |
 | `charabar` | the bar; the compositor starts, restarts and stops it | inside the `charawc` package |
 | `charactl` | drives the running session from a shell | inside the `charawc` package |
-| `neuswc` | compositor toolkit, with the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods) | GitHub, published as `.apk` |
+| `neuswc` | compositor toolkit; `libswc` implements the protocols the desktop needs: output management (wlr-output-management), layer shell with exclusive zones, session lock (ext-session-lock-v1), idle notify and idle inhibit, ext-workspace, foreign-toplevel, screencopy (wlr-screencopy), pointer constraints, input methods, xdg-decoration, cursor-shape, xdg-activation | GitHub, published as `.apk` |
 | `neuwld` | DRM/EGL layer; gbm through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package | GitHub, published as `.apk` |
 | `foot` | terminal | Chimera `main` |
 | `rofi` | launcher | Chimera `user` |
@@ -22,7 +22,8 @@ compositor draws the wallpaper itself and starts `charabar` with the values it
 validated from `~/.config/charawc/config.lua`.
 
 Key bindings: `super+Return` terminal, `super+e` file manager, `super+d` or
-`super+a` launcher, `super+q` close, `super+f` maximize, `super+shift+f`
+`super+a` launcher, `super+b` browser (when one was chosen), `super+q` close,
+`super+f` maximize, `super+shift+f`
 fullscreen, `super+h/j/k/l` focus, `super+shift+h/j/k/l` move a tiled window,
 `super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full screenshot,
 `super+Escape` lock, `super+shift+r` reload the config without ending the
@@ -31,9 +32,12 @@ session.
 ## How the packages get there
 
 There is one path: `DESKTOP=yes` installs the `.apk` packages this project's CI
-builds from `cports/` and publishes next to this site. Nothing is compiled on
-the target machine, and nothing is cloned from a forge during the install —
-which also means the install works while sr.ht or Codeberg are down.
+builds from `cports/` and publishes next to this site. The desktop stack is not
+compiled on the target machine, and nothing of it is cloned from a forge during
+the install — which also means the install works while sr.ht or Codeberg are
+down. (Two things outside the stack are built during an install: the optional
+`ble.sh` for bash is cloned and installed with `gmake`, and `TWO_PHASE=yes`
+compiles booster on the target after the first boot.)
 
 If you want to change a package (a patch to the compositor, a different bar
 build), build it yourself on a Chimera system with `cbuild`; `cports/README.md`
@@ -63,8 +67,8 @@ that still carries one gets a warning that the key is ignored.
 ## Screen lock
 
 `LOCKER=swaylock` installs [swaylock](https://github.com/swaywm/swaylock) and
-binds `super+Escape`. It locks through `ext-session-lock`, which `charawc`
-implements: the compositor itself puts the lock surface on top and stops
+binds `super+Escape`. It locks through `ext-session-lock-v1`, which neuswc
+(`libswc`) implements: the library puts the lock surface on top and stops
 forwarding input, so a client cannot paint over it.
 
 `hyprlock` is the lock screen people usually pair with these, and Chimera does

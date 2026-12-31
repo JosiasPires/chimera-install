@@ -15,7 +15,7 @@ hero:
 
 features:
   - title: EFISTUB + UKI
-    details: The firmware loads one signed file from the ESP and the kernel unlocks the root itself. Nothing that decides what boots sits outside the encrypted container.
+    details: The firmware loads one signed file from the ESP and the kernel unlocks the root itself. There is no bootloader and no separate kernel or initramfs outside the LUKS container — the single UKI lives on the ESP, and Secure Boot is what keeps it from being replaced.
   - title: booster
     details: A 12 MB initramfs with only the modules the machine needs — against 65 MB for initramfs-tools — and native LUKS2/argon2id unlock, so the initramfs needs no cryptsetup binary.
   - title: Secure Boot
@@ -31,9 +31,11 @@ features:
 ## Why this exists
 
 Chimera's own tooling installs a fine system, but it assumes a bootloader and an
-unencrypted `/boot`. Booting a UKI directly means there is nothing left on disk
-that an attacker with a screwdriver can read or replace, and it is the shortest
-path to a login prompt.
+unencrypted `/boot`. Booting a UKI directly removes the bootloader and the
+separate kernel/initramfs partition, and it is the shortest path to a login
+prompt. The UKI itself sits on the ESP, outside the LUKS container: it can be
+read, and without Secure Boot it can be replaced — signing the image (with the
+keys enrolled) is what closes that.
 
 The desktop half is deliberately small: `charawc` as compositor — one Lua file
 for the bar, the wallpaper, the tiling and the keys —, `foot` as terminal, `rofi` for the
@@ -63,12 +65,14 @@ FDE_PASS=correct horse battery staple
 INITRAMFS=booster
 USER_NAME=you
 USER_PASS=changeme
+ROOT_PASS=changeme
 NETSTACK=iwd
 DESKTOP=yes
 ```
 
-Nothing is written until the summary is confirmed, and every package name is
-checked against the repository index before the disk is touched.
+Nothing is written until the summary is confirmed, and the base package names
+are checked against the repository index before the disk is touched (a name that
+does not resolve is warned about, not fatal).
 
 ## What you get
 
@@ -83,8 +87,9 @@ checked against the repository index before the disk is touched.
   prunes the artifacts of kernels that are gone.
 - Optionally the charawc desktop: `charawc`, `charabar` and `charactl` plus
   `neuswc`/`neuwld`, as `.apk` packages from this site's own repository. The
-  installer compiles nothing; `cports/` in the repository is where those
-  packages are built, by CI.
+  installer builds nothing for the desktop; `cports/` in the repository is where
+  those packages are built, by CI. (The optional `ble.sh` for bash is cloned and
+  installed with `gmake`, and `TWO_PHASE=yes` builds booster on the target.)
 
 Continue with [Install](/install), or read [Verification](/verification) to see
 what has actually been executed and what has not.

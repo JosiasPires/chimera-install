@@ -49,6 +49,17 @@ works but leaves them untracked.
 
 {{PACKAGES}}
 
+### Where the sources come from
+
+`paddle1407` deleted the upstream repositories of `charawc`, `neuswc`, `neuwld`
+and `charabar` in December 2026. The commits these packages build from are kept
+as mirrors under `JosiasPires/{charawc,neuswc,neuwld}` (their `main` is the
+pinned commit, the fork branches are preserved as `fork-*`), and the exact
+tarballs are vendored in the project and published at
+[`/apk/sources/`](https://josiaspires.github.io/chimera-install/apk/sources/).
+CI builds from those tarballs, so nothing here depends on a forge outside this
+project.
+
 ### neuwld and the GPUs
 
 There is **one** `neuwld`, and it works on every GPU. Its first backend is
@@ -90,16 +101,26 @@ The installer only installs. To change something (a patch, a different build
 option) you build it on a Chimera system, as a regular user:
 
 ```sh
+# the same cports commit the CI uses (it is pinned there; master is a moving
+# target -- on 2026-12-27 a cbuild change broke file_modes in every template)
 git clone https://github.com/chimera-linux/cports ~/cports
-cp -r cports/extra/* ~/cports/extra/ && cp -r cports/main/* ~/cports/main/
-printf '\n[build]\ncategories = main extra\n' >> ~/cports/etc/config.ini
-cd ~/cports && ./cbuild keygen && ./cbuild bootstrap
+cd ~/cports && git checkout 65a51079d080293bb24768d25741bb1e6c0ea34a
+cd - && cp -r cports/extra/* ~/cports/extra/ && cp -r cports/main/* ~/cports/main/
+printf '\n[build]\ncategories = main user extra\n' >> ~/cports/etc/config.ini
+# the git sources of the pinned commits are vendored in vendor/ and also
+# published at /apk/sources/; cbuild reuses a file already in cports/sources/
+mkdir -p ~/cports/sources
+for d in vendor/*/; do mkdir -p ~/cports/sources/$(basename $d); cp $d*.tar.gz ~/cports/sources/$(basename $d)/; done
+cd ~/cports && ./cbuild keygen && ./cbuild bootstrap && ./cbuild relink-subpkgs
 ./cbuild pkg extra/charawc
 doas apk add --allow-untrusted ~/cports/packages/extra/x86_64/charawc-*.apk
 ```
 
 `cbuild` refuses to run as root and needs bubblewrap, which is why this cannot
-happen from inside the installer.
+happen from inside the installer. `categories` needs `user` for the `-devel`
+dependencies that live there (tomlplusplus for luciole), and `relink-subpkgs`
+is what creates the subpackage symlinks — without it the build fails with
+"subpackage ... is missing a symlink".
 
 
 ## How the packages are published
@@ -108,27 +129,42 @@ happen from inside the installer.
 
 1. install a static `apk` binary, `bubblewrap` and `ruff` (cbuild's linter);
 2. allow unprivileged user namespaces, which the runner blocks by default;
-3. check out `chimera-linux/cports`, overlay our templates into `extra/` and the
-   category template into `main/`, and declare both in `etc/config.ini`
-   (`categories = main extra`) — without that cbuild only builds `main`, and
-   without Chimera's own `user` repository the dependencies that live there
-   (`tomlplusplus`, for luciole) are reported as missing;
-4. `./cbuild bootstrap`, then `./cbuild pkg extra/...` for each package;
-5. `apk index` to produce a real `APKINDEX.tar.gz` — the previous repository had
-   a file with that name that was not even gzip, which is why `apk update`
-   refused it;
-6. deploy the packages and this site together to GitHub Pages.
+3. check out `chimera-linux/cports` at the commit pinned in `CPORTS_REF` (master
+   is a moving target: on 2026-12-27 a cbuild change dropped owner/group from
+   `file_modes` and that rebuild failed), overlay our templates into `extra/`
+   and the category template into `main/`, and declare them in `etc/config.ini`
+   (`categories = main user extra`) — without Chimera's `user` repository the
+   dependencies that live there (`tomlplusplus`, for luciole) are reported as
+   missing;
+4. copy the vendored tarballs (`vendor/<pkg>-<pkgver>/`) into
+   `cports/sources/<pkg>-<pkgver>/`; cbuild reuses a source already there and
+   never touches the network for it. The same tarballs are published at
+   `/apk/sources/` for manual builds;
+5. `./cbuild bootstrap` (and `relink-subpkgs`), then `./cbuild pkg extra/...`
+   for each package whose template directory changed since the last manifest
+   (everything is rebuilt if `CPORTS_REF` moved or on `workflow_dispatch`);
+6. `./cbuild index` to produce a real, signed `APKINDEX.tar.gz` — the previous
+   repository had a file with that name that was not even gzip, which is why
+   `apk update` refused it;
+7. deploy the packages and this site together to GitHub Pages.
 
 Versions follow Chimera's convention: `<upstream version>_git<YYYYMMDD>` for git
 snapshots (the date of the pinned commit), plain versions for releases.
 
-### Local patch: child views (menus) above the windows
+### Two local patches to `neuswc`
 
-Our `neuswc` package carries one patch the fork does not have yet. A child view
-— a menu, a tooltip, a subsurface carrying content — used to be stacked
-relative to its parent, so a window repainting over that spot buried it: an
-application's context menu appeared *under* the neighbouring window, or only in
-the gap between two windows. The patch shows such a view and lifts it to the
-overlay layer, the same one the bar uses; it stays below the lock layer, so a
-lock screen still covers a menu. Without it, menus from GTK4 and Gecko clients
-are unusable.
+Our `neuswc` package carries two patches the fork does not have yet. The first
+one fixes stacking: a child view — a menu, a tooltip, a subsurface carrying
+content — used to be stacked relative to its parent, so a window repainting over
+that spot buried it: an application's context menu appeared *under* the
+neighbouring window, or only in the gap between two windows. The patch shows
+such a view and lifts it to the overlay layer, the same one the bar uses, keeps
+it there when the parent is restacked (`restore_view_children`), and leaves it
+below the lock layer, so a lock screen still covers a menu. Without it, menus
+from GTK4 and Gecko clients are unusable.
+
+The second one fixes popups opened by a client that has no grab
+(`invalid_grab` in `xdg_shell.c`): the compositor cancelled the grab and the
+popup never appeared, so a menu could not be opened at all without a pointer
+grab — the case of a keyboard-invoked menu or a client that reopens a popup.
+Both patches are applied in `cports/extra/neuswc/template.py`.

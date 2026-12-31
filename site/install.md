@@ -4,12 +4,12 @@
 
 - Chimera Linux live ISO, booted in the mode you want to keep (UEFI is required
   for anything other than GRUB).
-- x86_64, at least 8 GiB of disk (the installer refuses to call less than that
-  comfortable), network access for `chimera-bootstrap` and the package
-  repositories (`main` and `user`).
+- x86_64, at least 4 GiB of disk (`-c` warns below 8 GiB), network access for
+  `chimera-bootstrap` and the package repositories (`main` and `user`).
 - Root shell in the live environment. The installer does not need to be on the
-  ISO: it runs wherever a Chimera userland is, as long as `apk`, `chroot` and a
-  network are available.
+  ISO: it runs wherever a Chimera userland is, as long as `chimera-bootstrap`,
+  `apk`, `chroot` and a network are available (it refuses to start without
+  `/usr/bin/chimera-bootstrap`).
 
 ## Getting the script
 
@@ -42,30 +42,36 @@ is the default in the script and needs no configuration.
    `uki` (UKI plus a systemd-boot menu), `systemd-boot`, or `grub`. The two UKI
    paths then offer Secure Boot signing and whether to enroll Microsoft's
    certificates as well.
-4. **Swap partition** (`0` for none) and **zram** (on by default, sized as a
-   fraction of RAM).
+4. **zram** (on by default, sized as a fraction of RAM). There is no disk swap
+   partition: the installer never creates one.
+5. **Full-disk encryption** (optional): LUKS2 on the root partition; the
+   passphrase is asked twice.
 
 **System**
 
-5. Kernel (`linux-stable` / `linux-lts`), initramfs (`booster` /
+6. Kernel (`linux-stable` / `linux-lts`), initramfs (`booster` /
    `initramfs-tools`), hostname, timezone, keymap, locale.
-6. root password, then an optional unprivileged user with
+7. root password, then an optional unprivileged user with
    `wheel,video,input,render,audio,network`.
-7. Network stack: `iwd` + `dhcpcd`, NetworkManager (with its own wifi backend
+8. Network stack: `iwd` + `dhcpcd`, NetworkManager (with its own wifi backend
    choice), or nothing.
 
-**Desktop** — only when the Wayland stack is enabled: which DRM backend
-`neuwld` should prefer, the file manager, and the optional pieces — rofi (with
-its emoji mode), the notification daemon, SpaceMono Nerd Font, a browser, the
-screen lock, screenshots and the portals. Most of it is **on by default** (the
-wizard asks what to leave out); the browser and the file manager start at `none`
-and have to be picked. The bar and the wallpaper are not questions: they are part
-of the compositor's config.
+**Desktop** — the wizard first asks whether to install the Wayland stack
+(`charawc`, `neuswc`, `neuwld` and `wallust` from this project's repository; one
+`neuwld` package covers every GPU, so there is no DRM backend question), then
+the file manager (`none` / `thunar` / `luciole`), whether to download a default
+wallpaper, and the optional pieces: shell extras (fastfetch, ble.sh, starship),
+rofi and its emoji mode, the notification daemon (`mako` or none), SpaceMono
+Nerd Font, a browser (`librewolf` on `super+b`, or none), power-profiles-daemon,
+a forced screen mode (`SCREEN_MODE`), the screen lock (`swaylock` on
+`super+Escape`), screenshots (`grim` + `slurp`) and xdg-desktop-portal with its
+GTK backend. The bar is not a question: `charabar` is started by the compositor
+from its own config.
 
-**Services**: sshd, syslog-ng and the default editor. There is no packaging
-question: the desktop packages come from this project's repository and none of
+**Services**: sshd, syslog-ng, wireguard-tools + openresolv and the default
+editor. The desktop packages come from this project's repository and none of
 them is compiled on the target (`TWO_PHASE=yes` is the exception: its second
-stage builds booster).
+stage builds booster; `ble.sh`, when selected, is cloned and built too).
 
 A summary is shown before anything is written.
 
@@ -83,13 +89,15 @@ USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
 SCREENSHOT PREBUILT_REPO PREBUILT_KEY SSHD SYSLOG NM_WIFI EDITOR
-EDITOR_BIN APK_CACHE_DEV KERNEL_EXTRA SCREEN_MODE
+EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 ```
 
 Unknown keys are an error: a typo does not get silently ignored. Keys from the
 previous stack (`MOJITO`, `WAWA`, `SWIV`, `CHUM`, `WALLUST`, `SCREENLOCK`,
-`WAYLAND_IMPL`, `KMSCON`, `SWAP_SIZE`) are recognised and ignored with a warning,
-so an old file still installs.
+`WAYLAND_IMPL`, `KMSCON`, `SWAP_SIZE`, `HST`, `NEAR`, `DESKTOP_SOURCE`,
+`CPORTS`, `CPORTS_TEMPLATES`) and `DRM_DRIVER` (there is one `neuwld` for every
+GPU now) are recognised and ignored with a warning, so an old file still
+installs.
 
 Other flags: `-l FILE` (log), `-t DIR` (target mountpoint), `-c` (check only,
 nothing is written), `-y` (skip the final confirmation), `-h`.
@@ -108,8 +116,9 @@ extra reboot and about two minutes.
 
 | Path | What |
 | --- | --- |
-| ESP (512 MiB, vfat; 1 GiB with GRUB) | `/EFI/Linux/chimera.efi` (the UKI), `/EFI/BOOT/BOOTX64.EFI` (same file), `/EFI/Linux/chimera.efi.prev`, `booster-<kver>.img`. The raw kernel is **not** kept: the UKI embeds it, and the copy only earned an unsigned-binary warning from `sbctl verify` |
-| LUKS2 container | ext4 root, the whole rest of the disk |
+| ESP (1 GiB, vfat; 512 MiB when GRUB is chosen; GRUB on BIOS gets a 1 MiB BIOS boot partition and no ESP) | `/EFI/Linux/chimera.efi` (the UKI), `/EFI/BOOT/BOOTX64.EFI` (same file), `/EFI/Linux/chimera.efi.prev`, `booster-<kver>.img`. The raw kernel is **not** kept: the UKI embeds it, and the copy only earned an unsigned-binary warning from `sbctl verify` |
+| `/boot` (ext4, 1 GiB) — **only GRUB + FDE** | with GRUB the kernel and initramfs have to sit outside the LUKS container, so `/boot` is its own unencrypted filesystem |
+| LUKS2 container | ext4 root, the rest of the disk |
 
 With `BOOT_FALLBACK=yes` a second, initramfs-tools based image and a rescue UKI
 are kept, so a broken booster does not leave you without a way in.

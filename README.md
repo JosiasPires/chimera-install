@@ -167,7 +167,7 @@ USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
 SCREENSHOT PREBUILT_REPO PREBUILT_KEY SSHD SYSLOG NM_WIFI EDITOR
-EDITOR_BIN APK_CACHE_DEV KERNEL_EXTRA SCREEN_MODE
+EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 ```
 
 Example (`-y` skips only the final confirmation, nothing else):
@@ -322,7 +322,7 @@ In both paths the initramfs is embedded in the UKI and the kernel command line i
 baked in — the `.efi` file is self-contained, which is also what makes it
 signable.
 
-### 6.4 Secure Boot (`SECUREBOOT=yes`)
+### 6.5 Secure Boot (`SECUREBOOT=yes`)
 
 `sbctl` (available in the Chimera repositories, 0.18) is installed and:
 
@@ -588,10 +588,11 @@ Two things about this file are worth knowing before editing it:
 Reload a change with `super+shift+r`. A file that fails to parse is reported and
 the running configuration is kept, so a bad edit cannot end the session.
 
-### 10.2b Palette: wallust feeds foot and luciole
+### 10.2 Palette: wallust feeds foot, luciole, rofi and mako
 
 `wallust` (our `.apk`) reads the wallpaper and derives a 16-colour palette. It
-writes two files, both specified in `~/.config/wallust/wallust.toml`:
+writes up to four files, all specified in `~/.config/wallust/wallust.toml`
+(each one only when the program that reads it was installed):
 
 | target | why |
 | --- | --- |
@@ -607,7 +608,7 @@ former is only the palette. The templates live in
 and a new photo behind rofi's search box — without touching anything else. The
 installer also runs it once, after rofi and mako have written their configs.
 
-### 10.2 The wallpaper, the bar and the tiling
+### 10.3 The wallpaper, the bar and the tiling
 
 **The compositor draws the wallpaper itself**, through `libspng` — **PNG only**.
 The installer downloads a PNG (`/usr/share/backgrounds/bacher-erloest.png`) and
@@ -626,7 +627,7 @@ bigger than the bar.
 **Tiling is per workspace** and off by default upstream; this installer turns it
 on with the `master` layout.
 
-### 10.3 Session, lock and screenshots
+### 10.4 Session, lock and screenshots
 
 `~/start-charawc.sh` runs `swc-launch charawc` on the tty, starts a session
 D-Bus daemon (the notification daemon and the portals need one, and the
@@ -638,15 +639,15 @@ compositor, and there is no `autostart.sh`.
 
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
 groups for this part. `super+Escape` locks with `swaylock` — Chimera does not
-package `hyprlock`, and both speak the same `ext-session-lock` protocol that
-`charawc` implements. `super+p` grabs an area with `grim` + `slurp`, `Print`
-grabs the whole output.
+package `hyprlock`, and both speak `ext-session-lock-v1`, which neuswc
+(`libswc`) implements; the compositor only has to be running. `super+p` grabs
+an area with `grim` + `slurp`, `Print` grabs the whole output.
 
 The compositor's log is `~/.config/charawc/log/charawc.log`, deliberately
 outside the runtime directory: a desktop that comes up blank is exactly the case
 where the log has to survive a reboot.
 
-### 10.4 The packages
+### 10.5 The packages
 
 There is one path: the `.apk` packages this project's CI builds from the
 templates in `cports/` and publishes next to this documentation. The installer
@@ -654,8 +655,10 @@ installs them by name, so `apk` owns them — they upgrade and uninstall like an
 other package, and no compiler is involved on the target machine.
 
 Building them yourself is a separate, developer errand: `cports/README.md` has
-the commands. The installer does not clone anything and does not compile
-anything.
+the commands. For the desktop stack the installer clones and compiles nothing —
+that path is all `.apk`. The exceptions are the optional `ble.sh` (cloned and
+`gmake install`ed for the bash shell) and the booster fallback described in §7,
+which only runs when the overlay has no booster package.
 
 ---
 
@@ -725,7 +728,7 @@ identical warm cache), three runs each, PSS summed over the process tree:
 | | startup (first window) | PSS |
 | --- | --- | --- |
 | thunar 4.20 | 365 / 369 ms | 53.5 / 55.4 MiB |
-| luciole 0.1.0 | 345 / 347 ms | 222 / 226 MiB |
+| luciole 0.1.0 (the stack now ships 1.0.0) | 345 / 347 ms | 222 / 226 MiB |
 
 Cold first start: 821 ms (thunar) against 898 ms (luciole). Luciole is slightly
 faster to first window and much heavier in RAM **in this measurement**, and the
@@ -821,18 +824,18 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | charawc stack | verified on an installed system (968 packages, `virtual-1` 1280x800 on virgl): `charawc 0.1_git20261014`, `neuswc` and `neuwld` from `/apk/extra`, the bar showing workspaces/`foot`/clock/network, `foot` tiled in master with 10 px gaps and clear of the bar, and the PNG wallpaper drawn by the compositor |
 | `charawc -C` on the generated config | verified: accepts the file; and the installer now reports what it prints, because the exit status is 0 even when the compositor falls back to its defaults |
 | `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
-| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs the compositor's session-lock protocol, which `charawc` implements, and has not been locked through end to end |
+| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs `ext-session-lock-v1`, which neuswc (`libswc`) implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
-| the package repository | verified end to end: CI builds every template in `cports/extra`, publishes a signed index at `/apk/extra/x86_64`, and an install pulls `neuwld neuswc charawc` (plus `luciole`, `wallust`, `mako`, `rofi`, `grim`, `slurp`, `swaylock` when selected) and records them in the apk database |
+| the package repository | verified end to end: CI builds every template in `cports/extra` (`booster`, `neuwld`, `neuswc`, `charawc`, `wallust`, `luciole`) and publishes a signed index at `/apk/extra/x86_64`; an install pulls `neuwld neuswc charawc` from it (plus `luciole` and `wallust` when selected) and records them in the apk database. `mako`, `rofi`, `grim`, `slurp` and `swaylock` come from Chimera's own repositories |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
 | tty1 autologin | verified: `boot.d/agetty` is enabled, so `autologin` actually starts a session (before, the unit was written but never linked in and the machine had no getty at all) |
-| `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
-| `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL, so the base must not end in `/x86_64`; both a v2 (gzip) and a v3 (ADB) index now work |
+| `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 (the stack now ships 1.0.0) runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
+| `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL and the installer strips a trailing `/x86_64` (or `/aarch64`) itself, so both forms work; both a v2 (gzip) and a v3 (ADB) index are accepted |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
 | notifications | mako (Wayland-native, layer-shell) |
-| palette | wallust reads the wallpaper and writes foot's colours and luciole's `colors.toml`; both follow a new wallpaper |
+| palette | wallust reads the wallpaper and writes foot's colours, luciole's `colors.toml`, rofi's `colors.rasi` (palette + the wallpaper photo behind the search box) and mako's colours; all follow a new wallpaper |
 
 Known blockers and their workarounds are exactly the ones listed in
 [Troubleshooting](#14-troubleshooting).
@@ -932,9 +935,9 @@ chimera-install.sh          the installer (one file, POSIX sh)
 cports/extra/               cports templates for the packages Chimera lacks
 cports/main/                the category template that publishes them
 site/                       the VitePress documentation (published by CI)
-tools/                      qemu-test.py, gen-packages.py, check.sh
+tools/                      qemu-test.py, gen-packages.py, apk-index.py, check.sh
 examples/                   answer files
-extras/                     rofi theme and fonts, installed into the target
+extras/scripts/             shell helpers installed into ~/.local/bin (powermenu, rofi-emoji)
 docs/                       design notes and the verification log
 .github/workflows/pages.yml builds the site and the .apk repository
 ```
@@ -993,10 +996,12 @@ npm run dev        # local preview with hot reload
 ```
 
 The package table on the Packages page is generated by `tools/gen-packages.py`
-from `cports/*/template.py`, so the published versions cannot drift from what CI
-builds.
+from `cports/*/*/template.py` (in practice `cports/extra/*/template.py`), so
+the published versions cannot drift from what CI builds.
 
-`.github/workflows/pages.yml` builds two things on every push to `main` and
+`.github/workflows/pages.yml` builds two things on every push to `main` that
+touches its paths (`site/`, `cports/`, `tools/`, `docs/`, `vendor/`,
+`package.json`, `package-lock.json`, `Makefile`, the workflow itself) and
 deploys both to Pages:
 
 | Path | What |

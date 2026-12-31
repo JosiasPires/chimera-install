@@ -488,3 +488,85 @@ boot     -> BdsDxe: starting Boot0004 ... chimera.efi  (booster pedindo a passph
 
 `phase 2` imprimia "finished" e retornava 0 mesmo quando o script morria em
 `==>[x]`. Agora ele só retorna 0 quando encontra a linha final `Reboot:` no log.
+
+# Revisão de 31/12/2026 — correções aplicadas
+
+Revisão de ponta a ponta (5 subagentes read-only sobre instalador, site, docs,
+ferramentas e CI) e o que foi corrigido nesta rodada. Commits no `main`:
+`b10f1c9` (CI/check.sh), `b84bb89`-pai (instalador), `595ca87` (cports/repo),
+mais o de documentação. Nada disto mexeu nos pinos de upstream: `neuswc` subiu
+de pkgrel (12) pelos `depends` do `-devel` e pelo hunk novo do patch 0001,
+`neuwld` r1 pelo `-devel`.
+
+## Instalador
+
+- `validate_config()` no `summary()`: normaliza booleanos (`FDE=Yes`), exige
+  `ZRAM_FRAC` inteiro 1..64, valida enums e combinações (`SECUREBOOT=yes` só em
+  `uki|efistub`; `TWO_PHASE=yes` só em `efistub+booster+USER_NAME`), exige
+  `FDE_PASS` com `FDE=yes`.
+- `-c` lia o answer file depois do `check_target` (DISK vazio → no-op) e o mapa
+  do check não conhecia `systemd-boot`.
+- `enable_service` criava symlink absoluto para `$TARGET/...`, que não resolve
+  dentro do sistema instalado; agora é relativo.
+- wallust: rofi (`colors.rasi`) e mako (`colors`) ganharam fallback estático;
+  antes um wallust que falhasse deixava `@import "colors"` / `include=`
+  apontando para arquivo inexistente (erro de parse no rofi, mako sem config).
+- `mako/config` tinha cores estáticas **depois** do `include=`, anulando o
+  wallust; ficaram só geometria/timeouts.
+- `mod+period` chamava `rofi -modi emoji:~/...` (o `~` não expande no
+  `g_shell_parse_argv`); agora chama o wrapper por caminho absoluto.
+- `BROWSER=librewolf` prometia `super+f`, que é `maximize`; ganhou `mod+b`.
+- Lock: texto/comentário diziam `super+l` (que é `focus_right`) e atribuíam o
+  protocolo ao charawc; é `super+Escape` e `ext-session-lock-v1` do `libswc`.
+- `cleanup()` não removia o keyfile LUKS (`mktemp /run/...`).
+- `setup_serial_getty()` separado: `GRUB_SERIAL=yes` funcionava só com
+  autologin ligado.
+- `build_booster`: `ensure_fallback_initrd` era chamado depois de escolher o
+  nome da imagem; com `BOOT_FALLBACK=no` a entrada apontava para imagem que não
+  existe.
+- wallpaper: `WALLPAPER_URL_2` era um JPEG com extensão `.png` (libspng do
+  charawc recusa); agora é `site/public/wallpapers/brejo.png` (nosso) e o magic
+  é conferido depois do download.
+
+## Empacotamento
+
+- `neuswc-devel` e `neuwld-devel` não declaravam `depends` (o `libswc.so` /
+  `libwld.so` sem SONAME versão fica no pacote principal) → dependem de
+  `self.with_pkgver`.
+- Patch `0001` de `neuswc`: o pin já herda `stack_layer`/`always_top` em
+  `restore_view_children`, então o `OVERLAY` posto em `attach` se perdia a
+  cada `raise`/`set_stack_layer`; hunk novo preserva o layer das filhas.
+- `wallust` declara `archs = ["x86_64"]`.
+- URL do repositório: `extra.list`, a dica do `apk-index.py` e o site
+  publicavam `v3 .../apk/extra/x86_64`; o apk anexa `/<arch>` e `v3` pede
+  `Packages.adb`, que não existe (o repo publica `APKINDEX.tar.gz`). Agora é o
+  mesmo endereço sem `v3` e sem `/x86_64` que o instalador grava.
+
+## CI
+
+- `APK_SIGN_KEY` era ecoada (40 primeiros caracteres) no log; silenciado, com
+  `umask 077`, e fora de `pull_request`.
+- Reuse: quando um download falhava, o `rm -f *.apk` apagava os já baixados mas
+  eles já estavam em `reused.txt`; o deploy podia subir sem pacote. Cada pacote
+  vai a staging e o fim confere o que foi reutilizado.
+- `deploy` sem `continue-on-error` no download do artefato e recusa publicar
+  sem `APKINDEX`/chave.
+- Permissões mínimas por job, `persist-credentials: false`, `concurrency`.
+- `check.yml`: instala `mksh`, shellcheck em `extras/scripts/*`.
+- `check.sh`: gate de bashismo reescrito e aplicado a todos os scripts.
+
+## Site e documentação
+
+- `site/install.md`: sem partição de swap (não existe pergunta), FDE como
+  passo 5, ESP 1 GiB (512 MiB com GRUB), `/boot` separado só em GRUB+FDE, sem
+  pergunta de DRM, chaves aposentadas atualizadas, disco 4 GiB.
+- `site/index.md`: `ROOT_PASS` no exemplo; o UKI fica **fora** do LUKS (o texto
+  dizia que nada decidindo o boot estava fora); teto do `ble.sh`/`TWO_PHASE`.
+- `site/_packages.template.md` (gerado para `site/packages.md`): dois patches,
+  `./cbuild index`, `CPORTS_REF` pinado, `vendor/` e `/apk/sources/`, build
+  manual com `categories = main user extra` e `relink-subpkgs`, origem das
+  fontes (mirrors).
+- `site/.vitepress/config.mts`: `srcExclude: ["_packages.template.md"]`.
+- `README.md`: luciole 1.0.0, árvore `extras/scripts`, `APK_CACHE_FORMAT`,
+  "every push" com os paths reais, linhas de verificação do lock/luciole/repo.
+- `cports/README.md`: upstream aponta para os mirrors.

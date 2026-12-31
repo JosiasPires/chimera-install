@@ -10,9 +10,9 @@ downloads. Nothing here is built on the target machine.
 
 | Package | Upstream | Notes |
 | --- | --- | --- |
-| `neuwld` | <https://github.com/paddle1407/neuwld> | DRM/EGL layer. One build for every GPU: the gbm backend asks Mesa for the renderer, so AMD, Intel and NVIDIA use the same package |
-| `neuswc` | <https://github.com/paddle1407/neuswc> | compositor toolkit; ships the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods, screencopy) |
-| `charawc` | <https://github.com/paddle1407/charawc> | the compositor, plus `charabar` and `charactl`. Links the system `libspng` (the copy inside the tarball is only a fallback for `build.sh`), and needs the `neuswc` tree for the bar's protocol headers, so `neuswc` is a second source and `prepare()` recreates the layout the Makefile expects |
+| `neuwld` | <https://github.com/JosiasPires/neuwld> (mirror; upstream deleted) | DRM/EGL layer. One build for every GPU: the gbm backend asks Mesa for the renderer, so AMD, Intel and NVIDIA use the same package |
+| `neuswc` | <https://github.com/JosiasPires/neuswc> (mirror; upstream deleted) | compositor toolkit; `libswc` ships the protocols the desktop needs (output management, layer shell with exclusive zones, session lock, idle, pointer constraints, input methods, screencopy) |
+| `charawc` | <https://github.com/JosiasPires/charawc> (mirror; upstream deleted) | the compositor, plus `charabar` and `charactl`. Links the system `libspng` (the copy inside the tarball is only a fallback for `build.sh`), and needs the `neuswc` tree for the bar's protocol headers, so `neuswc` is a second source and `prepare()` recreates the layout the Makefile expects |
 | `booster` | <https://github.com/anatol/booster> | initramfs generator (not packaged upstream) |
 | `luciole` | <https://github.com/noctalia-dev/luciole> | file manager; C++23, needs two types libc++ does not implement, see `files/libcxx_compat.h` |
 | `wallust` | <https://codeberg.org/explosion-mental/wallust> | colour schemes from an image. Chimera is musl and upstream publishes a static musl build, so the template unpacks that instead of dragging cargo into the build container |

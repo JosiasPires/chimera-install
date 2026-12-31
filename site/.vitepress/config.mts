@@ -13,6 +13,9 @@ export default defineConfig({
   base,
   outDir: "../build/site",
   cleanUrls: true,
+  // the template behind packages.md; VitePress would otherwise publish it as a
+  // page of its own, with the {{PACKAGES}} placeholder and no frontmatter
+  srcExclude: ["_packages.template.md"],
   lastUpdated: true,
   head: [["meta", { name: "theme-color", content: "#282828" }]],
 
