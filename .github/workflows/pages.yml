@@ -16,9 +16,21 @@ on:
       - "cports/**"
       - "tools/**"
       - "docs/**"
+      - "vendor/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Makefile"
       - ".github/workflows/pages.yml"
   pull_request:
-    paths: ["site/**", "cports/**", "tools/**"]
+    paths:
+      - "site/**"
+      - "cports/**"
+      - "tools/**"
+      - "vendor/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Makefile"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
     inputs:
       rebuild_all:
@@ -26,14 +38,16 @@ on:
         type: boolean
         default: false
 
+# read-only by default; the deploy job asks for what publishing needs. The
+# build jobs run templates and npm scripts from the checked-out tree, so they
+# must not hold a token that can write pages or actions.
 permissions:
   contents: read
-  pages: write
-  id-token: write
-  actions: write      # needed to drop a stale "github-pages" artifact before upload
 
 concurrency:
-  group: pages
+  # per ref: a pull_request build takes ~20 minutes and must not hold up the
+  # deploy of a push to main
+  group: pages-${{ github.ref }}
   # cancelling mid-upload leaves Pages pointing at a half-written artifact; the
   # official Pages template keeps it false for the same reason
   cancel-in-progress: false
@@ -50,6 +64,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -88,6 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          persist-credentials: false
           path: overlay
 
       - name: host dependencies
@@ -120,6 +137,7 @@ jobs:
 
       - uses: actions/checkout@v5
         with:
+          persist-credentials: false
           repository: chimera-linux/cports
           ref: ${{ env.CPORTS_REF }}
           path: cports
@@ -152,7 +170,10 @@ jobs:
       - name: signing key
         working-directory: cports
         env:
-          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+          # never handed to a pull_request run: the PR's own templates are built
+          # in the same job and could read the file. Pull requests build with a
+          # throwaway generated key.
+          APK_SIGN_KEY: ${{ github.event_name != 'pull_request' && secrets.APK_SIGN_KEY || '' }}
         run: |
           # A secret is pasted through a web form, so the three usual shapes all
           # have to work: the PEM as-is, the PEM collapsed onto one line (with
@@ -165,8 +186,11 @@ jobs:
             exit 0
           fi
           mkdir -p etc/keys
+          umask 077
           printf '%s\n' "$APK_SIGN_KEY" > etc/keys/raw
-          echo "secret: $(wc -c < etc/keys/raw) bytes, first line: $(head -1 etc/keys/raw | cut -c1-40)"
+          # only the shape goes to the log: the bytes of the first line of a
+          # base64 secret ARE key material
+          echo "secret: $(wc -c < etc/keys/raw) bytes, $(wc -l < etc/keys/raw) lines"
 
           if grep -q "BEGIN" etc/keys/raw; then
             cp etc/keys/raw etc/keys/ci.rsa
@@ -184,7 +208,7 @@ jobs:
             # without exposing anything: it is the line that identifies the type
             _hdr=$(grep -o 'BEGIN [A-Z0-9 ]*KEY' etc/keys/raw | head -1)
             echo "::error title=signing key::APK_SIGN_KEY is not a usable RSA private key (shape: $(wc -c < etc/keys/raw) bytes, $(wc -l < etc/keys/raw) lines, header: ${_hdr:-none}). Expected '-----BEGIN PRIVATE KEY-----' from cbuild/openssl; a public key, an OpenSSH key or a truncated paste fails here. Publishing with a freshly generated key instead, so the repository key rotates."
-            rm -f etc/keys/raw etc/keys/ci.rsa
+            rm -f etc/keys/raw etc/keys/ci.rsa etc/keys/flat.rsa etc/keys/ci.rsa.pub
             exit 0
           fi
           chmod 600 etc/keys/ci.rsa
@@ -278,10 +302,11 @@ jobs:
         working-directory: cports
         env:
           SITE: https://josiaspires.github.io/chimera-install/apk
+          REBUILD_ALL: ${{ inputs.rebuild_all }}
         run: |
           mkdir -p packages/extra/x86_64
           : > /tmp/reused.txt
-          if [ "${{ inputs.rebuild_all }}" = "true" ]; then
+          if [ "$REBUILD_ALL" = "true" ]; then
             echo "::notice title=reuse::rebuild_all requested, building everything"
             exit 0
           fi
@@ -318,16 +343,48 @@ jobs:
             _rec_files=$(awk -F'\t' -v p="$_pkg" '$1 == p {print $4}' /tmp/manifest.old)
             [ -n "$_rec_files" ] || continue
             [ "$_rec_hash" = "$_hash" ] || continue
+            # a name from the manifest goes straight into a path: refuse
+            # anything with a slash, a dot-dot or a character a package file
+            # cannot have
+            _bad=no
+            for _f in $_rec_files; do
+              case $_f in
+                */*|..*|*[!A-Za-z0-9._+-]*) _bad=yes ;;
+                *.apk) ;;
+                *) _bad=yes ;;
+              esac
+            done
+            [ "$_bad" = no ] || { echo "::warning title=reuse::$_pkg: bad file name in the manifest, rebuilding"; continue; }
+            # download into a staging directory first: deleting the whole
+            # .apk directory on a failed download used to wipe the packages
+            # already fetched and recorded as reused in this very loop, and the
+            # deploy then published a repository missing them
+            _stage="/tmp/stage-$_pkg"
+            rm -rf "$_stage"
+            mkdir -p "$_stage"
             _ok=yes
             for _f in $_rec_files; do
-              curl -fsSL "$SITE/extra/x86_64/$_f" -o "packages/extra/x86_64/$_f" || _ok=no
+              curl -fsSL "$SITE/extra/x86_64/$_f" -o "$_stage/$_f" || _ok=no
             done
             if [ "$_ok" = yes ]; then
+              mv "$_stage"/*.apk packages/extra/x86_64/
               echo "::notice title=reused::$_pkg ($_rec_files)"
               printf '%s ' "$_pkg" >> /tmp/reused.txt
             else
-              rm -f packages/extra/x86_64/*.apk
+              rm -rf "$_stage"
+              echo "::warning title=reuse::could not download $_pkg back; it will be rebuilt"
             fi
+          done
+          # every package recorded as reused must have its files on disk, or the
+          # build skips it and the deployment is missing it
+          for _p in $(cat /tmp/reused.txt); do
+            _rf=$(awk -F'\t' -v p="$_p" '$1 == p {print $4}' /tmp/manifest.old)
+            for _f in $_rf; do
+              [ -f "packages/extra/x86_64/$_f" ] || {
+                echo "::error title=reuse::$_p was recorded as reused but $_f is missing"
+                exit 1
+              }
+            done
           done
 
       - name: build
@@ -535,6 +592,10 @@ jobs:
             done
           } > ../public/apk/build-manifest.txt
           cat ../public/apk/build-manifest.txt
+          # the index lists build-manifest.txt, and the file only exists now:
+          # this step runs after the "make the repository browsable" one, so the
+          # index has to be regenerated once more for the root page to link it
+          python3 ../overlay/tools/apk-index.py ../public
 
       - uses: actions/upload-artifact@v6
         if: always()
@@ -561,6 +622,11 @@ jobs:
     needs: [site, apks]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      actions: write   # needed to drop a stale "github-pages" artifact before upload
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -570,10 +636,23 @@ jobs:
           name: site
           path: public
       - uses: actions/download-artifact@v7
-        continue-on-error: true   # absent when the apks job failed
         with:
           name: apks
           path: public
+      - name: refuse to publish a site without the repository
+        # needs: [site, apks] guarantees the jobs succeeded, but a failed
+        # artifact download would otherwise publish the site alone and wipe
+        # /apk from Pages -- the exact accident the `needs:` above exists to
+        # prevent. The apks artifact must actually carry the index and the key.
+        run: |
+          test -f public/apk/extra/x86_64/APKINDEX.tar.gz || {
+            echo "::error title=deploy::the apks artifact has no repository index; refusing to publish (it would delete /apk)"
+            exit 1
+          }
+          test -f public/apk/keys/NAME || {
+            echo "::error title=deploy::the apks artifact has no signing key; refusing to publish"
+            exit 1
+          }
       - uses: actions/configure-pages@v6
       # upload-pages-artifact always names its output "github-pages", and
       # deploy-pages refuses to run when the run holds two of them. A retried

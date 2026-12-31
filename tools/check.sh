@@ -36,18 +36,19 @@ _scripts=$(git ls-files 2>/dev/null | while IFS= read -r _c; do
         *.sh) printf '%s\n' "$_c" ;;
         *)
             [ -f "$_c" ] || continue
-            # a shebang is only a shebang on line 1
-            # binary files (screenshots) have no first line, only noise
-            _first=$(head -c 400 "$_c" 2>/dev/null | tr -d '\000' | head -n 1)
+            # a shebang is only a shebang on line 1 (strip CR for files edited
+            # on Windows); binary files have no first line, only noise
+            _first=$(head -c 400 "$_c" 2>/dev/null | tr -d '\000' | head -n 1 | tr -d '\r')
             case $_first in
                 '#!/bin/sh'|'#!/bin/sh '*) printf '%s\n' "$_c" ;;
+                '#!/usr/bin/env sh'|'#!/usr/bin/env sh '*) printf '%s\n' "$_c" ;;
             esac
             ;;
     esac
 done)
 [ -n "$_scripts" ] || _scripts=$(ls *.sh tools/*.sh extras/scripts/* 2>/dev/null)
 
-for _f in $_scripts; do
+while IFS= read -r _f; do
     [ -f "$_f" ] || continue
     _n=$((_n + 1))
     if ! sh -n "$_f" 2>/tmp/sh-n.err; then
@@ -72,7 +73,9 @@ for _f in $_scripts; do
             -f gcc "$_f" 2>&1 | grep -c ':' || true)
         [ "$_sc" = 0 ] || _notes="$_notes $_f:$_sc"
     fi
-done
+done <<EOF
+$_scripts
+EOF
 
 # the installer must never put a password in argv again: any form of
 # 'openssl passwd' that expands a variable in the same line is visible in ps
@@ -213,31 +216,71 @@ fi
 # takes arrays, dash takes `local`), so "it parses under every shell installed"
 # does not mean "it is POSIX". Here-document bodies are skipped: the installer
 # legitimately writes a .bashrc for the target, and that one is bash.
-if ! awk '
+#
+# The scanner is tolerant on purpose: single- and double-quoted spans are
+# blanked before the word tests (so "no local copy" in a message is not a
+# finding), character classes like [[:space:]] are blanked too, and a
+# here-string (<<<) is recognised before the here-document opener so one can
+# never be mistaken for the other. It runs on every script, not just the
+# installer -- all of them end up as /bin/sh on the target.
+bashism_scan() {
+    awk '
+    function opens_heredoc(l,   t) {
+        if (match(l, /<<-?[ \t]*[\047"\\]?[A-Za-z_][A-Za-z0-9_]*[\047"]?/)) {
+            t = substr(l, RSTART, RLENGTH)
+            sub(/^<<-?[ \t]*/, "", t)
+            gsub(/[\047"\\]/, "", t)
+            hd = t
+            return 1
+        }
+        return 0
+    }
     {
         line = $0
         if (hd != "") {
-            if (line ~ ("^[[:space:]]*" hd "[[:space:]]*$")) hd = ""
+            if (line ~ ("^[ \t]*" hd "[ \t]*$")) hd = ""
             next
         }
-        if (match(line, /<<-?['"'"'"]?[A-Za-z_][A-Za-z0-9_]*/)) {
-            t = substr(line, RSTART, RLENGTH)
-            sub(/^<<-?['"'"'"]?/, "", t)
-            hd = t
-            next
+        if (line ~ /^[ \t]*#/) next
+        # a here-string is its own bashism; blank it so the << test below
+        # cannot read it as a here-document
+        if (index(line, "<<<") > 0) {
+            printf "line %d: herestring (<<<) is a bashism\n", FNR
+            bad = 1
+            gsub(/<<</, "___", line)
         }
-        if (line ~ /^[[:space:]]*#/) next
-        sub(/[[:space:]]+#.*/, "", line)
-        if (line ~ /\[\[/)                { printf "line %d: [[ ]] is a bashism\n", FNR; bad = 1 }
-        else if (line ~ /<<</)            { printf "line %d: herestring (<<<) is a bashism\n", FNR; bad = 1 }
-        else if (line ~ /&>/)             { printf "line %d: &> is a bashism\n", FNR; bad = 1 }
-        else if (line ~ /\$\{[A-Za-z_][A-Za-z0-9_]*,,?\}/) { printf "line %d: ${x,,} is a bashism\n", FNR; bad = 1 }
+        if (opens_heredoc(line)) next
+        sub(/[ \t]+#.*/, "", line)
+        code = line
+        gsub(/\047[^\047]*\047/, "STR", code)
+        gsub(/"[^"]*"/, "STR", code)
+        gsub(/\[\[:[a-z]+\]\]/, "CLASS", code)
+        gsub(/\[\[:[a-z]+:\]\]/, "CLASS", code)
+        if (code ~ /\[\[/)                                { printf "line %d: [[ ]] is a bashism\n", FNR; bad = 1 }
+        if (code ~ /(^|[^$])\(\(/)                        { printf "line %d: (( )) is a bashism\n", FNR; bad = 1 }
+        if (code ~ /(^|[ \t;&|])local[ \t]/)              { printf "line %d: local is not POSIX\n", FNR; bad = 1 }
+        if (code ~ /(^|[ \t;&|])(declare|typeset|readarray|mapfile)[ \t]/) { printf "line %d: bash builtin is not POSIX\n", FNR; bad = 1 }
+        if (code ~ /(^|[ \t;&|])function[ \t]+[A-Za-z_]/) { printf "line %d: function keyword is a bashism\n", FNR; bad = 1 }
+        if (code ~ /(^|[ \t;&|])[A-Za-z_][A-Za-z0-9_]*=\(/) { printf "line %d: array assignment is a bashism\n", FNR; bad = 1 }
+        if (code ~ /(^|[ \t;&|])(echo|printf)[ \t]+-e[ \t]/) { printf "line %d: echo -e is not POSIX\n", FNR; bad = 1 }
+        if (line ~ /\$[\047]/)                            { printf "line %d: ANSI-C quoting ($) is a bashism\n", FNR; bad = 1 }
+        if (line ~ /\$\{[A-Za-z_][A-Za-z0-9_]*(,,|\^\^|:[0-9])/) { printf "line %d: ${x...} is a bashism\n", FNR; bad = 1 }
     }
     END { exit bad }
-' chimera-install.sh; then
-    echo "FAILED: bashism in the installer (the target /bin/sh rejects it)"
-    _rc=1
-fi
+    ' "$1"
+}
+while IFS= read -r _f; do
+    [ -f "$_f" ] || continue
+    # check.sh itself is the checker: its awk program quotes these patterns
+    [ "$_f" = tools/check.sh ] && continue
+    if ! bashism_scan "$_f" >/tmp/bashism.out 2>&1; then
+        echo "FAILED: bashism in $_f (the target /bin/sh rejects it)"
+        head -5 /tmp/bashism.out
+        _rc=1
+    fi
+done <<EOF
+$_scripts
+EOF
 
 # The overlay moved from the "user" category to "extra". A path that still says
 # apk/user does not fail loudly: apk just cannot reach it and everything falls

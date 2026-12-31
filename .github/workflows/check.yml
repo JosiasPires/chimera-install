@@ -14,10 +14,17 @@ permissions:
 
 jobs:
   parse:
-    name: syntax (sh)
+    name: syntax (sh + mksh)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: install mksh
+        # tools/check.sh runs every script under sh, dash and mksh when they
+        # exist; without mksh here the strict pass is silent and only the
+        # permissive /bin/sh parse runs
+        run: sudo apt-get update && sudo apt-get install -y mksh
       - name: make check
         run: |
           # surface the reason as an annotation: the step's exit code alone does
@@ -36,13 +43,17 @@ jobs:
     name: shellcheck (informational)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: run it
         run: |
           # a report, not a gate: the installer is developed where shellcheck is
           # not packaged, so a red X here would flag what nobody can reproduce
+          # (extras/scripts/* has no .sh suffix, so the old extras/*.sh glob
+          # matched nothing)
           shellcheck -s sh -e SC2086,SC1090,SC1091,SC3045,SC3054,SC2016 \
-            -f gcc chimera-install.sh tools/*.sh extras/*.sh 2>&1 | tee /tmp/sc.txt || true
+            -f gcc chimera-install.sh tools/*.sh extras/scripts/* 2>&1 | tee /tmp/sc.txt || true
           echo "shellcheck reported $(grep -c 'warning:\|error:' /tmp/sc.txt) line(s)"
