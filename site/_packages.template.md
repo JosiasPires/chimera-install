@@ -111,21 +111,41 @@ frames are submitted once with an asynchronous sync_file fence. On a Renoir
 | compositor RSS during animprobe | ~16 MB | ~132 MB | ~49 MB |
 
 The machine used had 18 GB of RAM (19.3 GB visible); the compositor itself is
-small, the rest of the session dominates. What the backend does **not** do:
+small, the rest of the session dominates.
+
+On GFX9 Renoir/gfx90c (`0x164c`, family RV external rev `0x91`, compute ring
+9.0) the backend also blends `blend_region` and `blend_scaled` with GFX9
+compute shaders by default when the area is at least 128x128 pixels;
+`WLD_AMDGPU_COMPUTE=0` disables that and other GPUs never use the shaders.
+The shaders are embedded in `neuwld` (no Mesa or LLVM at runtime);
+`WLD_AMDGPU_MIN_PIXELS` and `WLD_AMDGPU_SCALED_MIN_PIXELS` override the
+threshold, and `WLD_AMDGPU_STATS=1` prints the blend/scaled GPU and CPU
+counters. Measured on the Renoir against pixman: animprobe 1080p translucent
+1660 -> 1080 ms CPU and 7.51 -> 7.00 W; foot translucent scrolling 440 -> 320
+ms and 9.19 -> 8.23 W; overview with scaling 1180 -> 643 ms and 6.56 -> 6.37 W,
+with 60 fps unchanged in animprobe/foot and 30 fps or better in overview.
+
+What the backend does **not** do:
 
 * only SDMA 4.x with a ring (other AMD generations fall through to gbm/dumb);
 * only `DRM_FORMAT_MOD_LINEAR` dma-bufs are imported/advertised;
-* no GPU blending, text or `read_pixels`: blend, text, cursor, scaled and
-  transformed surfaces stay on the CPU, and overlapping scroll is a memmove
-  (measured: SDMA via a scratch buffer was ~8x slower to complete);
+* other GPUs, and areas under 128x128, keep CPU blending; text, cursor and
+  `read_pixels` stay on the CPU, and overlapping scroll is a memmove (measured:
+  SDMA via a scratch buffer was ~8x slower to complete);
 * every scanout buffer keeps an extra 8 MiB cached GTT shadow at 1080p;
 * a client using `wp_viewporter` (mpv's video outputs, for instance) still
   fails: the protocol is missing from `neuswc`, not from this backend.
 
-Suspend/resume (`s2idle`), VT switching and the animated dma-buf client
-(`wl_buffer.release` after the read fence, both implicit and
-`wp_linux_drm_syncobj_v1` explicit sync) were exercised on the Renoir with
-clean `dmesg`; an external monitor could not be tested because no output was
+Suspend/resume (`s2idle` and `deep`, 5 cycles each) and VT switching were
+exercised on the Renoir with the compute path on: translucent client pixels
+were checked before and after every cycle, the deep session's final stats
+showed `blend_gpu=1227` and `blend_cpu=0`, and no GPU fault, timeout or reset
+appeared in `dmesg`. The
+Wi-Fi driver (`mt7921e`) logged `PM: failed to resume async: error -110` on
+deep resume and the GPU occasionally refused D3hot in deep sleep without
+breaking resume. The animated dma-buf client (`wl_buffer.release` after the
+read fence, both implicit and `wp_linux_drm_syncobj_v1` explicit sync) was
+exercised too; an external monitor could not be tested because no output was
 connected (only `eDP-1`, `HDMI-A-1` disconnected).
 
 ### luciole and libc++

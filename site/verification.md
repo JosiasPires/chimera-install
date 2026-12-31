@@ -23,6 +23,7 @@ capture — not from reading the code. The same items are in `docs/TODO.md` in t
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
 | `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; charawc under 20 MB RSS |
+| amdgpu compute blend | on the Renoir/gfx90c backend: `blend_region` and `blend_scaled` compute shaders are on by default (128x128 minimum) and `WLD_AMDGPU_COMPUTE=0` disables them; 5x s2idle and 5x deep suspend/resume plus VT switches with the compute path on, translucent pixels checked before/after and no GPU faults/resets in `dmesg` |
 | boot to login | 8.5 s (LUKS unlock 3.8 s) |
 
 ## Implemented, not yet exercised end to end
