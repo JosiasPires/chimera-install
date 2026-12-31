@@ -11,6 +11,10 @@
 pkgname = "wallust"
 pkgver = "3.5.2"
 pkgrel = 0
+# the release asset is an x86_64 static binary: the package cannot be built
+# for another architecture by accident (cbuild would download x86_64 and ship
+# it under aarch64)
+archs = ["x86_64"]
 depends = ["ca-certificates"]
 pkgdesc = "Colour scheme generator for terminals and window managers"
 license = "MIT"

@@ -13,7 +13,7 @@
 # gbm explicitly, and c23 (older compilers spell it c2x).
 pkgname = "neuwld"
 pkgver = "0.1_git20261001"
-pkgrel = 0
+pkgrel = 1
 build_style = "meson"
 configure_args = ["-Ddrm=enabled", "-Ddrivers=auto,gbm", "-Dc_std=c23,c2x"]
 hostmakedepends = ["meson", "pkgconf"]
@@ -45,4 +45,7 @@ def post_install(self):
 
 @split("devel")
 def _(self):
+    # libwld.so lives in the main package (unversioned SONAME): the headers and
+    # .pc files alone would install without the library
+    self.depends += [self.with_pkgver("neuwld")]
     return self.default_devel()

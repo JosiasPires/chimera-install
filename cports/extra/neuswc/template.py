@@ -8,7 +8,7 @@
 # The X11 bridge is deliberately off: this is a pure Wayland desktop.
 pkgname = "neuswc"
 pkgver = "0.1_git20261014"
-pkgrel = 11
+pkgrel = 12
 build_style = "meson"
 # the bridge is deliberately off, and this has to say so: the meson option
 # defaults to auto, so a transitive xwayland.pc in the build environment would
@@ -54,4 +54,9 @@ def post_install(self):
 
 @split("devel")
 def _(self):
+    # the library itself (libswc.so, an unversioned SONAME) stays in the main
+    # package, so the headers are useless without it: without this the
+    # subpackage declared no dependency at all and `apk add neuswc-devel`
+    # installed headers with no library
+    self.depends += [self.with_pkgver("neuswc")]
     return self.default_devel()

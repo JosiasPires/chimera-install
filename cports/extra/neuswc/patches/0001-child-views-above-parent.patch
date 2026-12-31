@@ -27,3 +27,19 @@
  	return 0;
  }
  
+@@ -1709,6 +1729,15 @@
+ 	wl_list_for_each(child, &children->above, link) {
+ 		child->stack_layer = view->stack_layer;
+ 		child->always_top = view->always_top;
++		/*
++		 * A menu or subsurface that carries a buffer is kept on the
++		 * overlay layer by attach(). Restacking its parent -- raise_window
++		 * and compositor_view_set_stack_layer both come through here --
++		 * must not bury it under the windows again.
++		 */
++		if (child->base.buffer && !child->window &&
++		    view->stack_layer < STACK_LAYER_OVERLAY)
++			child->stack_layer = STACK_LAYER_OVERLAY;
+ 	}
+ 	wl_list_for_each(child, &children->below, link) {
+ 		child->stack_layer = view->stack_layer;

@@ -135,9 +135,13 @@ def main(argv: list[str]) -> int:
             files = listing(arch, skip={"index.html"})
             if not files:
                 continue
-            url = f"https://josiaspires.github.io/chimera-install/apk/{category.name}/{arch.name}"
+            # the repository URL is the category directory without the arch:
+            # apk appends /<arch> itself, so ".../extra/x86_64" would be asked
+            # for as .../x86_64/x86_64/APKINDEX.tar.gz, and a "v3" prefix would
+            # look for Packages.adb (this repository publishes APKINDEX.tar.gz)
+            url = f"https://josiaspires.github.io/chimera-install/apk/{category.name}"
             hint = (
-                "<pre>doas sh -c 'echo \"v3 " + html.escape(url) + "\" "
+                "<pre>doas sh -c 'echo \"" + html.escape(url) + "\" "
                 "&gt; /etc/apk/repositories.d/03-chimera-install.list'\n"
                 "doas apk update\n"
                 "doas apk add neuwld neuswc charawc</pre>"

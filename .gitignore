@@ -2,7 +2,7 @@ local-test/
 build/
 node_modules/
 site/packages.md
-public/
+/public/
 *.apk
 __pycache__/
 

@@ -16,8 +16,11 @@ doas sh -c 'mkdir -p /usr/lib/apk/keys &&
     curl -fsSL https://josiaspires.github.io/chimera-install/apk/keys/ci.rsa.pub \
         -o /usr/lib/apk/keys/ci.rsa.pub'
 # drop a file in repositories.d instead of overwriting /etc/apk/repositories:
-# that file holds Chimera's own main and user repositories
-doas sh -c 'echo "v3 https://josiaspires.github.io/chimera-install/apk/extra/x86_64" \
+# that file holds Chimera's own main and user repositories. No "v3" and no
+# /x86_64 at the end: apk appends the architecture itself, and this repository
+# publishes the v2 index (APKINDEX.tar.gz) -- a "v3" line would ask for
+# Packages.adb. This is the line the installer writes.
+doas sh -c 'echo "https://josiaspires.github.io/chimera-install/apk/extra" \
     > /etc/apk/repositories.d/03-chimera-install.list'
 doas apk update
 doas apk add neuwld neuswc charawc
