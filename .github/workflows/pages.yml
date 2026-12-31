@@ -557,7 +557,10 @@ jobs:
         run: |
           # the same tarballs, so a manual build (cports/README) can fetch them
           mkdir -p public/apk/sources
-          cp overlay/vendor/*/*.tar.gz public/apk/sources/
+          # charawc and neuswc both vendor the same neuswc tarball; copy one by
+          # one so the second (identical) copy does not make cp refuse to
+          # overwrite the file it just created
+          for f in overlay/vendor/*/*.tar.gz; do cp -f "$f" public/apk/sources/; done
           python3 overlay/tools/apk-index.py public
 
       - name: record what was built
