@@ -167,4 +167,4 @@ The second one fixes popups opened by a client that has no grab
 (`invalid_grab` in `xdg_shell.c`): the compositor cancelled the grab and the
 popup never appeared, so a menu could not be opened at all without a pointer
 grab — the case of a keyboard-invoked menu or a client that reopens a popup.
-Both patches are applied in `cports/extra/neuswc/template.py`.
+Both are in `cports/extra/neuswc/patches/`, which cbuild applies to every build.
