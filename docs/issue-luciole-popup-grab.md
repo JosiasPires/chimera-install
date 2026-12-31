@@ -1,5 +1,10 @@
 # Draft — issue for noctalia-dev/luciole
 
+> The compositor side of this is `invalid_grab` in `neuswc`'s `xdg_shell.c`, and
+> the second patch in `cports/extra/neuswc/patches/0002-popup-parent-without-grab.patch`
+> makes neuswc tolerate it. If luciole fixes its side too, the patch can go.
+
+
 **Title:** `submenu takes an xdg_popup grab while its parent menu never grabbed, which kills the app on spec-compliant compositors`
 
 ---

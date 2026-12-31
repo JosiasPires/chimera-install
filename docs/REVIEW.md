@@ -493,8 +493,9 @@ boot     -> BdsDxe: starting Boot0004 ... chimera.efi  (booster pedindo a passph
 
 Revisão de ponta a ponta (5 subagentes read-only sobre instalador, site, docs,
 ferramentas e CI) e o que foi corrigido nesta rodada. Commits no `main`:
-`b10f1c9` (CI/check.sh), `b84bb89`-pai (instalador), `595ca87` (cports/repo),
-mais o de documentação. Nada disto mexeu nos pinos de upstream: `neuswc` subiu
+`79d4e7c` (CI/check.sh), `de6cb30` (instalador), `595ca87` (cports/repo),
+`c7edfec` (README) e o desta documentação. Nada disto mexeu nos pinos de
+upstream: `neuswc` subiu
 de pkgrel (12) pelos `depends` do `-devel` e pelo hunk novo do patch 0001,
 `neuwld` r1 pelo `-devel`.
 

@@ -1,4 +1,10 @@
-# Draft — issue for paddle1407/neuswc
+# Draft — issue for the neuswc mirror (`JosiasPires/neuswc`)
+
+> The upstream repository (`paddle1407/neuswc`) was deleted in December 2026;
+> this draft is kept as the write-up of the bug and of the patch in
+> `cports/extra/neuswc/patches/0001-child-views-above-parent.patch`. If there is
+> ever an upstream again, the text is ready to paste there.
+
 
 **Title:** `compositor: a child view (menu, tooltip, subsurface) is composited below the windows`
 
