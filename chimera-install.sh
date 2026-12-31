@@ -68,10 +68,11 @@ TERMINAL_EMU="foot"
 # the packages: the install then downloads a file the compositor can actually
 # load, instead of one it silently refuses.
 WALLPAPER_URL="https://josiaspires.github.io/chimera-install/wallpapers/bacher-erloest.png"
-# photo used by the rofi theme (dotfiles); optional, the theme copes without it
 # second wallpaper source: upload.wikimedia.org refuses some networks, and the
-# two-phase test once came out with a black desktop because of it
-WALLPAPER_URL_2="https://raw.githubusercontent.com/JosiasPires/dotfiles/main/.config/rofi/images/brejo.jpg"
+# two-phase test once came out with a black desktop because of it. It has to be
+# a PNG too: charawc decodes with libspng, and the old URL here was a .jpg saved
+# under a .png name -- a wallpaper that never loaded. This one is our own site.
+WALLPAPER_URL_2="https://josiaspires.github.io/chimera-install/wallpapers/brejo.png"
 # pinned: the font is a release asset, not an apk
 SPACEMONO_URL="https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/SpaceMono.zip"
 WALLPAPER_FILE="/usr/share/backgrounds/bacher-erloest.png"
@@ -99,7 +100,7 @@ ROFI="yes"                # app menu (packaged)
 NOTIFIER="mako"           # mako|none (Chimera main; Wayland-native, layer-shell)
 SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
-BROWSER="none"            # none|librewolf (super+f)
+BROWSER="none"            # none|librewolf (super+b)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
@@ -107,9 +108,9 @@ SSHD="yes"                   # yes = enable sshd
 SYSLOG="no"                  # yes = enable syslog-ng (/var/log/messages)
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
-# session-lock client for super+l. hyprlock is what was asked for, but Chimera
-# does not package it; swaylock speaks the same zwlr_session_lock protocol that
-# charawc implements.
+# session-lock client for super+Escape. hyprlock is what was asked for, but
+# Chimera does not package it; swaylock speaks ext-session-lock-v1, which
+# neuswc (libswc) implements -- the compositor only has to be running.
 LOCKER="swaylock"            # swaylock|none
 SCREENSHOT="grim"            # grim|none (grim + slurp for area grabs)
 PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
@@ -375,7 +376,9 @@ load_answers() {
     [ -f "$ANSWERS" ] || die "answer file not found: $ANSWERS"
     # answer files edited on Windows arrive with CRLF, and a trailing CR in
     # FDE_PASS is a password nobody types correctly
-    while IFS= read -r line; do
+    # `|| [ -n "$line" ]`: a file with no newline after the last line (common
+    # after an edit) used to lose its last KEY=VALUE silently
+    while IFS= read -r line || [ -n "$line" ]; do
         # ${line%\r} is NOT "strip a CR": in POSIX sh the backslash escapes the
         # r, so it strips a trailing "r" -- that is how INITRAMFS=booster turned
         # into "booste" and the install quietly used initramfs-tools
@@ -756,7 +759,7 @@ EOF
         NOTIFIER=$MENU_RESULT
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
         [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
-        menu "Browser" "Which browser for super+f?" none \
+        menu "Browser" "Which browser for super+b?" none \
             "none|no browser" \
             "librewolf|librewolf (Firefox fork, in Chimera's user repository)"
         BROWSER=$MENU_RESULT
@@ -765,7 +768,7 @@ EOF
         # runtime; this only pins a mode for the boot itself
         _conns=$(ls /sys/class/drm 2>/dev/null | sed -n 's/^card[0-9]*-//p' | tr '\n' ' ')
         ask SCREEN_MODE "Screen mode (empty = the monitor's preferred).\nConnectors here: ${_conns:-none}\nFormat: CONNECTOR:WxH[@Hz], e.g. HDMI-A-1:1920x1080@60" "" yes
-        if yesno "screen lock on super+l? (swaylock; hyprlock is not packaged)" \
+        if yesno "screen lock on super+Escape? (swaylock; hyprlock is not packaged)" \
                 "$([ "$LOCKER" = swaylock ] && echo yes || echo no)"; then
             LOCKER=swaylock
         else
@@ -793,7 +796,83 @@ EOF
     ask EDITOR_BIN "Default editor" "$EDITOR_BIN"
 }
 
+# Everything an answer file (or a menu answered by hand) can get wrong is
+# checked here, once, before the plan is shown and long before a disk is
+# wiped. An unknown boolean used to behave as "not yes" and quietly switch a
+# feature off (FDE=Yes, ZRAM=YES); a non-numeric ZRAM_FRAC aborted the
+# arithmetic in the middle of the install, after the wipe. Combinations that
+# the code does not implement (Secure Boot with GRUB, two-phase with UKI) are
+# refused instead of silently doing nothing.
+validate_config() {
+    _bv=""
+    for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
+              ROFI SPACEMONO ROFI_EMOJI WALLPAPER PPD WLR_RANDR SSHD SYSLOG \
+              PORTALS WIREGUARD TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
+        eval "_bv=\${$_v}"
+        case $_bv in
+            yes|no) ;;
+            yes|YES|Yes|true|TRUE|True|1)
+                eval "$_v=yes"; warn "$_v=$_bv means yes; using yes" ;;
+            no|NO|No|false|FALSE|False|0)
+                eval "$_v=no"; warn "$_v=$_bv means no; using no" ;;
+            *) die "$_v must be yes or no (got '$_bv')" ;;
+        esac
+    done
+    case $ZRAM_FRAC in
+        ''|*[!0-9]*) die "ZRAM_FRAC must be a whole number (4 = a quarter of RAM)" ;;
+    esac
+    [ "$ZRAM_FRAC" -ge 1 ] && [ "$ZRAM_FRAC" -le 64 ] ||
+        die "ZRAM_FRAC must be between 1 and 64 (4 = a quarter of RAM)"
+    case $KERNEL in linux-stable|linux-lts) ;;
+        *) die "KERNEL must be linux-stable or linux-lts" ;; esac
+    case $INITRAMFS in booster|initramfs-tools) ;;
+        *) die "INITRAMFS must be booster or initramfs-tools" ;; esac
+    case $BOOTLOADER in grub|systemd-boot|uki|efistub) ;;
+        *) die "BOOTLOADER must be efistub, uki, systemd-boot or grub" ;; esac
+    case $NETSTACK in iwd|networkmanager|none) ;;
+        *) die "NETSTACK must be iwd, networkmanager or none" ;; esac
+    case $NM_WIFI in iwd|"wpa_supplicant") ;;
+        *) die "NM_WIFI must be iwd or wpa_supplicant" ;; esac
+    case $NOTIFIER in mako|none) ;;
+        *) die "NOTIFIER must be mako or none" ;; esac
+    case $LOCKER in swaylock|none) ;;
+        *) die "LOCKER must be swaylock or none" ;; esac
+    case $SCREENSHOT in grim|none) ;;
+        *) die "SCREENSHOT must be grim or none" ;; esac
+    case $BROWSER in none|librewolf) ;;
+        *) die "BROWSER must be none or librewolf" ;; esac
+    case $FILEMANAGER in none|thunar|luciole) ;;
+        *) die "FILEMANAGER must be none, thunar or luciole" ;; esac
+    # Secure Boot signs what the installer knows how to sign: UKIs only.
+    # GRUB leaves everything unsigned; systemd-boot signs the loader and
+    # boots unsigned kernel/initrd entries.
+    if [ "$SECUREBOOT" = yes ]; then
+        case $BOOTLOADER in
+            uki|efistub) ;;
+            *) die "SECUREBOOT=yes needs BOOTLOADER=uki or efistub (with $BOOTLOADER the boot files are not signed)" ;;
+        esac
+    fi
+    # two-phase exists because cbuild refuses to run as root on the target;
+    # only the efistub path implements it, and the finish script runs as $USER_NAME
+    if [ "$TWO_PHASE" = yes ]; then
+        [ "$BOOTLOADER" = efistub ] ||
+            die "TWO_PHASE=yes is implemented for BOOTLOADER=efistub only"
+        [ "$INITRAMFS" = booster ] ||
+            die "TWO_PHASE=yes needs INITRAMFS=booster"
+        [ -n "$USER_NAME" ] ||
+            die "TWO_PHASE=yes needs USER_NAME: ~/finish-chimera-setup.sh runs as that user"
+    fi
+    if [ -n "$USER_NAME" ] && [ -z "$USER_PASS" ]; then
+        warn "USER_NAME=$USER_NAME with an empty USER_PASS: the account will have no password"
+    fi
+    if [ "$FDE" = yes ] && [ -z "$FDE_PASS" ]; then
+        die "FDE=yes requires FDE_PASS"
+    fi
+    return 0
+}
+
 summary() {
+    validate_config
     _fde="no"
     [ "$FDE" = yes ] && _fde="yes (LUKS2)"
     _zram="no"
@@ -1331,10 +1410,15 @@ enable_service() {
         info "service enabled: $_s"
         return 0
     fi
-    # link the file that was actually found: the old first attempt pointed at
-    # /usr/lib/dinit.d/<name>@<instance>, which never exists, and `ln` does not
-    # validate its target, so it "succeeded" and the real link never happened
-    if ln -sf "$_f" "$TARGET/etc/dinit.d/boot.d/$_s" 2>/dev/null &&
+    # link the file that was actually found. The link lives inside the installed
+    # system, so it must be relative to /etc/dinit.d/boot.d: pointing it at
+    # "$_f" (which starts with $TARGET) produced a target-side link to
+    # /mnt/target/usr/..., and `[ -e ]` on the host followed it and passed.
+    case $_f in
+        "$TARGET"/etc/dinit.d/*) _lnk="../${_f##*/}" ;;
+        *) _lnk="../../../usr/lib/dinit.d/${_f##*/}" ;;
+    esac
+    if ln -sf "$_lnk" "$TARGET/etc/dinit.d/boot.d/$_s" 2>/dev/null &&
         [ -e "$TARGET/etc/dinit.d/boot.d/$_s" ]; then
         info "service enabled: $_s (manual symlink)"
     else
@@ -1646,6 +1730,12 @@ EOF
         _hidden=1
     fi
     KVER=$_kver
+    # decide the rescue path BEFORE the booster image name is chosen: with
+    # BOOT_FALLBACK=yes the booster image is booster-<kver>.img, and if this
+    # check flipped BOOT_FALLBACK to no later (no cryptroot hook) the bootloader
+    # would then look for initrd.img-<kver> -- an image that may not exist, or
+    # the initramfs-tools one -- leaving the booster image orphaned
+    ensure_fallback_initrd
     _img=/boot/$(initramfs_image_name)
     tchroot "booster build --force --kernel-version '$_kver' $_img"
     _rc=$?
@@ -1659,9 +1749,6 @@ EOF
     if [ "$DKEEP" = 0 ]; then
         tchroot "apk del go" || warn "could not remove the Go toolchain"
     fi
-
-    # the rescue image has to exist for the fallback boot entry to mean anything
-    ensure_fallback_initrd
 }
 
 build_initramfs_tools() {
@@ -2905,6 +2992,27 @@ BASHP
     info "shell config written to $_h/.bashrc"
 }
 
+# A getty on the serial console. This ran inside setup_autologin and therefore
+# only when autologin was on and USER_NAME was set: a GRUB_SERIAL=yes install
+# with autologin off (or a root-only install) had console=ttyS0 on the cmdline
+# and no getty behind it. It is its own step because it depends on GRUB_SERIAL
+# alone.
+setup_serial_getty() {
+    kernel_cmdline | grep -q 'ttyS0' || return 0
+    msg "Serial console getty"
+    mkdir -p "$TARGET/etc/dinit.d"
+    cat >"$TARGET/etc/dinit.d/agetty-serial" <<'AGSER'
+# written by chimera-install: serial getty, so a headless machine is reachable
+type = process
+command = /usr/bin/agetty --noclear ttyS0 115200 vt100
+depends-on = local.target
+before = login.target
+restart = true
+AGSER
+    ln -sf /etc/dinit.d/agetty-serial "$TARGET/etc/dinit.d/boot.d/agetty-serial"
+    info "serial getty on ttyS0"
+}
+
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
 # shell starts the compositor
 setup_autologin() {
@@ -2944,21 +3052,8 @@ EOF
     done
     info "login prompts on tty2-tty6"
 
-    # A getty on the serial console too. Without it a headless install (or a VM
-    # with no display) ends with no way to log in at all: tty1 has the autologin
-    # and the kernel console goes to the last console= argument.
-    if kernel_cmdline | grep -q 'ttyS0'; then
-        cat >"$TARGET/etc/dinit.d/agetty-serial" <<'AGSER'
-# written by chimera-install: serial getty, so a headless machine is reachable
-type = process
-command = /usr/bin/agetty --noclear ttyS0 115200 vt100
-depends-on = local.target
-before = login.target
-restart = true
-AGSER
-        ln -sf /etc/dinit.d/agetty-serial "$TARGET/etc/dinit.d/boot.d/agetty-serial"
-        info "serial getty on ttyS0"
-    fi
+    # the serial getty is setup_serial_getty's job: it depends on
+    # GRUB_SERIAL=yes alone, not on autologin
 
     # charawc needs a DRM device; without one it dies with "Could not
     # determine render node path" and the tty1 autologin loops (getty restarts
@@ -3642,14 +3737,12 @@ EMOJIWRAP
             tchroot "apk add mako" || warn "could not install mako"
             mkdir -p "$TARGET$_h/.config/mako"
             cat >"$TARGET$_h/.config/mako/config" <<'MAKO'
-# written by chimera-install -- 320px wide, 1px border, 5px radius, top-right:
-# the colours come from wallust (include= below), the geometry lives here
+# written by chimera-install -- 320px wide, 1px border, 5px radius, top-right.
+# mako reads include= at the point it appears and later options win, so the
+# colours live ONLY in the included file: a background-color= down here would
+# overwrite the wallust palette on every reload.
 include=~/.config/mako/colors
-# 320px wide, 1px border, 5px radius, top-right, SpaceMono 10, the same palette
 font=SpaceMono Nerd Font 10
-background-color=#242424ee
-text-color=#D4BE98
-border-color=#7DAEA3
 border-size=1
 border-radius=5
 width=320
@@ -3660,7 +3753,6 @@ default-timeout=5000
 max-visible=5
 
 [urgency=critical]
-border-color=#EA6962
 default-timeout=0
 MAKO
             info "mako config written (super+... uses the same palette)"
@@ -3765,19 +3857,29 @@ install_wallpaper() {
     # to a client that does not look like a browser
     for _wu in "$WALLPAPER_URL" "$WALLPAPER_URL_2"; do
         [ -n "$_wu" ] || continue
+        rm -f "$TARGET$WALLPAPER_FILE"
         if have curl && curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' \
-                --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$_wu"; then
-            _wgot=yes
-            break
-        fi
+                --max-time 120 -o "$TARGET$WALLPAPER_FILE" "$_wu" 2>/dev/null; then
+            :
         # Chimera's fetch has no -H: it takes --user-agent=, and the -H form
         # fails with "parse error" (which is how the wallpaper never arrived and
         # the desktop booted black)
-        if have fetch && fetch -q -o "$TARGET$WALLPAPER_FILE" \
+        elif have fetch && fetch -q -o "$TARGET$WALLPAPER_FILE" \
                 --user-agent='Mozilla/5.0 (X11; Linux x86_64)' "$_wu" 2>/dev/null; then
+            :
+        else
+            rm -f "$TARGET$WALLPAPER_FILE"
+            continue
+        fi
+        # charawc decodes the wallpaper with libspng: a JPEG saved under a .png
+        # name is refused and the desktop stays black with no error, so the
+        # magic is checked here and the next source gets a turn
+        if [ "$(od -An -tx1 -N8 "$TARGET$WALLPAPER_FILE" 2>/dev/null | tr -d ' \n')" = 89504e470d0a1a0a ]; then
             _wgot=yes
             break
         fi
+        warn "$_wu is not a PNG and charawc only reads PNG; trying the next source"
+        rm -f "$TARGET$WALLPAPER_FILE"
     done
     if [ "$_wgot" = yes ]; then
         chmod 644 "$TARGET$WALLPAPER_FILE"
@@ -3928,8 +4030,16 @@ EOLUA
 EOLUA
     fi
     if [ "$ROFI" = yes ] && [ "$ROFI_EMOJI" = yes ]; then
+        # spawn the wrapper with an absolute path: rofi parses -modi with
+        # g_shell_parse_argv and runs the command directly, so a leading ~ in
+        # "emoji:~/.local/bin/rofi-emoji" is taken literally and never expands
+        printf '        { key = "mod+period", spawn = { "%s/.local/bin/emoji" } },\n' "$_h" >>"$TARGET$_conf"
+    fi
+    if [ "$BROWSER" = librewolf ]; then
+        # the wizard used to promise this shortcut ("browser for super+f") and
+        # the binding was never written -- super+f is maximize. super+b is free.
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+period", spawn = { "rofi", "-modi", "emoji:~/.local/bin/rofi-emoji", "-show", "emoji" } },
+        { key = "mod+b", spawn = { "librewolf" } },
 EOLUA
     fi
     case $FILEMANAGER in
@@ -4376,20 +4486,89 @@ bright6=89b482
 bright7=ddc7a1
 EOF
 
+    # the same fallback for every other target: theme.rasi does @import
+    # "colors" and mako does include=~/.config/mako/colors, so a missing file
+    # is a parse error in rofi and mako, not just a grey theme. luciole ships
+    # its own defaults, but writing the file keeps the four in step.
+    if [ "$ROFI" = yes ]; then
+        cat >"$TARGET$_h/.config/rofi/colors.rasi" <<'EOF'
+/* fallback palette written by chimera-install; wallust replaces this file */
+* {
+    background:                  #282828;
+    background-alt:              #3c3836;
+    foreground:                  #d4be98;
+    selected:                    #d3869b;
+    active:                      #7daea3;
+    urgent:                      #ea6962;
+}
+EOF
+    fi
+    if [ "$NOTIFIER" = mako ]; then
+        cat >"$TARGET$_h/.config/mako/colors" <<'EOF'
+# fallback colours written by chimera-install; wallust replaces this file
+background-color=#282828ee
+text-color=#d4be98
+border-color=#7daea3
+border-size=1
+border-radius=5
+
+[urgency=critical]
+border-color=#ea6962
+EOF
+    fi
+    if [ "$FILEMANAGER" = luciole ]; then
+        cat >"$TARGET$_h/.config/luciole/colors.toml" <<'EOF'
+# fallback palette written by chimera-install; wallust replaces this file.
+# Every value must be a quoted hex string: luciole rejects a bare #rrggbb.
+[colors]
+primary = "#7daea3"
+on_primary = "#282828"
+primary_container = "#7daea3"
+on_primary_container = "#d4be98"
+secondary = "#a9b665"
+on_secondary = "#282828"
+secondary_container = "#a9b665"
+on_secondary_container = "#d4be98"
+tertiary = "#d3869b"
+on_tertiary = "#282828"
+tertiary_container = "#d3869b"
+on_tertiary_container = "#d4be98"
+error = "#ea6962"
+on_error = "#282828"
+error_container = "#ea6962"
+on_error_container = "#282828"
+surface = "#282828"
+on_surface = "#d4be98"
+on_surface_variant = "#d4be98"
+surface_container_low = "#282828"
+surface_container = "#282828"
+surface_container_high = "#3c3836"
+surface_container_highest = "#3c3836"
+outline_variant = "#3c3836"
+shadow = "#282828"
+scrim = "#282828"
+hover = "#3c3836"
+on_hover = "#d4be98"
+EOF
+    fi
+
     # generate now, so the first session already starts with the palette instead
-    # of the fallback above; wallust only needs the image, no display
+    # of the fallbacks above; wallust only needs the image, no display
     if [ -n "$WALLPAPER_FILE" ] && [ -f "$TARGET$WALLPAPER_FILE" ] &&
         tchroot "command -v wallust >/dev/null 2>&1"; then
         if tchroot "HOME='$_h' XDG_CONFIG_HOME='$_h/.config' wallust run '$WALLPAPER_FILE'"; then
-            info "palette generated from $WALLPAPER_FILE (foot + luciole)"
+            info "palette generated from $WALLPAPER_FILE (foot, rofi, mako, luciole)"
         else
-            warn "wallust could not read $WALLPAPER_FILE; both keep the fallback colours"
+            warn "wallust could not read $WALLPAPER_FILE; every target keeps the fallback colours above"
         fi
     fi
 
-    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole'" 2>/dev/null || true
-    tchroot "chmod 644 '$_h/.config/foot/foot.ini' '$_h/.config/foot/colors.ini' '$_h/.config/luciole/colors.toml'" 2>/dev/null || true
-    info "wallust config: $_wc (templates for foot and luciole)"
+    # wallust ran as root in the chroot and writes into every selected target,
+    # rofi and mako included: without the chown the next run as the user cannot
+    # overwrite root-owned files
+    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole' '$_h/.config/rofi' '$_h/.config/mako' '$_h/.cache/wallust'" 2>/dev/null || true
+    tchroot "chmod 644 '$_h/.config/foot/foot.ini' '$_h/.config/foot/colors.ini' '$_h/.config/luciole/colors.toml' '$_h/.config/rofi/colors.rasi' '$_h/.config/mako/colors'" 2>/dev/null || true
+    info "wallust config: $_wc (templates for foot, rofi, mako and luciole)"
 }
 
 # ---------------------------------------------------------------------------
@@ -4444,9 +4623,14 @@ EOF
 # Leaving /dev/mapper open and $TARGET mounted after an interruption means the
 # next run finds the disk busy, so always tear down unless we finished cleanly.
 _clean_exit=0
+# the file that carried the LUKS passphrase to cryptsetup (mode 600, in /run):
+# deleted on the happy path, and again here, so a die between the two leaves no
+# plaintext passphrase behind
+_keyfile=""
 cleanup() {
     _rc=$?
     [ "$_clean_exit" = 1 ] && return 0
+    rm -f "${_keyfile:-}" 2>/dev/null
     # booster's build moves <modules>/apk-dist aside; a die in between used to
     # leave it in /var/tmp and the installed system without the pristine tree
     for _bak in "$TARGET"/var/tmp/apk-dist.booster-bak; do
@@ -4510,6 +4694,7 @@ check_target() {
     fi
     case $BOOTLOADER in
         uki|efistub) _p=systemd-boot-ukify ;;
+        systemd-boot) _p=systemd-boot ;;
         *) _p=grub ;;
     esac
     if apk search -x "$_p" >/dev/null 2>&1 && [ -z "$(apk search -x "$_p")" ]; then
@@ -4581,6 +4766,9 @@ main() {
     log "chimera-install $VERSION started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
     preflight
+    # answers come before the -c branch: without this, `-c -a file` checked a
+    # disk it did not know (DISK empty made check_target a no-op)
+    [ -n "$ANSWERS" ] && load_answers
 
     if [ "$check_only" = 1 ]; then
         check_target
@@ -4600,7 +4788,6 @@ main() {
         exit 0
     fi
 
-    [ -n "$ANSWERS" ] && load_answers
     wizard
     summary
     check_packages_exist
@@ -4635,6 +4822,7 @@ main() {
 
     install_shell_extras
     setup_autologin
+    setup_serial_getty
     install_wallpaper
     install_fastfetch
     install_kernel_refresh
