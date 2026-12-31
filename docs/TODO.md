@@ -239,11 +239,12 @@ truncado (`"booste"`) numa geração e o helper caiu no ramo do initramfs-tools
 reportando sucesso — a UKI ficou com o initrd antigo. O instalador agora faz
 `grep` de cada valor substituído no arquivo gerado e aborta se divergir.
 
-**Precisa de um DRM device, e o caminho é o gbm.** O `neuwld` escolhe o backend
-`gbm` e pede o renderer à Mesa (`virgl` numa VM com virtio-gpu), então AMD, Intel
-e NVIDIA funcionam com o mesmo pacote; o fallback *dumb* continua lá para hardware
-sem EGL, e é lento. Em QEMU: `<model type='virtio'/>` com virglrenderer no host,
-ou passthrough de GPU.
+**Precisa de um DRM device, e o caminho é o gbm.** O `neuwld` tenta os backends
+na ordem `gbm`, `amdgpu`, `intel`, `nouveau`, `dumb`: `gbm` pede o renderer à
+Mesa (`virgl` numa VM com virtio-gpu), então AMD, Intel e NVIDIA funcionam com o
+mesmo pacote; `amdgpu` é o segundo (SDMA 4.x, compute GFX9 em Renoir/gfx90c por
+padrão) e o *dumb* continua por último para hardware sem EGL, e é lento. Em
+QEMU: `<model type='virtio'/>` com virglrenderer no host, ou passthrough de GPU.
 
 **`swc-launch` resolve o VT sozinho.** Ele escolhe um VT livre, troca e toma o
 DRM; por isso convive com o kmscon, que fica no tty1. O `kmscon-launch-gui` (OSC

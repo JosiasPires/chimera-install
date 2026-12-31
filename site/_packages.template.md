@@ -74,20 +74,21 @@ wld: EGL 1.5, GL renderer: virgl (AMD Radeon Graphics (radeonsi, renoir, ACO, ..
 wld: selected DRM backend gbm
 ```
 
-If `gbm` cannot get a context, `neuwld` falls back to the `intel` and `nouveau`
-backend names, and only then to the *dumb* DRM driver — which still draws, in
-software, so a machine without working EGL is slow instead of dead.
+If `gbm` cannot get a context, `neuwld` tries the 2D `amdgpu` SDMA backend
+next, then the older `intel` and `nouveau` backends, and only then the *dumb*
+DRM driver — which still draws, in software, so a machine without working EGL
+is slow instead of dead. There is no GPU question in the installer, because
+there is one package for every GPU.
 
 The backend can be forced for debugging with `WLD_DRM_DRIVER=<name>`
-(the names are `gbm`, `intel`, `nouveau`, `dumb`, `amdgpu`) or one can be
-removed with `WLD_DRM_NO_<NAME>` — there is no GPU question in the installer,
-because there is one package for every GPU. `~/start-charawc.sh` passes a
-shorthand through, so the Mesa EGL fallback is always one word away:
+(the names are `gbm`, `amdgpu`, `intel`, `nouveau`, `dumb`, in that priority
+order) or one can be removed with `WLD_DRM_NO_<NAME>`. `~/start-charawc.sh`
+passes a shorthand through:
 
 ```sh
-CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL (the default order)
-CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x backend
-CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software
+CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL (first in the order)
+CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x backend (second)
+CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software (last)
 ```
 
 ### The amdgpu backend and its limits
@@ -124,6 +125,13 @@ counters. Measured on the Renoir against pixman: animprobe 1080p translucent
 1660 -> 1080 ms CPU and 7.51 -> 7.00 W; foot translucent scrolling 440 -> 320
 ms and 9.19 -> 8.23 W; overview with scaling 1180 -> 643 ms and 6.56 -> 6.37 W,
 with 60 fps unchanged in animprobe/foot and 30 fps or better in overview.
+The overview now caches each card's footer label in a backend buffer and groups
+card rendering by engine (no CPU `wld_draw_text` mapping per frame): measured
+60.1 fps with 1 card, 59.6 fps with 2 cards and 30.0 fps with 6 cards (the
+6-card case still hits CPU fence waits on SDMA/compute IB-slot reuse; the
+fence-wait branch is investigating multiple IB slots per engine). `super+Tab`
+opens the overview; with `appearance.titlebar.enabled = false` there are no
+compositor titlebars anywhere, only the overview footer labels.
 
 What the backend does **not** do:
 
@@ -133,8 +141,11 @@ What the backend does **not** do:
   `read_pixels` stay on the CPU, and overlapping scroll is a memmove (measured:
   SDMA via a scratch buffer was ~8x slower to complete);
 * every scanout buffer keeps an extra 8 MiB cached GTT shadow at 1080p;
-* a client using `wp_viewporter` (mpv's video outputs, for instance) still
-  fails: the protocol is missing from `neuswc`, not from this backend.
+* `wp_viewporter`/`wp_viewport` is implemented in `neuswc` (mpv's `--vo=gpu`
+  and `--vo=wlshm` work without a preload; the protocol validates destination
+  `(0,0)` as `bad_value`, only `(-1,-1)` unsets it), but a client forced to
+  `dmabuf-wayland` still fails on hwupload because the backend advertises only
+  `DRM_FORMAT_MOD_LINEAR` while VA-API wants tiled NV12 surfaces.
 
 Suspend/resume (`s2idle` and `deep`, 5 cycles each) and VT switching were
 exercised on the Renoir with the compute path on: translucent client pixels

@@ -107,7 +107,10 @@ saiu do wizard, `DRM_DRIVER` virou chave aposentada (avisa e ignora, para não
 quebrar arquivo de respostas antigo) e a frase dos docs que dizia que ela
 "escolhia o backend via `WLD_DRM_DRIVER`" foi corrigida. Registrar por que não
 basta religar: `WLD_DRM_DRIVER=amdgpu` não casa com nome nenhum da tabela do
-`neuwld` e sobra só o `dumb` (software).
+`neuwld` e sobra só o `dumb` (software). **Atualização 31/12/2026:** o fork
+`JosiasPires` agora inclui `amdgpu` na tabela, na ordem `gbm`, `amdgpu`,
+`intel`, `nouveau`, `dumb`; `WLD_DRM_DRIVER=amdgpu` e `CHARAWC_DRIVER=amdgpu`
+selecionam o backend SDMA 4.x.
 
 ### 1.10 `hst` clonado de um repositório que não existe
 

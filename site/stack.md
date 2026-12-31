@@ -7,8 +7,8 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `charawc` | tiling compositor, one Lua config file | GitHub, built in CI and published as `.apk` |
 | `charabar` | the bar; the compositor starts, restarts and stops it | inside the `charawc` package |
 | `charactl` | drives the running session from a shell | inside the `charawc` package |
-| `neuswc` | compositor toolkit; `libswc` implements the protocols the desktop needs: output management (wlr-output-management), layer shell with exclusive zones, session lock (ext-session-lock-v1), idle notify and idle inhibit, ext-workspace, foreign-toplevel, screencopy (wlr-screencopy), pointer constraints, input methods, xdg-decoration, cursor-shape, xdg-activation | GitHub, published as `.apk` |
-| `neuwld` | DRM/EGL layer; gbm through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package | GitHub, published as `.apk` |
+| `neuswc` | compositor toolkit; `libswc` implements the protocols the desktop needs: output management (wlr-output-management), layer shell with exclusive zones, session lock (ext-session-lock-v1), idle notify and idle inhibit, ext-workspace, foreign-toplevel, screencopy (wlr-screencopy), pointer constraints, input methods, xdg-decoration, cursor-shape, xdg-activation, `wp_viewporter`/`wp_viewport` | GitHub, published as `.apk` |
+| `neuwld` | DRM/EGL layer; `gbm` (Mesa) first, then the 2D `amdgpu` SDMA 4.x backend, then `intel`, `nouveau` and software `dumb`; one package for AMD, Intel and NVIDIA | GitHub, published as `.apk` |
 | `foot` | terminal | Chimera `main` |
 | `rofi` | launcher | Chimera `user` |
 | `mako` | notifications | Chimera `main` |
@@ -23,11 +23,13 @@ validated from `~/.config/charawc/config.lua`.
 
 Key bindings: `super+Return` terminal, `super+e` file manager, `super+d` or
 `super+a` launcher, `super+b` browser (when one was chosen), `super+q` close,
-`super+f` maximize, `super+shift+f`
-fullscreen, `super+h/j/k/l` focus, `super+shift+h/j/k/l` move a tiled window,
-`super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full screenshot,
-`super+Escape` lock, `super+shift+r` reload the config without ending the
-session.
+`super+f` maximize, `super+shift+f` fullscreen, `super+Tab` overview (card
+footer labels, not titlebars), `super+h/j/k/l` focus,
+`super+shift+h/j/k/l` move a tiled window, `super+ctrl+h/j/k/l` resize,
+`super+p` area screenshot, `Print` full screenshot, `super+Escape` lock,
+`super+shift+r` reload the config without ending the session. The generated
+config sets `appearance.titlebar.enabled = false`: no window, focused or not,
+gets a compositor titlebar.
 
 ## How the packages get there
 

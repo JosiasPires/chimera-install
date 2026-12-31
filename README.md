@@ -539,8 +539,8 @@ category, so a normal install compiles nothing:
 
 | package | |
 | --- | --- |
-| `neuwld` | DRM/EGL layer. One build for every GPU: its gbm backend goes through Mesa, so AMD, Intel and NVIDIA all accelerate with the same package |
-| `neuswc` | compositor toolkit, with the protocols this desktop needs: output management, layer shell with exclusive zones, session lock, idle notification, pointer constraints, input methods |
+| `neuwld` | DRM/EGL layer. One build for every GPU: `gbm` (Mesa) is tried first, then the 2D `amdgpu` SDMA 4.x backend, then `intel`, `nouveau` and the software `dumb` backend |
+| `neuswc` | compositor toolkit, with the protocols this desktop needs: output management, layer shell with exclusive zones, session lock, idle notification, pointer constraints, input methods, and `wp_viewporter`/`wp_viewport` |
 | `charawc` | the compositor, plus `charabar` (the bar) and `charactl` (control client) |
 
 Nothing else has to be built: no `neuipc`, no separate bar, no wallpaper
@@ -556,6 +556,7 @@ return {
 
     appearance = {
         wallpaper = { path = "/usr/share/backgrounds/bacher-erloest.png", mode = "fill" },
+        titlebar = { enabled = false },  -- no compositor titlebars
     },
 
     bar = {
@@ -567,8 +568,11 @@ return {
 
     tiling = { enabled = true, layout = "master", gaps = { inner = 10, outer = 10 } },
 
+    overview = { scope = "monitor", include_minimized = true, labels = true },
+
     bindings = {
         { key = "mod+Return", spawn = { "foot" } },
+        { key = "mod+Tab", action = "overview" },
         { key = "mod+q", action = "close" },
     },
 }
@@ -626,6 +630,16 @@ bigger than the bar.
 
 **Tiling is per workspace** and off by default upstream; this installer turns it
 on with the `master` layout.
+
+**There are no compositor-drawn titlebars**: the generated config sets
+`appearance.titlebar = { enabled = false }`, so every window (focused or not)
+and the overview show none. `super+Tab` opens the overview; the text strip
+under each card is the overview footer **label** (`overview.labels = true`),
+not a titlebar. The labels are cached in a backend buffer and copied per frame,
+with invalidation on title, size, scale/font and selection changes; `wp_viewporter`
+is implemented in `neuswc`, so `mpv --vo=gpu` and `mpv --vo=wlshm` work without a
+preload (the overview's own rendering and the 6-window fence waits are noted in
+`site/packages.md`).
 
 ### 10.4 Session, lock and screenshots
 
@@ -856,13 +870,18 @@ context — there is no fallback at that layer:
 ```
 
 The package also carries a 2D `amdgpu` backend (SDMA 4.x, linear dma-buf,
-shadow scanout, async sync_file fences) selected with
-`WLD_DRM_DRIVER=amdgpu` or `CHARAWC_DRIVER=amdgpu ~/start-charawc.sh`; `gbm`
-stays first in the driver order and is the one-word fallback. On Renoir/gfx90c
-the backend runs `blend_region` and `blend_scaled` as GFX9 compute shaders by
-default for areas of at least 128x128 pixels; `WLD_AMDGPU_COMPUTE=0` disables
-the compute path and other GPUs never use it. The limitations (SDMA 4.x only,
-linear only, CPU blend elsewhere/text, ~16 MB RSS at 1080p) are listed in
+shadow scanout, async sync_file fences) in the driver order **`gbm`, `amdgpu`,
+`intel`, `nouveau`, `dumb`**: `gbm` is tried first, `amdgpu` is the second
+fallback and can be forced with `WLD_DRM_DRIVER=amdgpu` or
+`CHARAWC_DRIVER=amdgpu ~/start-charawc.sh`. On Renoir/gfx90c the backend runs
+`blend_region` and `blend_scaled` as GFX9 compute shaders by default for areas
+of at least 128x128 pixels; `WLD_AMDGPU_COMPUTE=0` disables the compute path
+and other GPUs never use it. `neuswc` now implements `wp_viewporter`/
+`wp_viewport`, so mpv's `--vo=gpu` and `--vo=wlshm` work without a preload;
+`--vo=dmabuf-wayland` still needs tiled dma-buf modifiers while the backend
+advertises only `DRM_FORMAT_MOD_LINEAR`. The other limitations (SDMA 4.x only,
+linear only, CPU blend elsewhere/text, ~16 MB RSS at 1080p, overview still
+30 fps with 6 cards because of CPU IB-slot fence waits) are listed in
 `site/packages.md`.
 
 `charawc` itself now goes through `neuwld`'s gbm backend, which asks Mesa for

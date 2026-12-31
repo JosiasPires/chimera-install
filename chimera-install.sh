@@ -3997,6 +3997,9 @@ return {
 
     appearance = {
         cursor = { theme = "Adwaita", size = 24 },
+        -- no compositor-drawn titlebars; the overview card footer labels are
+        -- a separate thing and stay on
+        titlebar = { enabled = false },
         rings = {
             { width = 1, focused = "#D8A657", unfocused = "#3C3836" },
         },
@@ -4050,6 +4053,16 @@ EOLUA
         insert = "after_focus",
     },
 
+    -- mod+Tab overview: card footer labels (not titlebars) are drawn below
+    -- each card; the labels are cached in a backend buffer and invalidated
+    -- when the title, size, scale or selection changes.
+    overview = {
+        scope = "monitor",
+        gaps = { inner = 8, outer = 30 },
+        include_minimized = true,
+        labels = true,
+    },
+
     bindings = {
 EOLUA
 
@@ -4060,6 +4073,7 @@ EOLUA
         { key = "mod+shift+q", action = "quit" },
         { key = "mod+f", action = "maximize" },
         { key = "mod+shift+f", action = "fullscreen" },
+        { key = "mod+Tab", action = "overview" },
         { key = "mod+m", action = "minimize" },
         { key = "mod+n", action = "restore" },
         { key = "mod+c", action = "center" },
@@ -4181,11 +4195,14 @@ export XDG_RUNTIME_DIR
     mkdir -p "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
 }
-# DRM backend: neuwld picks its own (gbm first, then intel, nouveau, dumb,
-# amdgpu); to force one for this session without editing anything, e.g.
-#   CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL fallback
-#   CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x backend
-#   CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software
+# DRM backend: neuwld tries them in order gbm, amdgpu, intel, nouveau, dumb.
+# gbm asks Mesa (radeonsi/iris/virgl); amdgpu is the 2D SDMA 4.x backend and
+# on Renoir/gfx90c also uses GFX9 compute blend by default (>=128x128 pixels,
+# WLD_AMDGPU_COMPUTE=0 disables it); the older intel/nouveau drivers and dumb
+# software come after. To force one for this session without editing anything:
+#   CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL (first in the order)
+#   CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x (second)
+#   CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software (last)
 if [ -n "${CHARAWC_DRIVER:-}" ]; then
     WLD_DRM_DRIVER=$CHARAWC_DRIVER
     export WLD_DRM_DRIVER

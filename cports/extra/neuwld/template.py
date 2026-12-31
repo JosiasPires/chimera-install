@@ -1,13 +1,13 @@
 # neuwld -- wld fork by paddle1407, the one charawc/neuswc are built on.
 #
-# Driver order is gbm, intel, nouveau, dumb: gbm goes first because it is the
-# only one that asks Mesa for a real EGL/GBM context, which is what gives
-# hardware acceleration on AMD, Intel and NVIDIA alike. The intel/nouveau
-# backends stay as fallbacks for systems with no usable EGL stack, and dumb is
-# the software path. So on an AMD (or Intel, or NVIDIA) machine there is nothing
-# to choose at install time -- the library picks the first backend that can
-# actually drive the device, and WLD_DRM_DRIVER / WLD_DRM_NO_<NAME> at runtime
-# override that when a display misbehaves.
+# Driver order is gbm, amdgpu, intel, nouveau, dumb: gbm goes first because it
+# asks Mesa for a real EGL/GBM context, which gives hardware acceleration on
+# AMD, Intel and NVIDIA alike. The 2D amdgpu SDMA 4.x backend is second (and on
+# GFX9 Renoir/gfx90c blends with compute shaders by default, WLD_AMDGPU_COMPUTE=0
+# disables it); the intel/nouveau backends stay as fallbacks for systems with
+# no usable EGL stack, and dumb is the software path. So there is nothing to
+# choose at install time -- the library picks the first backend that drives the
+# device, and WLD_DRM_DRIVER / WLD_DRM_NO_<NAME> override that at runtime.
 #
 # Driver selection at build time is -Ddrivers= (plural, a list); the build wants
 # gbm explicitly, and c23 (older compilers spell it c2x).

@@ -24,6 +24,9 @@ capture — not from reading the code. The same items are in `docs/TODO.md` in t
 | `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; charawc under 20 MB RSS |
 | amdgpu compute blend | on the Renoir/gfx90c backend: `blend_region` and `blend_scaled` compute shaders are on by default (128x128 minimum) and `WLD_AMDGPU_COMPUTE=0` disables them; 5x s2idle and 5x deep suspend/resume plus VT switches with the compute path on, translucent pixels checked before/after and no GPU faults/resets in `dmesg` |
+| `wp_viewporter` / mpv | neuswc implements `wp_viewporter`/`wp_viewport`; mpv 0.42 `--vo=gpu` and `--vo=wlshm` play without `LD_PRELOAD` (0 frame drops, 60 Hz, 640x360 test video); the `(0,0)` destination is rejected as `bad_value` per the XML, and `wl_surface.enter` is now sent only after the first buffer so mpv's scale setup sees the output first |
+| overview + titlebars | with `appearance.titlebar.enabled = false`, focused and unfocused windows and the overview have zero titlebar pixels (only overview footer labels); overview with cached labels: 1/2/6 animated windows = 60.1/59.6/30.0 fps in the test hardware; with mpv inside the overview: 2 cards 59.3 fps, 6 cards 30.0 fps, video updating, no viewport errors |
+| browser video | Brave on Wayland in the charaWC session plays a local H.264 video (`readyState=4`, 640x360, ~56 fps, no viewport errors in the charawc log) |
 | boot to login | 8.5 s (LUKS unlock 3.8 s) |
 
 ## Implemented, not yet exercised end to end
