@@ -124,6 +124,11 @@ PREBUILT_REPO="https://josiaspires.github.io/chimera-install/apk/extra/x86_64"
 # by name and track them; otherwise the installer falls back to listing the
 # directory through the GitHub API and installing the .apk files by URL.
 PREBUILT_KEY=""              # optional explicit key URL; otherwise <repo>/keys/NAME decides
+# sha256 of the repository public key file, pinned here on purpose: the key is
+# fetched and hashed BEFORE the disk is wiped, and a mismatch aborts the
+# install. There is no --allow-untrusted fallback. Override it in an answer file
+# together with PREBUILT_REPO/PREBUILT_KEY when pointing at another repository.
+PREBUILT_KEY_SHA256="a5f89e964e2a7bb7b9be5de57a1af3950c02b197710182b0b8af3df43d79ba7f"
 
 # runtime facts filled in by preflight
 UEFI_BOOT=0
@@ -397,7 +402,7 @@ load_answers() {
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
             SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
-            PREBUILT_REPO|PREBUILT_KEY|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
+            PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE)
                 eval "$key=\$val"
                 # EDITOR is the name everyone reaches for; the installer reads
@@ -2706,49 +2711,109 @@ EOP
 # apk refuses the whole transaction when one name is unknown, and the overlay
 # can lag behind this script (a package added here, published by the next CI
 # run), which used to abort an install that was otherwise fine.
-# Instala a chave do repositório prebuilt no alvo e deixa o resultado em
-# _PB_TRUST ("" = confiável, "--allow-untrusted" = sem chave).
 #
-# Roda no máximo uma vez por instalação, e de propósito antes do primeiro uso:
-# booster e wallust são instalados ANTES do passo do stack, que era quem baixava
-# a chave -- por isso eles caíam em "untrusted signature" mesmo com o índice
-# assinado. Idempotente, para poder ser chamada de qualquer um dos passos.
+# The repository public key is fetched and pinned BEFORE the disk is touched
+# (prebuilt_check_key runs from main() before wipe_disk): its sha256 must match
+# PREBUILT_KEY_SHA256, otherwise the install aborts with the disk intact. There
+# is no untrusted path: with a verified key every apk call is checked against
+# it, and a failure is a failure instead of silently retrying without the key.
+#
+# prebuilt_check_key runs once; prebuilt_install_key copies the already verified
+# file into the target. Both are idempotent, so booster, luciole and the stack
+# can call prebuilt_install_key in any order.
 _PB_KEY_DONE=no
+_PB_KEY_FILE=""
+_PB_KEY_NAME=""
+_PB_KEY_INSTALLED=no
+_PB_TRUST=""
 _PB_REPO_SAVED=""
-prebuilt_install_key() {
+prebuilt_check_key() {
     [ "$_PB_KEY_DONE" = yes ] && return 0
-    _PB_TRUST="--allow-untrusted"
+    case $PREBUILT_KEY_SHA256 in
+        ''|*[!0-9a-f]*)
+            die "PREBUILT_KEY_SHA256 must be a lowercase sha256 hex digest (got '$PREBUILT_KEY_SHA256')" ;;
+    esac
+    [ "${#PREBUILT_KEY_SHA256}" -eq 64 ] ||
+        die "PREBUILT_KEY_SHA256 must be a sha256 hex digest (64 chars, got ${#PREBUILT_KEY_SHA256})"
     _pkbase=$PREBUILT_REPO
-    # apk casa a assinatura com um arquivo de chave cujo nome é o que ele lê no
-    # índice, então o nome é publicado ao lado das chaves (/NAME) e o arquivo é
-    # salvo exatamente com ele. Tudo dentro do alvo: o fetch do live pode falhar
-    # calado, e o Chimera guarda as chaves em /usr/lib/apk/keys, não em /etc.
     # the repository lives at <site>/apk/<category>/<arch> and the keys at
-    # <site>/apk/keys, so drop the last two path components. This used to strip
-    # "/user/*", which silently became a no-op when the category was renamed to
-    # extra: the key URL then pointed inside the arch directory, 404ed, and every
-    # package came in with --allow-untrusted.
+    # <site>/apk/keys, so drop the last two path components
     _apkroot=$(printf '%s' "$_pkbase" | sed 's#/[^/]*/[^/]*$##')
     _keys="$_apkroot/keys"
     _kname=""
+    _kurl=""
     if [ -n "$PREBUILT_KEY" ]; then
         _kname=${PREBUILT_KEY##*/}
         _kurl=$PREBUILT_KEY
     else
-        # curl chega com o conjunto de pacotes; fetch (chimerautils) cobre a
-        # janela em que a chave é buscada antes de o curl existir
-        _kname=$(tchroot_out "curl -fsSL '$_keys/NAME' 2>/dev/null || fetch -qo - '$_keys/NAME'" 2>/dev/null |
-                 tr -d '\r' | head -1)
+        # curl comes with the live image's package set; fetch (chimerautils)
+        # covers the case where only the base tools are there
+        if have curl; then
+            _kname=$(curl -fsSL "$_keys/NAME" 2>/dev/null | tr -d '\r' | head -1)
+        fi
+        if [ -z "$_kname" ] && have fetch; then
+            _kname=$(fetch -qo - "$_keys/NAME" 2>/dev/null | tr -d '\r' | head -1)
+        fi
+        [ -n "$_kname" ] ||
+            die "could not read the repository key name from $_keys/NAME (set PREBUILT_KEY)"
         _kurl="$_keys/$_kname"
     fi
-    if [ -n "$_kname" ] &&
-       tchroot "mkdir -p /usr/lib/apk/keys && { curl -fsSL -o '/usr/lib/apk/keys/$_kname' '$_kurl' || fetch -qo '/usr/lib/apk/keys/$_kname' '$_kurl'; }"; then
-        _PB_TRUST=""
-        info "repository key installed: /usr/lib/apk/keys/$_kname"
-    else
-        warn "no repository key: the overlay is installed untrusted"
+    # the name becomes a path inside /usr/lib/apk/keys: never let it escape
+    case $_kname in
+        ''|*/*|.*) die "invalid repository key name: '$_kname'" ;;
+    esac
+    _kfile=$(mktemp) || die "mktemp failed"
+    if have curl; then
+        curl -fsSL -o "$_kfile" "$_kurl" 2>/dev/null || true
     fi
+    if [ ! -s "$_kfile" ] && have fetch; then
+        fetch -qo "$_kfile" "$_kurl" 2>/dev/null || true
+    fi
+    if [ ! -s "$_kfile" ]; then
+        rm -f "$_kfile"
+        die "could not fetch the repository key from $_kurl; refusing to continue without a verified key"
+    fi
+    _kgot=$(openssl dgst -sha256 "$_kfile" 2>/dev/null | awk '{print $NF}')
+    [ -n "$_kgot" ] || _kgot=$(sha256sum "$_kfile" 2>/dev/null | awk '{print $1}')
+    if [ "$_kgot" != "$PREBUILT_KEY_SHA256" ]; then
+        rm -f "$_kfile"
+        die "repository key $_kurl has sha256 $_kgot, expected $PREBUILT_KEY_SHA256; refusing to touch the disk"
+    fi
+    _PB_KEY_FILE=$_kfile
+    _PB_KEY_NAME=$_kname
     _PB_KEY_DONE=yes
+    _PB_TRUST=""
+    info "repository key verified: $_kname (sha256 $PREBUILT_KEY_SHA256)"
+    return 0
+}
+
+prebuilt_install_key() {
+    if [ "$_PB_KEY_DONE" != yes ] || [ -z "${_PB_KEY_FILE:-}" ] || [ ! -s "$_PB_KEY_FILE" ]; then
+        # the check in main() runs before the disk is wiped; this covers any
+        # other caller and still refuses a mismatch
+        prebuilt_check_key
+    fi
+    if [ "$_PB_KEY_INSTALLED" = yes ]; then
+        _PB_TRUST=""
+        return 0
+    fi
+    # apk matches the signature against a key file named exactly as the index
+    # says, and Chimera keeps keys in /usr/lib/apk/keys, not /etc
+    tchroot "mkdir -p /usr/lib/apk/keys" || die "could not create /usr/lib/apk/keys in the target"
+    cp "$_PB_KEY_FILE" "$TARGET/usr/lib/apk/keys/$_PB_KEY_NAME" ||
+        die "could not copy the repository key into the target"
+    chmod 644 "$TARGET/usr/lib/apk/keys/$_PB_KEY_NAME"
+    _kgot=$(openssl dgst -sha256 "$TARGET/usr/lib/apk/keys/$_PB_KEY_NAME" 2>/dev/null | awk '{print $NF}')
+    [ -n "$_kgot" ] || _kgot=$(sha256sum "$TARGET/usr/lib/apk/keys/$_PB_KEY_NAME" 2>/dev/null | awk '{print $1}')
+    if [ "$_kgot" != "$PREBUILT_KEY_SHA256" ]; then
+        rm -f "$TARGET/usr/lib/apk/keys/$_PB_KEY_NAME"
+        die "installed repository key does not match the pinned sha256 ($_kgot != $PREBUILT_KEY_SHA256)"
+    fi
+    _PB_TRUST=""
+    _PB_KEY_INSTALLED=yes
+    rm -f "$_PB_KEY_FILE"
+    _PB_KEY_FILE=""
+    info "repository key installed: /usr/lib/apk/keys/$_PB_KEY_NAME"
     return 0
 }
 
@@ -2813,8 +2878,10 @@ install_wayland_stack_prebuilt() {
     [ "$LOCKER" = swaylock ] && _pk="$_pk swaylock"
     [ "$ROFI_EMOJI" = yes ] && _pk="$_pk wl-clipboard"
 
-    # a chave já pode ter sido instalada por booster/wallust; a função é
-    # idempotente e é ela quem decide entre confiar e --allow-untrusted
+    # the key was fetched and pinned by prebuilt_check_key before the disk was
+    # wiped; prebuilt_install_key copies that verified file into the target and
+    # leaves _PB_TRUST empty. There is no untrusted retry: if apk refuses the
+    # signature the install stops instead of installing unsigned packages.
     prebuilt_install_key
     _trust="$_PB_TRUST"
 
@@ -2825,17 +2892,7 @@ install_wayland_stack_prebuilt() {
     # took the .apk-listing fallback, which needs a gh-pages branch that an
     # Actions-deployed Pages site does not have.
     if prebuilt_add "$_pk" "$_repo" "$_trust"; then
-        if [ -z "$_trust" ]; then
-            info "installed from the signed repository $_base: $_pk"
-        else
-            info "installed from $_base (untrusted): $_pk"
-        fi
-        install_luciole_prebuilt
-        finish_wayland_stack
-        return 0
-    fi
-    if [ -z "$_trust" ] && prebuilt_add "$_pk" "$_repo" "--allow-untrusted"; then
-        warn "the repository key did not verify; installed untrusted from $_base"
+        info "installed from the signed repository $_base: $_pk"
         install_luciole_prebuilt
         finish_wayland_stack
         return 0
@@ -2974,8 +3031,10 @@ alias grep='grep --color=auto'
 
 BASHRC
 
-    # autologin on tty1 jumps straight into the compositor
-    if [ "$AUTOLOGIN" = yes ]; then
+    # autologin on tty1 jumps straight into the compositor. Same rule as
+    # setup_autologin: only with FDE=yes, otherwise an unencrypted disk would
+    # give anyone at the keyboard a logged-in desktop with no password prompt.
+    if [ "$AUTOLOGIN" = yes ] && [ "$FDE" = yes ]; then
         cat >"$TARGET$_h/.bash_profile" <<'BASHP'
 # written by chimera-install: no display manager, start the compositor on tty1
 [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
@@ -3014,9 +3073,10 @@ AGSER
 }
 
 # FDE + autologin: no display manager, getty logs the user in on tty1 and the
-# shell starts the compositor
+# shell starts the compositor. Autologin is only allowed with FDE=yes: without
+# disk encryption it would give anyone at the keyboard a logged-in desktop.
 setup_autologin() {
-    [ "$AUTOLOGIN" = yes ] && [ -n "$USER_NAME" ] || return 0
+    [ "$AUTOLOGIN" = yes ] && [ "$FDE" = yes ] && [ -n "$USER_NAME" ] || return 0
     msg "Configuring autologin on tty1"
     mkdir -p "$TARGET/etc/dinit.d"
     # /etc/dinit.d shadows /usr/lib/dinit.d, so this replaces the default agetty
@@ -4636,10 +4696,21 @@ _clean_exit=0
 # deleted on the happy path, and again here, so a die between the two leaves no
 # plaintext passphrase behind
 _keyfile=""
+# cleanup runs from EXIT only; the signal traps translate the signal into the
+# conventional 128+sig exit status (INT 130, TERM and HUP 143) and that exit
+# runs the EXIT trap once. Trapping cleanup on each signal made it run twice
+# (once for the signal and again for the EXIT that followed) and left $? as
+# whatever the interrupted command had returned.
+install_traps() {
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 143' HUP
+}
 cleanup() {
     _rc=$?
     [ "$_clean_exit" = 1 ] && return 0
-    rm -f "${_keyfile:-}" 2>/dev/null
+    rm -f "${_keyfile:-}" "${_PB_KEY_FILE:-}" 2>/dev/null
     # booster's build moves <modules>/apk-dist aside; a die in between used to
     # leave it in /var/tmp and the installed system without the pristine tree
     for _bak in "$TARGET"/var/tmp/apk-dist.booster-bak; do
@@ -4756,7 +4827,7 @@ main() {
     # the log holds every non-secret answer, so it must not be world readable;
     # the chmod has to come after getopts, or -l left the user's file with the
     # umask permissions
-    trap cleanup EXIT INT TERM HUP
+    install_traps
 
     check_only=0
     while getopts "a:yl:t:ch" opt; do
@@ -4801,6 +4872,11 @@ main() {
     summary
     check_packages_exist
     guard_previous_run
+
+    # the repository key is fetched and its sha256 compared with the pinned
+    # PREBUILT_KEY_SHA256 here, before wipe_disk: a mismatch or a missing key
+    # aborts with the disk intact
+    [ -n "$PREBUILT_REPO" ] && prebuilt_check_key
 
     wipe_disk
     partition_disk

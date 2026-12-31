@@ -1,6 +1,7 @@
 ## chimera-install
 ##
-## check        -- static checks on every script (sh -n, dash -n, shellcheck)
+## check        -- static checks on every script + behavioural tests (key pinning,
+##                 autologin/FDE gating, trap exit codes)
 ## site         -- render the VitePress site into build/site
 ## smoke        -- boots a throwaway VM and runs the installer with -c
 ## e2e          -- full install in a VM with $(ANSWERS)
@@ -16,6 +17,7 @@ TESTDIR ?= $(HOME)/VMs/chimera-test
 
 check:
 	@sh tools/check.sh
+	@sh tests/test-installer.sh
 
 smoke:
 	$(PYTHON) tools/qemu-test.py --answers $(ANSWERS) --check-only --name chimera-smoke --keep

@@ -27,17 +27,19 @@ doas apk add neuwld neuswc charawc
 ```
 
 The index is signed in CI and the public key is published at `/apk/keys/`. The
-installer installs that key into the target before its first `apk add`, so the
-packages verify; if the key cannot be fetched it says so and falls back to
-`--allow-untrusted`.
+installer pins its sha256 in `PREBUILT_KEY_SHA256`, fetches the key and checks
+the hash **before wiping the disk** (aborting on a mismatch), then installs the
+verified key into the target before the first `apk add`. There is no
+`--allow-untrusted` fallback.
 
 The installer does all of this for you when you pick the prebuilt stack.
-To use a different repository, set one variable — in the answer file or by
-editing the top of the script:
+To use a different repository, set the three variables — in the answer file or
+by editing the top of the script:
 
 ```sh
 PREBUILT_REPO="https://USER.github.io/chimera-install/apk/extra/x86_64"
 PREBUILT_KEY="https://USER.github.io/chimera-install/apk/keys/ci.rsa.pub"
+PREBUILT_KEY_SHA256="<sha256 of that key file>"
 ```
 
 A valid `APKINDEX.tar.gz` is what makes `apk` know these packages: they show up

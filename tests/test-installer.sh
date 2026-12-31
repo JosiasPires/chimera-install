@@ -1,0 +1,370 @@
+#!/bin/sh
+# Behavioural tests for chimera-install.sh:
+#
+#   1. prebuilt key pinning: a key matching PREBUILT_KEY_SHA256 is accepted and
+#      copied into the target; a mismatch, a fetch failure or a malformed hash
+#      aborts; install_wayland_stack_prebuilt never retries untrusted
+#   2. autologin only with FDE=yes, in setup_autologin and in the .bash_profile
+#      written by install_shell_extras
+#   3. traps: cleanup runs once from EXIT, INT exits 130, TERM/HUP exit 143
+#
+# The installer is sourced with its final 'main "$@"' line removed, so the real
+# functions run against stubbed system tools. No disk, chroot or network is
+# touched.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+_tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$_tmp"' EXIT
+sed '/^main "\$@"$/d' chimera-install.sh >"$_tmp/lib.sh" || exit 1
+
+_fail=0
+_pass=0
+ok() { _pass=$((_pass + 1)); printf 'ok: %s\n' "$1"; }
+bad() { _fail=$((_fail + 1)); printf 'FAIL: %s\n' "$1"; }
+
+# --- 1. prebuilt key pinning ------------------------------------------------
+printf 'TEST-KEY' >"$_tmp/good.pub"
+_goodhash=$(openssl dgst -sha256 "$_tmp/good.pub" 2>/dev/null | awk '{print $NF}')
+[ -n "$_goodhash" ] || _goodhash=$(sha256sum "$_tmp/good.pub" | awk '{print $1}')
+_badhash=$(printf '0%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64)
+
+# fake curl: "-fsSL <url>" prints the NAME file, "-fsSL -o <file> <url>"
+# writes $FAKE_KEY (or fails when $FAKE_FAIL is set)
+_fake_curl() {
+    if [ "$1" = "-fsSL" ] && [ "$2" = "-o" ]; then
+        [ -z "${FAKE_FAIL:-}" ] || return 1
+        printf '%s' "$FAKE_KEY" >"$3"
+        return 0
+    fi
+    printf '%s\n' "${FAKE_NAME:-ci.rsa.pub}"
+}
+
+# 1a. matching key: verified, stored, trusted
+if (
+    . "$_tmp/lib.sh"
+    mkdir -p "$_tmp/t1"
+    TMPDIR="$_tmp/t1"
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    PREBUILT_KEY=""
+    PREBUILT_KEY_SHA256="$_goodhash"
+    FAKE_KEY="TEST-KEY"
+    have() { [ "$1" = curl ]; }
+    curl() { _fake_curl "$@"; }
+    prebuilt_check_key >/dev/null 2>&1 &&
+        [ "$_PB_KEY_DONE" = yes ] &&
+        [ "$_PB_TRUST" = "" ] &&
+        [ "$_PB_KEY_NAME" = ci.rsa.pub ] &&
+        [ -s "$_PB_KEY_FILE" ] &&
+        [ "$(cat "$_PB_KEY_FILE")" = "TEST-KEY" ]
+); then
+    ok "matching key is verified and stored"
+else
+    bad "matching key is verified and stored"
+fi
+
+# 1b. mismatching key: aborts before anything is done
+_out=$(
+    . "$_tmp/lib.sh"
+    mkdir -p "$_tmp/t2"
+    TMPDIR="$_tmp/t2"
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    PREBUILT_KEY=""
+    PREBUILT_KEY_SHA256="$_badhash"
+    FAKE_KEY="TEST-KEY"
+    have() { [ "$1" = curl ]; }
+    curl() { _fake_curl "$@"; }
+    prebuilt_check_key 2>&1
+)
+_rc=$?
+case "$_rc:$_out" in
+    *"refusing to touch the disk"*)
+        [ "$_rc" != 0 ] && ok "mismatching key aborts with the disk intact" ||
+            bad "mismatching key aborts with the disk intact" ;;
+    *) bad "mismatching key aborts with the disk intact" ;;
+esac
+
+# 1c. key that cannot be fetched: aborts instead of installing untrusted
+_out=$(
+    . "$_tmp/lib.sh"
+    mkdir -p "$_tmp/t3"
+    TMPDIR="$_tmp/t3"
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    PREBUILT_KEY=""
+    PREBUILT_KEY_SHA256="$_goodhash"
+    FAKE_FAIL=1
+    FAKE_KEY="TEST-KEY"
+    have() { [ "$1" = curl ]; }
+    curl() { _fake_curl "$@"; }
+    prebuilt_check_key 2>&1
+)
+_rc=$?
+case "$_rc:$_out" in
+    *"could not fetch the repository key"*)
+        [ "$_rc" != 0 ] && ok "unreachable key aborts" || bad "unreachable key aborts" ;;
+    *) bad "unreachable key aborts" ;;
+esac
+
+# 1d. empty/malformed pinned hash: refuses to run
+_out=$(
+    . "$_tmp/lib.sh"
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    PREBUILT_KEY_SHA256=""
+    prebuilt_check_key 2>&1
+)
+_rc=$?
+case "$_rc:$_out" in
+    *"PREBUILT_KEY_SHA256 must be"*)
+        [ "$_rc" != 0 ] && ok "empty pinned hash is refused" || bad "empty pinned hash is refused" ;;
+    *) bad "empty pinned hash is refused" ;;
+esac
+
+# 1e. key name with a path separator: refused before touching /usr/lib/apk/keys
+_out=$(
+    . "$_tmp/lib.sh"
+    mkdir -p "$_tmp/t5"
+    TMPDIR="$_tmp/t5"
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    PREBUILT_KEY_SHA256="$_goodhash"
+    FAKE_NAME="../../etc/passwd"
+    have() { [ "$1" = curl ]; }
+    curl() { _fake_curl "$@"; }
+    prebuilt_check_key 2>&1
+)
+_rc=$?
+case "$_rc:$_out" in
+    *"invalid repository key name"*)
+        [ "$_rc" != 0 ] && ok "key name with '/' is refused" || bad "key name with '/' is refused" ;;
+    *) bad "key name with '/' is refused" ;;
+esac
+
+# 1f. prebuilt_install_key copies the verified key into the target
+if (
+    . "$_tmp/lib.sh"
+    mkdir -p "$_tmp/t6" "$_tmp/target1"
+    TMPDIR="$_tmp/t6"
+    TARGET="$_tmp/target1"
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    PREBUILT_KEY=""
+    PREBUILT_KEY_SHA256="$_goodhash"
+    FAKE_KEY="TEST-KEY"
+    have() { [ "$1" = curl ]; }
+    curl() { _fake_curl "$@"; }
+    tchroot() { mkdir -p "$TARGET/usr/lib/apk/keys"; }
+    prebuilt_check_key >/dev/null 2>&1 &&
+        prebuilt_install_key >/dev/null 2>&1 &&
+        [ -f "$TARGET/usr/lib/apk/keys/ci.rsa.pub" ] &&
+        [ "$(cat "$TARGET/usr/lib/apk/keys/ci.rsa.pub")" = "TEST-KEY" ] &&
+        [ "$_PB_TRUST" = "" ] &&
+        [ "$_PB_KEY_INSTALLED" = yes ]
+); then
+    ok "verified key is installed into the target"
+else
+    bad "verified key is installed into the target"
+fi
+
+# 1g. the stack never retries prebuilt_add with --allow-untrusted when the
+# signed install fails
+: >"$_tmp/calls1"
+if (
+    . "$_tmp/lib.sh"
+    DESKTOP=yes
+    FILEMANAGER=none
+    ROFI=no
+    SCREENSHOT=none
+    LOCKER=none
+    ROFI_EMOJI=no
+    PREBUILT_REPO="https://example.invalid/apk/extra/x86_64"
+    prebuilt_install_key() { _PB_TRUST=""; }
+    prebuilt_add() { printf '%s\n' "$3" >>"$_tmp/calls1"; return 1; }
+    have() { return 1; }
+    install_wayland_stack_prebuilt >/dev/null 2>&1
+); then
+    bad "failed signed install does not retry untrusted (unexpected success)"
+else
+    if [ "$(wc -l <"$_tmp/calls1" | tr -d ' ')" = 1 ] &&
+        [ -z "$(cat "$_tmp/calls1")" ]; then
+        ok "failed signed install does not retry untrusted"
+    else
+        bad "failed signed install does not retry untrusted"
+    fi
+fi
+
+# 1h. no code path passes --allow-untrusted to apk
+if grep -n -- '--allow-untrusted' chimera-install.sh |
+    grep -v '^[0-9]*:[[:space:]]*#' >/dev/null 2>&1; then
+    bad "chimera-install.sh still contains --allow-untrusted in code"
+else
+    ok "no --allow-untrusted in chimera-install.sh code"
+fi
+
+# --- 2. autologin only with FDE=yes ----------------------------------------
+# 2a. FDE=no: setup_autologin writes nothing
+if (
+    . "$_tmp/lib.sh"
+    TARGET="$_tmp/auto1"
+    mkdir -p "$TARGET"
+    AUTOLOGIN=yes
+    FDE=no
+    USER_NAME=alucard
+    setup_autologin >/dev/null 2>&1 &&
+        [ ! -e "$TARGET/etc/dinit.d/agetty" ] &&
+        [ ! -d "$TARGET/etc/dinit.d" ]
+); then
+    ok "setup_autologin does nothing with FDE=no"
+else
+    bad "setup_autologin does nothing with FDE=no"
+fi
+
+# 2b. FDE=yes: agetty autologin and the boot.d link are written
+if (
+    . "$_tmp/lib.sh"
+    TARGET="$_tmp/auto2"
+    mkdir -p "$TARGET/etc/dinit.d/boot.d"
+    AUTOLOGIN=yes
+    FDE=yes
+    USER_NAME=alucard
+    setup_autologin >/dev/null 2>&1 &&
+        grep -q -- '--autologin alucard' "$TARGET/etc/dinit.d/agetty" &&
+        [ -L "$TARGET/etc/dinit.d/boot.d/agetty" ] &&
+        [ -f "$TARGET/etc/dinit.d/agetty-tty2" ]
+); then
+    ok "setup_autologin writes agetty with FDE=yes"
+else
+    bad "setup_autologin writes agetty with FDE=yes"
+fi
+
+# 2c. FDE=no: install_shell_extras writes .bashrc but no .bash_profile
+if (
+    . "$_tmp/lib.sh"
+    TARGET="$_tmp/sh1"
+    mkdir -p "$TARGET/home/alucard"
+    BLE=no
+    STARSHIP=no
+    USER_NAME=alucard
+    AUTOLOGIN=yes
+    FDE=no
+    tchroot_out() { echo /home/alucard; }
+    tchroot() { :; }
+    install_shell_extras >/dev/null 2>&1 &&
+        [ -f "$TARGET/home/alucard/.bashrc" ] &&
+        [ ! -e "$TARGET/home/alucard/.bash_profile" ]
+); then
+    ok "install_shell_extras skips .bash_profile with FDE=no"
+else
+    bad "install_shell_extras skips .bash_profile with FDE=no"
+fi
+
+# 2d. FDE=yes: .bash_profile starts the compositor on tty1
+if (
+    . "$_tmp/lib.sh"
+    TARGET="$_tmp/sh2"
+    mkdir -p "$TARGET/home/alucard"
+    BLE=no
+    STARSHIP=no
+    USER_NAME=alucard
+    AUTOLOGIN=yes
+    FDE=yes
+    tchroot_out() { echo /home/alucard; }
+    tchroot() { :; }
+    install_shell_extras >/dev/null 2>&1 &&
+        grep -q 'start-charawc.sh' "$TARGET/home/alucard/.bash_profile"
+); then
+    ok "install_shell_extras writes .bash_profile with FDE=yes"
+else
+    bad "install_shell_extras writes .bash_profile with FDE=yes"
+fi
+
+# --- 3. traps: cleanup on EXIT, INT 130, TERM/HUP 143 ----------------------
+cat >"$_tmp/trap.sh" <<'TRAP'
+#!/bin/sh
+# run one scenario with the real cleanup/install_traps from the installer
+_action=$1
+_lib=$2
+_work=$3
+. "$_lib"
+TARGET="$_work/target"
+mkdir -p "$TARGET"
+_clean_exit=0
+_keyfile="$_work/keyfile"
+: >"$_keyfile"
+umount_pseudo() { :; }
+umount() { :; }
+cryptsetup() { :; }
+swapoff() { :; }
+install_traps
+case $_action in
+    exit7) exit 7 ;;
+    clean) _clean_exit=1; exit 0 ;;
+    wait) sleep 30 & _sl=$!; echo "$_sl" >"$_work/sleeppid"; wait "$_sl" ;;
+esac
+TRAP
+
+# signals ignored at entry cannot be trapped by a non-interactive shell (an
+# agent or a CI runner often starts children with SIGINT ignored): reset the
+# dispositions before running the harness
+_envsig=""
+if env --default-signal=INT,TERM,HUP true 2>/dev/null; then
+    _envsig="env --default-signal=INT,TERM,HUP"
+fi
+
+for _sh in sh dash mksh; do
+    command -v "$_sh" >/dev/null 2>&1 || continue
+
+    # plain exit status is preserved and cleanup runs once
+    _work="$_tmp/trap-$_sh-exit7"
+    mkdir -p "$_work"
+    _rc=0
+    $_envsig "$_sh" "$_tmp/trap.sh" exit7 "$_tmp/lib.sh" "$_work" 2>"$_work/err" || _rc=$?
+    if [ "$_rc" = 7 ] &&
+        [ ! -e "$_work/keyfile" ] &&
+        [ "$(grep -c 'interrupted, cleaning up' "$_work/err")" = 1 ]; then
+        ok "trap/$_sh: exit 7 runs cleanup once and keeps status 7"
+    else
+        bad "trap/$_sh: exit 7 runs cleanup once and keeps status 7 (rc=$_rc)"
+    fi
+
+    # clean exit does not run cleanup
+    _work="$_tmp/trap-$_sh-clean"
+    mkdir -p "$_work"
+    _rc=0
+    $_envsig "$_sh" "$_tmp/trap.sh" clean "$_tmp/lib.sh" "$_work" 2>"$_work/err" || _rc=$?
+    if [ "$_rc" = 0 ] && [ -e "$_work/keyfile" ] &&
+        ! grep -q 'interrupted, cleaning up' "$_work/err"; then
+        ok "trap/$_sh: clean exit leaves cleanup alone"
+    else
+        bad "trap/$_sh: clean exit leaves cleanup alone (rc=$_rc)"
+    fi
+
+    # signals: INT -> 130, TERM/HUP -> 143, cleanup once, keyfile removed
+    for _sig in INT TERM HUP; do
+        case $_sig in
+            INT) _want=130 ;;
+            *) _want=143 ;;
+        esac
+        _work="$_tmp/trap-$_sh-$_sig"
+        mkdir -p "$_work"
+        $_envsig "$_sh" "$_tmp/trap.sh" wait "$_tmp/lib.sh" "$_work" 2>"$_work/err" &
+        _pid=$!
+        _i=0
+        while [ ! -s "$_work/sleeppid" ] && [ "$_i" -lt 100 ]; do
+            sleep 0.05
+            _i=$((_i + 1))
+        done
+        kill "-$_sig" "$_pid" 2>/dev/null
+        _rc=0
+        wait "$_pid" || _rc=$?
+        [ -f "$_work/sleeppid" ] && kill "$(cat "$_work/sleeppid")" 2>/dev/null
+        if [ "$_rc" = "$_want" ] &&
+            [ ! -e "$_work/keyfile" ] &&
+            [ "$(grep -c 'interrupted, cleaning up' "$_work/err")" = 1 ]; then
+            ok "trap/$_sh: $_sig exits $_want and runs cleanup once"
+        else
+            bad "trap/$_sh: $_sig exits $_want and runs cleanup once (rc=$_rc)"
+        fi
+    done
+done
+
+printf '%d passed, %d failed\n' "$_pass" "$_fail"
+[ "$_fail" -eq 0 ] || exit 1
+echo OK

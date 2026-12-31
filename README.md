@@ -166,7 +166,7 @@ USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
-SCREENSHOT PREBUILT_REPO PREBUILT_KEY SSHD SYSLOG NM_WIFI EDITOR
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG NM_WIFI EDITOR
 EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 ```
 
@@ -690,7 +690,9 @@ notifications, screenshots, gvfs mounting — degrades quietly without one.
 
 ### The console
 
-tty1 gets an agetty with autologin, and the shell there starts the compositor.
+tty1 gets an agetty with autologin (only when `FDE=yes`: without disk encryption
+autologin would give anyone at the keyboard a logged-in desktop), and the shell
+there starts the compositor.
 There is no userspace console replacement in the image: `kmscon` is not packaged
 in Chimera (absent from `main` and `user`, and there is no template in `cports`),
 so the console is the kernel's own fbcon.
@@ -1030,10 +1032,13 @@ why the old path had to list files through the GitHub API and install them by
 URL; that fallback is still there for repositories without a usable index.
 
 The repository index is signed in CI (`APK_SIGN_KEY` → `ci.rsa`, published at
-`/apk/keys/`), and the installer installs that key into the target before the
-first `apk add`, so packages verify as `signed repository`. If the key cannot be
-fetched it says so and falls back to `--allow-untrusted` rather than installing
-nothing.
+`/apk/keys/`). The installer pins the sha256 of that public key in
+`PREBUILT_KEY_SHA256`: it fetches the key and checks the hash **before wiping
+the disk**, aborts on a mismatch, and installs the verified key into the target
+before the first `apk add`, so packages verify as `signed repository`. There is
+no `--allow-untrusted` fallback: a key that cannot be fetched or does not match
+stops the install while the disk is still intact. Pointing at another repository
+means setting `PREBUILT_REPO`, `PREBUILT_KEY` and `PREBUILT_KEY_SHA256` together.
 
 ## 18. Credits
 
