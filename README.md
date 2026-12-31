@@ -853,6 +853,13 @@ context — there is no fallback at that layer:
 [swc:../libswc/swc.c:192] ERROR: Could not initialize video backend
 ```
 
+The package also carries a 2D `amdgpu` backend (SDMA 4.x, linear dma-buf,
+shadow scanout, async sync_file fences) selected with
+`WLD_DRM_DRIVER=amdgpu` or `CHARAWC_DRIVER=amdgpu ~/start-charawc.sh`; `gbm`
+stays first in the driver order and is the one-word fallback. The limitations
+(SDMA 4.x only, linear only, CPU blend/text, ~16 MB RSS at 1080p) are listed
+in `site/packages.md`.
+
 `charawc` itself now goes through `neuwld`'s gbm backend, which asks Mesa for
 the renderer instead of a fixed driver name — on a VM with virtio-gpu that is
 `virgl`, and it selects it by itself (`wld: EGL 1.5, GL renderer: virgl`,

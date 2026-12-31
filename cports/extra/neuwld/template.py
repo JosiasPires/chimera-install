@@ -12,7 +12,7 @@
 # Driver selection at build time is -Ddrivers= (plural, a list); the build wants
 # gbm explicitly, and c23 (older compilers spell it c2x).
 pkgname = "neuwld"
-pkgver = "0.1_git20261001"
+pkgver = "0.1_git20261231"
 pkgrel = 1
 build_style = "meson"
 configure_args = ["-Ddrm=enabled", "-Ddrivers=auto,gbm", "-Dc_std=c23,c2x"]
@@ -29,14 +29,15 @@ makedepends = [
 pkgdesc = "Wayland DRM/EGL abstraction library for charaWC"
 license = "MIT"
 #
-# paddle1407 took the repositories down (GitHub 404, Dec 2026). The tarballs are
-# vendored in vendor/<pkg>-<pkgver>/ of this repository and published at the URL
-# below, so the build never depends on somebody's fork staying up. The sha256
-# values are the original ones: the archives are byte-identical to what
-# github.com/paddle1407/<repo>/archive/<sha>.tar.gz served.
+# paddle1407 took the upstream repositories down (GitHub 404, Dec 2026); the
+# tarballs are vendored in vendor/<pkg>-<pkgver>/ and published at the URL
+# below. This version is the JosiasPires fork (1bfe1ca): adds a 2D amdgpu
+# backend (SDMA 4.x fills/copies, linear dma-buf import/export, shadow
+# composition, async sync_file fences) beside gbm, which stays first in the
+# driver order; WLD_DRM_DRIVER=amdgpu selects it.
 url = "https://josiaspires.github.io/chimera-install/apk/sources"
-source = f"{url}/neuwld-c0a9af3998852be579c5179c07b49de0d9c211ad.tar.gz"
-sha256 = "34ffb21971fd352389e13ee3101142df34bae597e6d6bb3069c2981c350406bc"
+source = f"{url}/neuwld-1bfe1ca45d4d9db8558cb76f6d927a64fd9cc8ef.tar.gz"
+sha256 = "7f267e940c496aed89660af79c16b99ba1dd371fcf6d9da29ece18182c123caa"
 
 
 def post_install(self):

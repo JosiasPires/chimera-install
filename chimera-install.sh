@@ -4121,6 +4121,15 @@ export XDG_RUNTIME_DIR
     mkdir -p "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
 }
+# DRM backend: neuwld picks its own (gbm first, then intel, nouveau, dumb,
+# amdgpu); to force one for this session without editing anything, e.g.
+#   CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL fallback
+#   CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x backend
+#   CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software
+if [ -n "${CHARAWC_DRIVER:-}" ]; then
+    WLD_DRM_DRIVER=$CHARAWC_DRIVER
+    export WLD_DRM_DRIVER
+fi
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
 export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}

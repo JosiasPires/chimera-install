@@ -77,10 +77,54 @@ backend names, and only then to the *dumb* DRM driver — which still draws, in
 software, so a machine without working EGL is slow instead of dead.
 
 The backend can be forced for debugging with `WLD_DRM_DRIVER=<name>`
-(the names are `gbm`, `intel`, `nouveau`, `dumb`) or one can be removed with
-`WLD_DRM_NO_<NAME>` — there is no GPU question in the installer, because there
-is one package for every GPU. A name that is not in that list, `amdgpu` for
-instance, matches nothing and leaves only the software `dumb` driver.
+(the names are `gbm`, `intel`, `nouveau`, `dumb`, `amdgpu`) or one can be
+removed with `WLD_DRM_NO_<NAME>` — there is no GPU question in the installer,
+because there is one package for every GPU. `~/start-charawc.sh` passes a
+shorthand through, so the Mesa EGL fallback is always one word away:
+
+```sh
+CHARAWC_DRIVER=gbm ~/start-charawc.sh      # Mesa EGL (the default order)
+CHARAWC_DRIVER=amdgpu ~/start-charawc.sh   # 2D SDMA 4.x backend
+CHARAWC_DRIVER=dumb ~/start-charawc.sh     # software
+```
+
+### The amdgpu backend and its limits
+
+Since `neuwld 0.1_git20261231` there is a second AMD path beside `gbm`: a 2D
+backend on libdrm_amdgpu with no Mesa, GL or Vulkan. Fills and copies go
+through the SDMA 4.x engine as indirect-buffer packets, scanout buffers live
+in cached-GTT shadows that copy only the damaged boxes to a GTT+`CPU_GTT_USWC`
+(VRAM + `CPU_ACCESS_REQUIRED` with `WLD_AMDGPU_SCANOUT=vram`) scanout BO, and
+frames are submitted once with an asynchronous sync_file fence. On a Renoir
+(`0x164c`, SDMA 4.0) with charaWC, 6 s runs at 60 fps:
+
+| probe | amdgpu | gbm | dumb |
+| --- | --- | --- | --- |
+| fpsprobe 800x600, full damage (CPU ms) | 410 | 540 | 500 |
+| fpsprobe 800x600, partial damage | 190 | 300 | 190 |
+| fpsprobe 800x600, partial damage + alpha | 230 | 290 | 230 |
+| fpsprobe 1600x900, full damage | 810 | 1090 | 1230 |
+| fpsprobe 1600x900, partial damage | 270 | 450 | 330 |
+| animprobe 1080p translucent | 1750 | 1620 | 2430 |
+| compositor RSS during animprobe | ~16 MB | ~132 MB | ~49 MB |
+
+The machine used had 18 GB of RAM (19.3 GB visible); the compositor itself is
+small, the rest of the session dominates. What the backend does **not** do:
+
+* only SDMA 4.x with a ring (other AMD generations fall through to gbm/dumb);
+* only `DRM_FORMAT_MOD_LINEAR` dma-bufs are imported/advertised;
+* no GPU blending, text or `read_pixels`: blend, text, cursor, scaled and
+  transformed surfaces stay on the CPU, and overlapping scroll is a memmove
+  (measured: SDMA via a scratch buffer was ~8x slower to complete);
+* every scanout buffer keeps an extra 8 MiB cached GTT shadow at 1080p;
+* a client using `wp_viewporter` (mpv's video outputs, for instance) still
+  fails: the protocol is missing from `neuswc`, not from this backend.
+
+Suspend/resume (`s2idle`), VT switching and the animated dma-buf client
+(`wl_buffer.release` after the read fence, both implicit and
+`wp_linux_drm_syncobj_v1` explicit sync) were exercised on the Renoir with
+clean `dmesg`; an external monitor could not be tested because no output was
+connected (only `eDP-1`, `HDMI-A-1` disconnected).
 
 ### luciole and libc++
 
