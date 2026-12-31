@@ -69,7 +69,8 @@ pre-seeded from a file (see [§4](#4-non-interactive-answer-files)).
   * Wireless: the live image has NetworkManager. Use `nmtui`, or
     `apk add iwd && iwctl`.
 * Root privileges (the live image logs in as `root` / `chimera`).
-* A disk of at least 8 GiB (the installer warns below that; the ESP takes 512 MiB, or 1 GiB with GRUB).
+* A disk of at least 4 GiB (`-c` warns below 8 GiB; the ESP takes 1 GiB for the
+  efistub/uki/systemd-boot layouts and 512 MiB for GRUB).
 
 The installer prints an environment check you can run without touching disks:
 
@@ -96,37 +97,42 @@ sh chimera-install.sh -c
    ROMs, GPU firmware and shim-based chains stop loading).
 4. **zram** (on by default, size as a fraction of RAM). There is no disk swap
    partition: this installer does not create one.
+5. **Full-disk encryption** (optional): LUKS2 on the root partition; the
+   passphrase is asked twice (`FDE=yes` + `FDE_PASS` in an answer file).
 
 **System**
 
-5. **Kernel** (`linux-stable` / `linux-lts`), **initramfs**
+6. **Kernel** (`linux-stable` / `linux-lts`), **initramfs**
    (`booster` / `initramfs-tools`), **hostname**, **timezone**, **keymap**,
    **locale**.
-6. **root password**, then an optional unprivileged user (name, password,
+7. **root password**, then an optional unprivileged user (name, password,
    supplementary groups; `wheel,video,input,render,audio,network` by default).
-7. **Network stack** — `iwd`+`dhcpcd`, NetworkManager, or nothing; with
+8. **Network stack** — `iwd`+`dhcpcd`, NetworkManager, or nothing; with
    NetworkManager you also pick the wifi backend (`iwd` / `wpa_supplicant`).
 
 **Desktop (only when the Wayland stack is enabled)**
 
-8. **Wayland stack** itself (one `neuwld` package covers every GPU; there is no
+9. **Wayland stack** itself (one `neuwld` package covers every GPU; there is no
    DRM backend question).
-9. **Shell** — bash + ble.sh + starship, each optional; file manager, one of
-   **thunar** (GTK3, `gvfs`) or **luciole** (native Wayland, GLES — it also
-   becomes the portal file picker, see "File manager and file picker" below).
-10. **Extra tools**, each one can be refused: rofi and its emoji mode, the
-    notification daemon (`mako` or none), SpaceMono Nerd Font, browser (librewolf
-    / none). The bar is `charabar`, which the compositor starts with the values
-    from its own config, so it is not a separate question; the same goes for the
-    wallpaper.
-11. **Desktop extras** — power-profiles-daemon, wlr-randr, the **screen lock**
-    (`swaylock` on `super+Escape`) and **screenshots** (`grim` + `slurp`).
+10. **Shell** — bash + ble.sh + starship, each optional; fastfetch (Glenda);
+    file manager, one of **thunar** (GTK3, `gvfs`) or **luciole** (native
+    Wayland, GLES — it also becomes the portal file picker, see "File manager
+    and file picker" below); whether to download a default wallpaper.
+11. **Extra tools**, each one can be refused: rofi and its emoji mode, the
+    notification daemon (`mako` or none), SpaceMono Nerd Font, browser
+    (`librewolf` on `super+b`, or none), power-profiles-daemon, a forced screen
+    mode (`SCREEN_MODE`). The bar is `charabar`, which the compositor starts
+    with the values from its own config, so it is not a separate question.
+12. **Desktop extras** — wlr-randr, the **screen lock** (`swaylock` on
+    `super+Escape`), **screenshots** (`grim` + `slurp`) and xdg-desktop-portal
+    with its GTK backend.
 
 **Services**
 
-12. **sshd**, **syslog-ng** (`SYSLOG=yes` writes `/var/log/messages`; off by
-    default) and the default **editor**. Nothing is compiled here, so there is
-    no packaging question.
+13. **sshd**, **syslog-ng** (`SYSLOG=yes` writes `/var/log/messages`; off by
+    default), wireguard-tools + openresolv (off by default) and the default
+    **editor**. Nothing here is a packaging question: the desktop comes from
+    `.apk` packages.
 
 A summary is shown before anything is written; `Abort` exits without touching
 the disk.
@@ -295,16 +301,18 @@ menuentry "Chimera Linux (linux-stable, booster)" {
   replaces the image in place, so the NVRAM entry never has to change. The
   previous image is kept as `chimera.efi.prev`.
 * **No `bootctl`**: nothing is installed on the ESP to hold a menu. `efibootmgr`
-  creates the entries themselves (`Chimera Linux`, `Chimera Linux rescue`, the
-  rescue one first in `BootOrder`), and the same signed image is copied to
-  `EFI/BOOT/BOOTX64.EFI` for the removable-media path.
+  creates the entries themselves (`Chimera Linux`, `Chimera Linux rescue`; the
+  loop creates the rescue entry first and the primary one after it so that the
+  primary lands at the top of `BootOrder`), and the same signed image is copied
+  to `EFI/BOOT/BOOTX64.EFI` for the removable-media path.
 * `/boot/vmlinuz-<kver>` is deleted once the signed image exists — see §"I don't
   want the raw kernel on the ESP" below.
 
 ### 6.4 UKI plus a systemd-boot menu (`BOOTLOADER=uki`)
 
 Same `ukify` command, different output: `/boot/EFI/Linux/00-booster-<kver>.efi`
-plus `chimera-<kver>-rescue.efi` when `BOOT_FALLBACK=yes`. Here `bootctl
+(and `chimera-fallback-<kver>.efi` when `BOOT_FALLBACK=yes`; without a fallback
+the single image is `chimera-<kver>.efi`). Here `bootctl
 --esp-path=/boot install` runs, so the firmware has a menu that discovers
 `EFI/Linux/*.efi` by itself, and the installer sets it as the default entry.
 A new kernel means a new file name, which `gen-systemd-boot`/`bootctl` pick up
@@ -340,8 +348,10 @@ Caveats that matter:
 
 ## 7. Initramfs: Booster
 
-Booster is not packaged in Chimera, so the installer **builds it from source
-inside the target** with the repository's Go toolchain:
+Booster is not packaged in Chimera upstream, but this project publishes it in
+the prebuilt `.apk` overlay, so a normal install just installs the package. The
+commands below are the fallback `build_booster()` runs when the overlay has no
+booster, with the repository's Go toolchain:
 
 ```sh
 cd generator && CGO_ENABLED=0 go build -o booster-bin       # -> /usr/bin/booster
