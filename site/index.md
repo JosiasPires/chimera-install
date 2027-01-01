@@ -7,8 +7,8 @@ hero:
   tagline: Encrypted root, a Unified Kernel Image, no bootloader — and optionally a small Wayland desktop.
   actions:
     - theme: brand
-      text: Install
-      link: /install
+      text: Installation
+      link: /installation
     - theme: alt
       text: What has been verified
       link: /verification
@@ -91,5 +91,24 @@ does not resolve is warned about, not fatal).
   those packages are built, by CI. (The optional `ble.sh` for bash is cloned and
   installed with `gmake`, and `TWO_PHASE=yes` builds booster on the target.)
 
-Continue with [Install](/install), or read [Verification](/verification) to see
+## Documentation
+
+The pages on this site follow the same organization as the
+**[GitHub wiki](https://github.com/JosiasPires/chimera-install/wiki)**:
+
+| Page | What is covered |
+| --- | --- |
+| [Installation](/installation) | What you get, requirements, interactive walkthrough |
+| [Answer files](/answer-files) | Non-interactive installs, every answer key and flag |
+| [Disk and encryption](/disk-and-encryption) | Partition layouts, GPT, LUKS2 full-disk encryption |
+| [Boot and initramfs](/boot-and-initramfs) | GRUB, systemd-boot, EFISTUB/UKI, Secure Boot, Booster, kernel upgrades |
+| [Desktop (charawc)](/desktop) | `config.lua`, wallust, charabar, tiling, session, lock, screenshots, clipboard, file manager |
+| [System and services](/system-and-services) | zram, network, shell, terminal, services, logging, memory |
+| [Packages](/packages) | Package versions and the signed `.apk` repository |
+| [Verification](/verification) | Tested paths, evidence and the render-node requirement |
+| [Troubleshooting](/troubleshooting) | Known errors, fixes and FAQ |
+| [Repository and packages](/repository-and-packages) | Layout, finding packages, site, CI build, signing |
+| [Credits](/credits) | Upstream projects and license |
+
+Start with [Installation](/installation), or read [Verification](/verification) to see
 what has actually been executed and what has not.

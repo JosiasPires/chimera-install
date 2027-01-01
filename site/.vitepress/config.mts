@@ -22,27 +22,49 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: "Overview", link: "/" },
-      { text: "Install", link: "/install" },
-      { text: "Wayland stack", link: "/stack" },
+      { text: "Installation", link: "/installation" },
+      { text: "Desktop", link: "/desktop" },
       { text: "Packages", link: "/packages" },
       { text: "Verification", link: "/verification" },
-      { text: "Notes", link: "/faq" },
+      { text: "Troubleshooting", link: "/troubleshooting" },
+      {
+        text: "GitHub Wiki",
+        link: "https://github.com/JosiasPires/chimera-install/wiki",
+      },
     ],
+    // same page names and order as the GitHub wiki sidebar
     sidebar: [
       {
-        text: "Guide",
+        text: "chimera-install",
         items: [
-          { text: "Overview", link: "/" },
-          { text: "Install", link: "/install" },
-          { text: "Wayland stack", link: "/stack" },
+          { text: "Home", link: "/" },
+          { text: "Installation", link: "/installation" },
+          { text: "Answer files", link: "/answer-files" },
+          { text: "Disk and encryption", link: "/disk-and-encryption" },
+          { text: "Boot and initramfs", link: "/boot-and-initramfs" },
+          { text: "Desktop (charawc)", link: "/desktop" },
+          { text: "System and services", link: "/system-and-services" },
           { text: "Packages", link: "/packages" },
+          { text: "Verification", link: "/verification" },
+          { text: "Troubleshooting", link: "/troubleshooting" },
+          {
+            text: "Repository and packages",
+            link: "/repository-and-packages",
+          },
+          { text: "Credits", link: "/credits" },
         ],
       },
       {
-        text: "Reference",
+        text: "Links",
         items: [
-          { text: "Verification", link: "/verification" },
-          { text: "Notes and FAQ", link: "/faq" },
+          {
+            text: "GitHub wiki",
+            link: "https://github.com/JosiasPires/chimera-install/wiki",
+          },
+          {
+            text: "Package downloads",
+            link: "https://josiaspires.github.io/chimera-install/apk/extra/x86_64/",
+          },
         ],
       },
     ],

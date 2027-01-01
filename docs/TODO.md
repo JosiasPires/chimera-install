@@ -6,7 +6,7 @@
 > para captura e `swaylock` para lock. Não existem mais `bswc`, `neuipc`, `mojito`,
 > `wawa`, `swiv`, `chum`, `hst`, `physlock` nem `wallust` compilado com cargo.
 > As entradas abaixo que citam esses nomes descrevem o que havia **naquele
-> momento**; para o comportamento atual, `README.md` §10 e `site/stack.md`.
+> momento**; para o comportamento atual, `README.md` §10, `docs/wiki/Desktop.md` e `site/desktop.md`.
 >
 > **Nota (04/12/2026).** `CPORTS_TEMPLATES` e o wrapper `cports-build` também
 > saíram (commit fd5ef24): não existe mais instalação de templates no alvo, e a
