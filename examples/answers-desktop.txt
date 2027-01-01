@@ -14,9 +14,10 @@ HOSTNAME_T=chimera
 TIMEZONE=America/Sao_Paulo
 KEYMAP=br-abnt2
 # Wayland/XKB layout and variant exported as XKB_DEFAULT_LAYOUT/VARIANT.
-# Leave empty to derive them from KEYMAP (br-abnt2 -> br abnt2).
-XKBLAYOUT=
-XKBVARIANT=
+# These follow the river setup (us colemak); leave them empty to derive from
+# KEYMAP (br-abnt2 -> br abnt2) instead.
+XKBLAYOUT=us
+XKBVARIANT=colemak
 LOCALE=pt_BR.UTF-8
 ROOT_PASS=changeme
 USER_NAME=user

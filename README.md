@@ -564,7 +564,7 @@ return {
         enabled = true,
         position = "top",
         height = 30,
-        font = "SpaceMono Nerd Font 10",
+        font = "SpaceMono Nerd Font Propo 10",
         background = os.getenv("WALLUST_BAR_BACKGROUND") or "#282828",
         foreground = os.getenv("WALLUST_BAR_FOREGROUND") or "#D4BE98",
         modules = { left = { "clock" }, center = { "workspaces" }, right = { "network", "volume" } },
@@ -694,7 +694,8 @@ them to `/etc/default/keyboard` and exports them in `~/start-charawc.sh`; when
 left empty they are derived from the console `KEYMAP` (`br-abnt2` → `br abnt2`,
 `us` → `us`, `us-intl` → `us intl`, `uk` → `gb`, etc.). Console keymap and XKB
 layout are separate namespaces, so `KEYMAP` and `XKBLAYOUT`/`XKBVARIANT` can
-differ (for example console `br-abnt2` and Wayland `us colemak`).
+differ; the example answers use console `br-abnt2` with Wayland `us colemak`,
+matching the river setup.
 
 The compositor's log is `~/.config/charawc/log/charawc.log`, deliberately
 outside the runtime directory: a desktop that comes up blank is exactly the case

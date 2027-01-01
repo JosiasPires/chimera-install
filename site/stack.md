@@ -34,8 +34,9 @@ and nine workspaces. Key bindings: `super+t` terminal, `super+e` file manager,
 `super+shift+f` maximize, `super+Tab` overview (card footer labels, not
 titlebars), `super+ctrl+Left/Right/Up/Down` focus previous/next/up/down,
 `super+shift+h/l` master count +-1, `super+shift+Left/Right` master ratio
-+-5, `super+alt+arrows` move a tiled window, `super+shift+j/k` swap down/up,
-`super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full
++-5, `super+alt+arrows` move a tiled window, `super+alt+shift+arrows` resize,
+`super+shift+j/k` swap down/up, `super+shift+1..9` move the window to a
+workspace, `super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full
 screenshot, `super+shift+r` reload. Media/brightness keys use `pamixer`,
 `brightnessctl` and `playerctl`. The generated config sets
 `appearance.titlebar.enabled = false`: no window, focused or not, gets a
