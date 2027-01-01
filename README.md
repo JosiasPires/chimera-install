@@ -120,11 +120,12 @@ sh chimera-install.sh -c
     and file picker" below); whether to download a default wallpaper.
 11. **Extra tools**, each one can be refused: rofi and its emoji mode, the
     notification daemon (`mako` or none), SpaceMono Nerd Font, browser
-    (`librewolf` on `super+b`, or none), power-profiles-daemon, a forced screen
+    (`librewolf` on `super+f`, or none), power-profiles-daemon, a forced screen
     mode (`SCREEN_MODE`). The bar is `charabar`, which the compositor starts
     with the values from its own config, so it is not a separate question.
 12. **Desktop extras** — wlr-randr, the **screen lock** (`swaylock` on
-    `super+Escape`), **screenshots** (`grim` + `slurp`) and xdg-desktop-portal
+    `super+l`), **screenshots** (`grim` + `slurp`), clipboard history (`cliphist` on
+`super+v`) and xdg-desktop-portal
     with its GTK backend.
 
 **Services**
@@ -562,16 +563,21 @@ return {
     bar = {
         enabled = true,
         position = "top",
-        height = 28,
-        modules = { left = { "workspaces", "window" }, right = { "network", "clock" } },
+        height = 30,
+        font = "SpaceMono Nerd Font Propo 10",
+        background = os.getenv("WALLUST_BAR_BACKGROUND") or "#282828",
+        foreground = os.getenv("WALLUST_BAR_FOREGROUND") or "#D4BE98",
+        modules = { left = { "clock" }, center = { "workspaces" }, right = { "network", "volume" } },
     },
 
-    tiling = { enabled = true, layout = "master", gaps = { inner = 10, outer = 10 } },
+    tiling = { enabled = true, layout = "master", gaps = { inner = 6, outer = 6 } },
 
     overview = { scope = "monitor", include_minimized = true, labels = true },
 
     bindings = {
-        { key = "mod+Return", spawn = { "foot" } },
+        { key = "mod+t", spawn = { "foot" } },
+        { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
+        { key = "mod+v", spawn = { "sh", "-c", "~/.local/bin/clipboard" } },
         { key = "mod+Tab", action = "overview" },
         { key = "mod+q", action = "close" },
     },
@@ -592,11 +598,15 @@ Two things about this file are worth knowing before editing it:
 Reload a change with `super+shift+r`. A file that fails to parse is reported and
 the running configuration is kept, so a bad edit cannot end the session.
 
-### 10.2 Palette: wallust feeds foot, luciole, rofi and mako
+### 10.2 Palette: wallust feeds foot, luciole, rofi, mako, charabar and swaylock
 
-`wallust` (our `.apk`) reads the wallpaper and derives a 16-colour palette. It
-writes up to four files, all specified in `~/.config/wallust/wallust.toml`
-(each one only when the program that reads it was installed):
+`wallust` (our `.apk`) reads the wallpaper and derives a 16-colour palette. The
+session launcher runs it **before** charaWC starts, then sources
+`~/.config/charawc/wallust.env`; the generated `config.lua` reads the bar/ring
+colours from the environment (`WALLUST_BAR_*`, `WALLUST_RING_*`) with gruvbox
+fallbacks, so charabar follows the wallpaper too. It writes the targets below,
+all in `~/.config/wallust/wallust.toml` (each one only when the reader was
+installed):
 
 | target | why |
 | --- | --- |
@@ -604,6 +614,8 @@ writes up to four files, all specified in `~/.config/wallust/wallust.toml`
 | `~/.config/luciole/colors.toml` | luciole's palette file: 28 Material roles in snake_case (`surface`, `on_surface`, `primary`, ...). luciole **watches** this file and swaps the palette live |
 | `~/.config/rofi/colors.rasi` | the palette (`theme.rasi` does `@import "colors"`) **and** `inputbar { background-image: url(…) }`, pointing at the wallpaper wallust just read — so the photo behind the search box is the current wallpaper, not a bundled one |
 | `~/.config/mako/colors` | the notification colours; `mako/config` pulls it in with `include=` |
+| `~/.config/charawc/wallust.env` | `WALLUST_BAR_BACKGROUND/FOREGROUND/ACCENT/MUTED` and `WALLUST_RING_FOCUSED/UNFOCUSED` for `config.lua`; sourced by `start-charawc.sh` before the compositor |
+| `~/.config/swaylock/config` | wallpaper `image=` (fill), palette colours, SpaceMono font and the centred indicator; written when `LOCKER=swaylock` |
 
 `colors.toml` is not `settings.toml`: the latter holds the user's overrides, the
 former is only the palette. The templates live in
@@ -621,15 +633,21 @@ desktop is the solid `background` colour. There is no wallpaper program to
 configure and none to forget.
 
 **The bar is `charabar`**, a separate process the compositor starts, restarts
-and stops with the values it validated from the `bar` section. `exclusive = true`
-is what keeps windows out of the bar's strip: the tiling gaps are real insets,
-and they no longer have to reserve room for the bar. That is the bug the
-previous stack had — its compositor tiled over the whole output and ignored the
-exclusive zone, so the only way to keep windows out from under the bar was a gap
-bigger than the bar.
+and stops with the values it validated from the `bar` section. The generated
+configuration follows the waybar look closely: clock on the left (`%H:%M,
+%d/%m/%Y`), workspaces centred, network and volume on the right, height 30,
+padding 10, spacing 4, SpaceMono Nerd Font 10, and wallust's palette. The
+published `charabar` has no tray, temperature or battery module yet, and its
+workspaces are numbered rather than the river runes, so those parts are
+approximations. `exclusive = true` keeps windows out of the bar's strip. The
+`super+v` clipboard history uses `cliphist` with a rofi custom mode
+(`~/.local/bin/clipboard` + `~/.local/bin/cliphist-menu`) that decodes images to
+previews and copies the original bytes back.
 
 **Tiling is per workspace** and off by default upstream; this installer turns it
-on with the `master` layout.
+on with the `master` layout, gaps `inner = 6, outer = 6` and `master.ratio = 50`
+like the river/rivertile setup (`-view-padding 6 -outer-padding 6`, `main-ratio
+0.5`); focused/unfocused rings are `#D4BE98` / `#7F725B` from wallust.
 
 **There are no compositor-drawn titlebars**: the generated config sets
 `appearance.titlebar = { enabled = false }`, so every window (focused or not)
@@ -655,10 +673,29 @@ across a reload and stops them when it exits — the launcher owns nothing but t
 compositor, and there is no `autostart.sh`.
 
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
-groups for this part. `super+Escape` locks with `swaylock` — Chimera does not
-package `hyprlock`, and both speak `ext-session-lock-v1`, which neuswc
-(`libswc`) implements; the compositor only has to be running. `super+p` grabs
-an area with `grim` + `slurp`, `Print` grabs the whole output.
+groups for this part. `super+l` locks with `swaylock` — Chimera does not package
+`hyprlock`, and both speak `ext-session-lock-v1`, which neuswc (`libswc`)
+implements. The generated `~/.config/swaylock/config` uses the wallpaper as
+`image`, `scaling=fill`, the wallust palette, SpaceMono Nerd Font 24 and a
+centred thin indicator; upstream swaylock has no clock/date or background blur,
+so those hyprlock features are not reproduced. `super+p` grabs an area with
+`grim` + `slurp`, `Print` grabs the whole output; `super+BackSpace` opens the
+rofi power menu (`~/.local/bin/powermenu`).
+
+Audio, brightness and media keys (`XF86AudioRaiseVolume/LowerVolume/Mute`,
+`XF86MonBrightnessUp/Down`, `XF86AudioPlay/Prev/Next/Media`) use `pamixer`,
+`brightnessctl` and `playerctl`; volume keys signal charabar with `SIGUSR1`.
+
+**Keyboard layout:** `neuswc`/charaWC build the keymap with libxkbcommon from
+`XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT` (the libinput seat passes NULL rule
+names, so libxkbcommon reads those environment variables). The installer asks
+for an XKB layout and variant (answer keys `XKBLAYOUT`/`XKBVARIANT`), writes
+them to `/etc/default/keyboard` and exports them in `~/start-charawc.sh`; when
+left empty they are derived from the console `KEYMAP` (`br-abnt2` → `br abnt2`,
+`us` → `us`, `us-intl` → `us intl`, `uk` → `gb`, etc.). Console keymap and XKB
+layout are separate namespaces, so `KEYMAP` and `XKBLAYOUT`/`XKBVARIANT` can
+differ; the example answers use console `br-abnt2` with Wayland `us colemak`,
+matching the river setup.
 
 The compositor's log is `~/.config/charawc/log/charawc.log`, deliberately
 outside the runtime directory: a desktop that comes up blank is exactly the case
@@ -843,7 +880,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | charawc stack | verified on an installed system (968 packages, `virtual-1` 1280x800 on virgl): `charawc 0.1_git20261014`, `neuswc` and `neuwld` from `/apk/extra`, the bar showing workspaces/`foot`/clock/network, `foot` tiled in master with 10 px gaps and clear of the bar, and the PNG wallpaper drawn by the compositor |
 | `charawc -C` on the generated config | verified: accepts the file; and the installer now reports what it prints, because the exit status is 0 even when the compositor falls back to its defaults |
 | `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
-| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); it needs `ext-session-lock-v1`, which neuswc (`libswc`) implements, and has not been locked through end to end |
+| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+l`); wallust regenerated its config; it needs `ext-session-lock-v1`, which neuswc (`libswc`) implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
 | the package repository | verified end to end: CI builds every template in `cports/extra` (`booster`, `neuwld`, `neuswc`, `charawc`, `wallust`, `luciole`) and publishes a signed index at `/apk/extra/x86_64`; an install pulls `neuwld neuswc charawc` from it (plus `luciole` and `wallust` when selected) and records them in the apk database. `mako`, `rofi`, `grim`, `slurp` and `swaylock` come from Chimera's own repositories |
 | `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |

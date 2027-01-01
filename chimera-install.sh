@@ -51,6 +51,11 @@ SBCTL_MS="yes"           # yes = also enroll Microsoft certs when enrolling keys
 HOSTNAME_T="chimera"
 TIMEZONE="UTC"
 KEYMAP="us"
+# Wayland/XKB layout exported to charaWC and other Wayland clients as
+# XKB_DEFAULT_LAYOUT / XKB_DEFAULT_VARIANT (libxkbcommon).  Empty means derive
+# it from the console KEYMAP; answer keys XKBLAYOUT/XKBVARIANT override it.
+XKBLAYOUT=""
+XKBVARIANT=""
 LOCALE="C.UTF-8"
 ROOT_PASS=""
 USER_NAME=""
@@ -102,7 +107,8 @@ ROFI="yes"                # app menu (packaged)
 NOTIFIER="mako"           # mako|none (Chimera main; Wayland-native, layer-shell)
 SPACEMONO="yes"           # SpaceMono Nerd Font (release asset, not packaged)
 ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
-BROWSER="none"            # none|librewolf (super+b)
+CLIPHIST="yes"            # cliphist + rofi picker on super+v (needs ROFI=yes)
+BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
@@ -403,7 +409,8 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|BROWSER|LOCKER|SCREENSHOT| \
+            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
+            XKBLAYOUT|XKBVARIANT| \
             PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE|CHARAWC_DRIVER)
                 eval "$key=\$val"
@@ -684,6 +691,25 @@ EOF
     else
         KEYMAP=$MENU_RESULT
     fi
+    _xkb=$(keymap_xkb_defaults)
+    _xl=${_xkb%% *}; _xv=${_xkb#* }
+    menu "XKB layout" "Wayland/XKB keyboard layout (charaWC, foot, clients)" "${XKBLAYOUT:-$_xl}" \
+        "us|English (US)" \
+        "br|Portuguese (Brazil)" \
+        "gb|English (UK)" \
+        "de|German" \
+        "fr|French (AZERTY)" \
+        "es|Spanish" \
+        "it|Italian" \
+        "pt|Portuguese" \
+        "other|type an XKB layout name"
+    if [ "$MENU_RESULT" = other ]; then
+        ask XKBLAYOUT "XKB layout name (e.g. us, br, gb)" "${XKBLAYOUT:-$_xl}"
+    else
+        XKBLAYOUT=$MENU_RESULT
+    fi
+    ask XKBVARIANT "XKB variant (e.g. abnt2, intl, colemak; empty = none)" "${XKBVARIANT:-$_xv}" yes
+    XKBVARIANT=$MENU_RESULT
     menu "Locale" "Locale for the shell environment" "$LOCALE" \
         "C.UTF-8|C, UTF-8, minimal (recommended for musl)" \
         "en_US.UTF-8|English (US)" \
@@ -771,7 +797,8 @@ EOF
         NOTIFIER=$MENU_RESULT
         yesno "SpaceMono Nerd Font? (release asset from nerd-fonts)" "$SPACEMONO" && SPACEMONO=yes || SPACEMONO=no
         [ "$ROFI" = yes ] && { yesno "rofi emoji picker? (needs wl-clipboard)" "$ROFI_EMOJI" && ROFI_EMOJI=yes || ROFI_EMOJI=no; }
-        menu "Browser" "Which browser for super+b?" none \
+        [ "$ROFI" = yes ] && { yesno "clipboard history on super+v? (cliphist; needs wl-clipboard)" "$CLIPHIST" && CLIPHIST=yes || CLIPHIST=no; }
+        menu "Browser" "Which browser for super+f?" none \
             "none|no browser" \
             "librewolf|librewolf (Firefox fork, in Chimera's user repository)"
         BROWSER=$MENU_RESULT
@@ -818,7 +845,7 @@ EOF
 validate_config() {
     _bv=""
     for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
-              ROFI SPACEMONO ROFI_EMOJI WALLPAPER PPD WLR_RANDR SSHD SYSLOG \
+              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD WLR_RANDR SSHD SYSLOG \
               PORTALS WIREGUARD TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
         eval "_bv=\${$_v}"
         case $_bv in
@@ -830,6 +857,26 @@ validate_config() {
             *) die "$_v must be yes or no (got '$_bv')" ;;
         esac
     done
+    # derive XKB layout/variant from the console keymap when not given
+    if [ -z "$XKBLAYOUT" ]; then
+        _xkb=$(keymap_xkb_defaults)
+        XKBLAYOUT=${_xkb%% *}
+        [ -z "$XKBVARIANT" ] && XKBVARIANT=${_xkb#* }
+    fi
+    case $XKBLAYOUT in
+        ''|*[!a-zA-Z0-9_,-]*) die "XKBLAYOUT is not a valid layout name: '$XKBLAYOUT'" ;;
+    esac
+    case $XKBVARIANT in
+        *[!a-zA-Z0-9_+,-]*) die "XKBVARIANT is not a valid variant name: '$XKBVARIANT'" ;;
+    esac
+    if [ "$CLIPHIST" = yes ]; then
+        if [ "$DESKTOP" != yes ]; then
+            CLIPHIST=no
+        elif [ "$ROFI" != yes ]; then
+            warn "CLIPHIST=yes needs ROFI=yes; disabling clipboard history"
+            CLIPHIST=no
+        fi
+    fi
     case $ZRAM_FRAC in
         ''|*[!0-9]*) die "ZRAM_FRAC must be a whole number (4 = a quarter of RAM)" ;;
     esac
@@ -912,7 +959,7 @@ kernel           : $KERNEL
 initramfs        : $INITRAMFS
 hostname         : $HOSTNAME_T
 timezone         : $TIMEZONE
-keymap / locale  : $KEYMAP / $LOCALE
+keymap / locale  : $KEYMAP ($XKBLAYOUT${XKBVARIANT:+ $XKBVARIANT}) / $LOCALE
 terminal         : $TERMINAL_EMU
 root password    : $( [ -n "$ROOT_PASS" ] && echo set || echo '<empty!>')
 user             : $_user (shell $USER_SHELL)
@@ -920,6 +967,7 @@ network          : $NETSTACK
 wayland stack    : $DESKTOP
 charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/a" )
 file manager     : $FILEMANAGER
+clipboard        : $( [ "$DESKTOP" = yes ] && [ "$CLIPHIST" = yes ] && echo cliphist || echo none )
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
 THIS WILL DESTROY ALL DATA ON $DISK."
@@ -1298,6 +1346,8 @@ package_list() {
         luciole) : ;;
     esac
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
+    # audio/brightness/media keys in config.lua
+    [ "$DESKTOP" = yes ] && _pkgs="$_pkgs pamixer brightnessctl playerctl"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
@@ -1442,6 +1492,26 @@ enable_service() {
     fi
 }
 
+# Translate the console KEYMAP name into the XKB layout/variant that
+# libxkbcommon (charaWC's neuswc keyboard, foot, GTK and Qt clients) reads from
+# XKB_DEFAULT_LAYOUT / XKB_DEFAULT_VARIANT.  Console and XKB names are not the
+# same namespace; the wizard's XKB layout/variant answers override this.
+keymap_xkb_defaults() {
+    case $KEYMAP in
+        br-abnt2)     printf 'br abnt2\n' ;;
+        br-latin1-us) printf 'br nativo-us\n' ;;
+        us)           printf 'us \n' ;;
+        us-intl)      printf 'us intl\n' ;;
+        uk)           printf 'gb \n' ;;
+        de)           printf 'de \n' ;;
+        fr)           printf 'fr \n' ;;
+        es)           printf 'es \n' ;;
+        it)           printf 'it \n' ;;
+        pt-latin1)    printf 'pt \n' ;;
+        *)            printf 'us \n' ;;
+    esac
+}
+
 configure_base() {
     msg "Configuring hostname, timezone, keymap, locale, services"
 
@@ -1463,11 +1533,11 @@ EOF
     # console keymap: console-setup uses /etc/default/keyboard
     cat >"$TARGET/etc/default/keyboard" <<EOF
 # written by chimera-install
-# KMAP is a *console* keymap (br-abnt2.map.gz). XKBLAYOUT is a different
-# namespace and must not be derived from it blindly; map the few layouts that
-# can be derived reliably and leave the rest commented out.
+# KMAP is the console keymap; XKBLAYOUT/XKBVARIANT are the XKB names used by
+# Wayland clients (charaWC exports them as XKB_DEFAULT_LAYOUT/VARIANT).
 KMAP=$KEYMAP
-XKBVARIANT=
+XKBLAYOUT=$XKBLAYOUT
+XKBVARIANT=$XKBVARIANT
 XKBOPTIONS=
 BACKSPACE=guess
 EOF
@@ -2877,8 +2947,8 @@ install_wayland_stack_prebuilt() {
     # one neuwld for every GPU: its gbm backend goes through Mesa/EGL, so AMD,
     # Intel and NVIDIA all accelerate with the same single package -- there is
     # no second build and nothing to ask the user about
-    # wallust derives the palette from the wallpaper: it feeds foot and
-    # luciole (see setup_wallust)
+    # wallust derives the palette from the wallpaper: it feeds foot, rofi,
+    # mako, luciole, charabar and swaylock (see setup_wallust)
     _pk="neuwld neuswc charawc wallust"
     [ "$FILEMANAGER" = luciole ] && _pk="$_pk luciole"
     # the notifier is not in this overlay: mako ships in Chimera's main
@@ -3882,6 +3952,21 @@ SH
     # power menu (rofi + loginctl, works with elogind under dinit)
     [ "$ROFI" = yes ] && extra_file "scripts/powermenu" "$_h/.local/bin/powermenu"
 
+    # clipboard history: wl-paste watcher starts with the session (exec_once in
+    # config.lua); super+v opens rofi in custom mode with image previews.
+    if [ "$CLIPHIST" = yes ]; then
+        msg "cliphist (clipboard history)"
+        tchroot "apk add cliphist wl-clipboard" || warn "could not install cliphist"
+        extra_file "scripts/cliphist-menu" "$_h/.local/bin/cliphist-menu"
+        cat >"$TARGET$_h/.local/bin/clipboard" <<'CLIPBOARD'
+#!/bin/sh
+exec rofi -modi "clipboard:$HOME/.local/bin/cliphist-menu" -show clipboard -show-icons
+CLIPBOARD
+        chmod 755 "$TARGET$_h/.local/bin/clipboard"
+        tchroot "chown -R '$USER_NAME' '$_h/.local/bin/cliphist-menu' '$_h/.local/bin/clipboard'" 2>/dev/null || true
+        info "cliphist: super+v opens clipboard history with image previews"
+    fi
+
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "extras installed"
 }
@@ -4010,8 +4095,14 @@ return {
         -- no compositor-drawn titlebars; the overview card footer labels are
         -- a separate thing and stay on
         titlebar = { enabled = false },
+        -- focused/unfocused rings follow the river palette (wallust's
+        -- foreground and its darkened fallback); width 1 like river
         rings = {
-            { width = 1, focused = "#D8A657", unfocused = "#3C3836" },
+            {
+                width = 1,
+                focused = os.getenv("WALLUST_RING_FOCUSED") or "#D4BE98",
+                unfocused = os.getenv("WALLUST_RING_UNFOCUSED") or "#7F725B",
+            },
         },
 EOLUA
     if [ -n "$_wppic" ]; then
@@ -4019,7 +4110,7 @@ EOLUA
         wallpaper = {
             path = "$_wppic",
             mode = "fill",
-            background = "#282828",
+            background = os.getenv("WALLUST_BAR_BACKGROUND") or "#282828",
         },
 EOLUA
     fi
@@ -4028,26 +4119,32 @@ EOLUA
 
     -- the bar is a separate program (charabar) that charaWC starts, stops and
     -- restarts with the session, given the values it validated here
+    -- charabar: closest match to the waybar layout (clock left, tags centre,
+    -- status right), same font, height, colours and per-module spacing; colours
+    -- come from wallust via start-charawc.sh and fall back to gruvbox.  charabar
+    -- has no tray, temperature or battery module yet (those live in waybar).
     bar = {
         enabled = true,
         position = "top",
         layer = "top",
         exclusive = true,
-        height = 28,
-        padding = 8,
-        spacing = 8,
-        font = "SpaceMono Nerd Font 10",
-        background = "#282828",
-        foreground = "#D4BE98",
-        accent = "#D8A657",
-        muted = "#7C6F64",
+        height = 30,
+        padding = 10,
+        spacing = 4,
+        font = "SpaceMono Nerd Font Propo 10",
+        background = os.getenv("WALLUST_BAR_BACKGROUND") or "#282828",
+        foreground = os.getenv("WALLUST_BAR_FOREGROUND") or "#D4BE98",
+        accent = os.getenv("WALLUST_BAR_ACCENT") or "#D8A657",
+        muted = os.getenv("WALLUST_BAR_MUTED") or "#3C3836",
         modules = {
-            left = { "workspaces", "window" },
-            right = { "network", "clock" },
+            left = { "clock" },
+            center = { "workspaces" },
+            right = { "network", "volume" },
         },
         clock = { format = "%H:%M, %d/%m/%Y", interval = 30 },
-        -- the bar's module shows nine by default; the binds here use five
-        workspaces = { count = 5, format = "%n" },
+        workspaces = { count = 9, format = "%n" },
+        network = { format_online = "%i", format_offline = "---", interval = 5 },
+        volume = { format = "vol %p%", format_muted = "Muted", interval = 0 },
     },
 
     -- charaWC floats by default; this desktop tiles. gaps are real insets and
@@ -4056,9 +4153,10 @@ EOLUA
     tiling = {
         enabled = true,
         layout = "master",
-        gaps = { inner = 10, outer = 10 },
+        -- river: rivertile -view-padding 6 -outer-padding 6, main-ratio 0.5
+        gaps = { inner = 6, outer = 6 },
         smart_gaps = false,
-        master = { count = 1, ratio = 55, side = "left" },
+        master = { count = 1, ratio = 50, side = "left" },
         resize_step = 40,
         insert = "after_focus",
     },
@@ -4077,26 +4175,37 @@ EOLUA
 EOLUA
 
     cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+Return", spawn = { "foot" } },
+        -- river-compatible core bindings (mod = Super)
         { key = "mod+t", spawn = { "foot" } },
+        { key = "mod+Return", action = "tile_promote" },
         { key = "mod+q", action = "close" },
         { key = "mod+shift+q", action = "quit" },
-        { key = "mod+f", action = "maximize" },
-        { key = "mod+shift+f", action = "fullscreen" },
+        { key = "mod+shift+f", action = "maximize" },
+        { key = "alt+Return", action = "fullscreen" },
+        { key = "mod+w", action = "tile" },
         { key = "mod+Tab", action = "overview" },
         { key = "mod+m", action = "minimize" },
         { key = "mod+n", action = "restore" },
         { key = "mod+c", action = "center" },
-        { key = "mod+h", action = "focus_left" },
-        { key = "mod+l", action = "focus_right" },
-        { key = "mod+k", action = "focus_up" },
-        { key = "mod+j", action = "focus_down" },
-        -- moving a window inside the tiling is tile_move_*, not move_*: there is
-        -- no move_left, and one unknown action rejects the whole file
-        { key = "mod+shift+h", action = "tile_move_left" },
-        { key = "mod+shift+l", action = "tile_move_right" },
-        { key = "mod+shift+k", action = "tile_move_up" },
+        { key = "mod+ctrl+Left", action = "focus_prev" },
+        { key = "mod+ctrl+Right", action = "focus_next" },
+        { key = "mod+ctrl+Up", action = "focus_up" },
+        { key = "mod+ctrl+Down", action = "focus_down" },
+        -- river: Super+Shift+H/L main-count +1/-1, Left/Right main-ratio +-0.05
+        { key = "mod+shift+h", action = "tile_master_count", args = { 1 } },
+        { key = "mod+shift+l", action = "tile_master_count", args = { -1 } },
+        { key = "mod+shift+Left", action = "tile_master_ratio", args = { -5 } },
+        { key = "mod+shift+Right", action = "tile_master_ratio", args = { 5 } },
+        { key = "mod+alt+Left", action = "tile_move_left" },
+        { key = "mod+alt+Right", action = "tile_move_right" },
+        { key = "mod+alt+Up", action = "tile_move_up" },
+        { key = "mod+alt+Down", action = "tile_move_down" },
+        { key = "mod+alt+shift+Left", action = "tile_resize_left", args = { 100 } },
+        { key = "mod+alt+shift+Right", action = "tile_resize_right", args = { 100 } },
+        { key = "mod+alt+shift+Up", action = "tile_resize_up", args = { 100 } },
+        { key = "mod+alt+shift+Down", action = "tile_resize_down", args = { 100 } },
         { key = "mod+shift+j", action = "tile_move_down" },
+        { key = "mod+shift+k", action = "tile_move_up" },
         { key = "mod+ctrl+h", action = "tile_resize_left" },
         { key = "mod+ctrl+l", action = "tile_resize_right" },
         { key = "mod+ctrl+k", action = "tile_resize_up" },
@@ -4105,6 +4214,16 @@ EOLUA
         { key = "mod+shift+r", action = "reload" },
         { key = "mod+shift+t", action = "tile_workspace" },
         { key = "mod+space", action = "tile_layout_next" },
+        -- media / brightness keys (river used pamixer, brightnessctl, playerctl)
+        { key = "XF86AudioRaiseVolume", spawn = { "sh", "-c", "pamixer -i 5; pkill -USR1 -x charabar 2>/dev/null" } },
+        { key = "XF86AudioLowerVolume", spawn = { "sh", "-c", "pamixer -d 5; pkill -USR1 -x charabar 2>/dev/null" } },
+        { key = "XF86AudioMute", spawn = { "sh", "-c", "pamixer --toggle-mute; pkill -USR1 -x charabar 2>/dev/null" } },
+        { key = "XF86MonBrightnessUp", spawn = { "brightnessctl", "set", "+5%" } },
+        { key = "XF86MonBrightnessDown", spawn = { "brightnessctl", "set", "5%-" } },
+        { key = "XF86AudioPlay", spawn = { "playerctl", "play-pause" } },
+        { key = "XF86AudioMedia", spawn = { "playerctl", "play-pause" } },
+        { key = "XF86AudioPrev", spawn = { "playerctl", "previous" } },
+        { key = "XF86AudioNext", spawn = { "playerctl", "next" } },
 EOLUA
 
     if [ "$ROFI" = yes ]; then
@@ -4119,11 +4238,22 @@ EOLUA
         # "emoji:~/.local/bin/rofi-emoji" is taken literally and never expands
         printf '        { key = "mod+period", spawn = { "%s/.local/bin/emoji" } },\n' "$_h" >>"$TARGET$_conf"
     fi
-    if [ "$BROWSER" = librewolf ]; then
-        # the wizard used to promise this shortcut ("browser for super+f") and
-        # the binding was never written -- super+f is maximize. super+b is free.
+    if [ "$CLIPHIST" = yes ]; then
+        printf '        { key = "mod+v", spawn = { "sh", "-c", "~/.local/bin/clipboard" } },\n' >>"$TARGET$_conf"
+    fi
+    if [ "$ROFI" = yes ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+b", spawn = { "librewolf" } },
+        { key = "mod+BackSpace", spawn = { "sh", "-c", "~/.local/bin/powermenu" } },
+EOLUA
+    fi
+    if [ "$BROWSER" = librewolf ]; then
+        # river uses Super+F for the browser; maximize moved to Super+Shift+F
+        cat >>"$TARGET$_conf" <<'EOLUA'
+        { key = "mod+f", spawn = { "librewolf" } },
+EOLUA
+    else
+        cat >>"$TARGET$_conf" <<'EOLUA'
+        { key = "mod+f", action = "maximize" },
 EOLUA
     fi
     case $FILEMANAGER in
@@ -4146,11 +4276,11 @@ EOLUA
     fi
     if [ "$LOCKER" = swaylock ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+Escape", spawn = { "swaylock", "-f" } },
+        { key = "mod+l", spawn = { "swaylock", "-f" } },
 EOLUA
     fi
     {
-        for _w in 1 2 3 4 5; do
+        for _w in 1 2 3 4 5 6 7 8 9; do
             printf '        { key = "mod+%s", action = "workspace", args = { %s } },\n' "$_w" "$_w"
             printf '        { key = "mod+shift+%s", action = "move_workspace", args = { %s } },\n' "$_w" "$_w"
         done
@@ -4159,6 +4289,7 @@ EOLUA
         printf '    exec_once = {\n'
         printf '        { "foot" },\n'
         [ "$NOTIFIER" != none ] && printf '        { "%s" },\n' "$NOTIFIER"
+        [ "$CLIPHIST" = yes ] && printf '        { "wl-paste", "--watch", "cliphist", "store" },\n'
         printf '    },\n'
         printf '}\n'
     } >>"$TARGET$_conf"
@@ -4216,7 +4347,13 @@ WLD_DRM_DRIVER=$CHARAWC_DRIVER
 export WLD_DRM_DRIVER
 export TERMINAL=foot
 export MOZ_ENABLE_WAYLAND=1
-export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}
+# Wayland/XKB layout chosen at install time (libxkbcommon reads these in
+# charaWC/neuswc, foot, GTK/Qt clients and swaylock). Override per session:
+#   XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=colemak ~/start-charawc.sh
+export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-@XKBLAYOUT@}
+if [ -n "@XKBVARIANT@" ]; then
+    export XKB_DEFAULT_VARIANT=${XKB_DEFAULT_VARIANT:-@XKBVARIANT@}
+fi
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=charawc
 
@@ -4258,6 +4395,20 @@ _log="$_logdir/charawc.log"
 if ! : >"$_log" 2>/dev/null; then
     _log="$XDG_RUNTIME_DIR/charawc.log"
 fi
+
+# Run wallust before charaWC starts: it regenerates foot/rofi/mako/luciole,
+# swaylock and charawc/wallust.env, and config.lua reads the bar/ring colours
+# from the environment when it loads.
+if command -v wallust >/dev/null 2>&1; then
+    _wp=$(ls /usr/share/backgrounds/*.png 2>/dev/null | head -1)
+    if [ -n "$_wp" ]; then
+        wallust run "$_wp" >>"$_log" 2>&1 || true
+    fi
+fi
+if [ -r "$HOME/.config/charawc/wallust.env" ]; then
+    . "$HOME/.config/charawc/wallust.env"
+fi
+
 if [ -S /dev/log ] && command -v logger >/dev/null 2>&1; then
     swc-launch charawc 2>&1 | tee -a "$_log" | logger -t charawc &
 else
@@ -4288,16 +4439,6 @@ fi
 
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(basename "$_sock")}
 
-# The palette follows the wallpaper: wallust rewrites foot's colours and
-# luciole's colors.toml, which luciole watches and applies without a restart.
-# There is one wallpaper (the one config.lua draws), so the glob is enough.
-if command -v wallust >/dev/null 2>&1; then
-    _wp=$(ls /usr/share/backgrounds/*.png 2>/dev/null | head -1)
-    if [ -n "$_wp" ]; then
-        wallust run "$_wp" >>"$_log" 2>&1 || true
-    fi
-fi
-
 # Programs that should start with the session belong in exec_once in
 # ~/.config/charawc/config.lua: the compositor starts them itself, keeps them
 # across a reload and stops them when it exits. This launcher owns nothing but
@@ -4305,6 +4446,8 @@ fi
 wait
 EOS
     sed_inplace "$TARGET$_h/start-charawc.sh" "s/@CHARAWC_DRIVER@/$CHARAWC_DRIVER/g"
+    sed_inplace "$TARGET$_h/start-charawc.sh" "s/@XKBLAYOUT@/$XKBLAYOUT/g"
+    sed_inplace "$TARGET$_h/start-charawc.sh" "s/@XKBVARIANT@/$XKBVARIANT/g"
     chmod 755 "$TARGET$_h/start-charawc.sh"
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "launcher written to $_h/start-charawc.sh"
@@ -4372,7 +4515,8 @@ setup_wallust() {
     msg "Configuring wallust (palette from the wallpaper)"
     _wc="$_h/.config/wallust"
     mkdir -p "$TARGET$_wc/templates" "$TARGET$_h/.config/foot" \
-        "$TARGET$_h/.config/luciole" "$TARGET$_h/.config/rofi" "$TARGET$_h/.config/mako"
+        "$TARGET$_h/.config/luciole" "$TARGET$_h/.config/rofi" "$TARGET$_h/.config/mako" \
+        "$TARGET$_h/.config/charawc" "$TARGET$_h/.config/swaylock"
 
     # only the targets that exist on this install: a template whose program is
     # not installed would just create a stray config directory
@@ -4382,6 +4526,7 @@ setup_wallust() {
 # runs it on the wallpaper at every login, so palette and photos follow it.
 [templates]
 foot = { template = "foot.ini", target = "~/.config/foot/colors.ini" }
+charabar = { template = "charawc.env", target = "~/.config/charawc/wallust.env" }
 EOW
     [ "$FILEMANAGER" = luciole ] &&
         printf 'luciole = { template = "luciole.toml", target = "~/.config/luciole/colors.toml" }\n' \
@@ -4391,6 +4536,9 @@ EOW
             >>"$TARGET$_wc/wallust.toml"
     [ "$NOTIFIER" = mako ] &&
         printf 'mako = { template = "mako.conf", target = "~/.config/mako/colors" }\n' \
+            >>"$TARGET$_wc/wallust.toml"
+    [ "$LOCKER" = swaylock ] &&
+        printf 'swaylock = { template = "swaylock.conf", target = "~/.config/swaylock/config" }\n' \
             >>"$TARGET$_wc/wallust.toml"
 
     cat >"$TARGET$_wc/templates/foot.ini" <<'EOW'
@@ -4517,6 +4665,42 @@ border-radius=5
 
 [urgency=critical]
 border-color={{ color1 }}
+EOW
+
+    # charabar/charawc colours reach config.lua through the environment, since
+    # charaWC's config parser has no include/dofile: start-charawc.sh sources
+    # this after wallust and before swc-launch charawc.
+    cat >"$TARGET$_wc/templates/charawc.env" <<'EOW'
+# written by chimera-install; regenerated by wallust; sourced by start-charawc.sh
+export WALLUST_BAR_BACKGROUND="{{ background }}"
+export WALLUST_BAR_FOREGROUND="{{ foreground }}"
+export WALLUST_BAR_ACCENT="{{ color3 }}"
+export WALLUST_BAR_MUTED="{{ color8 }}"
+export WALLUST_RING_FOCUSED="{{ foreground }}"
+export WALLUST_RING_UNFOCUSED="{{ foreground | darken(0.4) }}"
+EOW
+
+    # swaylock has no blur or clock, but the wallpaper, font, palette and
+    # centred indicator can follow the same hyprlock-like look.
+    cat >"$TARGET$_wc/templates/swaylock.conf" <<'EOW'
+# written by chimera-install; regenerated by wallust
+image={{ wallpaper }}
+scaling=fill
+color={{ background }}
+inside-color={{ background }}
+ring-color={{ foreground }}
+line-color={{ background }}
+text-color={{ foreground }}
+key-hl-color={{ color3 }}
+bs-hl-color={{ color1 }}
+separator-color={{ background }}
+font=SpaceMono Nerd Font
+font-size=24
+indicator-radius=64
+indicator-thickness=4
+indicator-idle-visible
+show-failed-attempts
+show-keyboard-layout
 EOW
 
     # foot: the include pulls the generated colours in; the rest is static. The
@@ -4646,12 +4830,49 @@ on_hover = "#d4be98"
 EOF
     fi
 
+    # fallback env for charaWC/charabar and swaylock config before wallust runs
+    cat >"$TARGET$_h/.config/charawc/wallust.env" <<'EOF'
+# fallback palette written by chimera-install; wallust replaces this file
+export WALLUST_BAR_BACKGROUND="#282828"
+export WALLUST_BAR_FOREGROUND="#D4BE98"
+export WALLUST_BAR_ACCENT="#D8A657"
+export WALLUST_BAR_MUTED="#3C3836"
+export WALLUST_RING_FOCUSED="#D4BE98"
+export WALLUST_RING_UNFOCUSED="#7F725B"
+EOF
+    if [ "$LOCKER" = swaylock ]; then
+        {
+            printf '# fallback written by chimera-install; wallust replaces this file\n'
+            if [ -n "$WALLPAPER_FILE" ] && [ -f "$TARGET$WALLPAPER_FILE" ]; then
+                printf 'image=%s\n' "$WALLPAPER_FILE"
+            fi
+            cat <<'EOF'
+scaling=fill
+color=#282828
+inside-color=#282828
+ring-color=#D4BE98
+line-color=#282828
+text-color=#D4BE98
+key-hl-color=#D8A657
+bs-hl-color=#EA6962
+separator-color=#282828
+font=SpaceMono Nerd Font
+font-size=24
+indicator-radius=64
+indicator-thickness=4
+indicator-idle-visible
+show-failed-attempts
+show-keyboard-layout
+EOF
+        } >"$TARGET$_h/.config/swaylock/config"
+    fi
+
     # generate now, so the first session already starts with the palette instead
     # of the fallbacks above; wallust only needs the image, no display
     if [ -n "$WALLPAPER_FILE" ] && [ -f "$TARGET$WALLPAPER_FILE" ] &&
         tchroot "command -v wallust >/dev/null 2>&1"; then
         if tchroot "HOME='$_h' XDG_CONFIG_HOME='$_h/.config' wallust run '$WALLPAPER_FILE'"; then
-            info "palette generated from $WALLPAPER_FILE (foot, rofi, mako, luciole)"
+            info "palette generated from $WALLPAPER_FILE (foot, rofi, mako, luciole, charabar, swaylock)"
         else
             warn "wallust could not read $WALLPAPER_FILE; every target keeps the fallback colours above"
         fi
@@ -4660,9 +4881,9 @@ EOF
     # wallust ran as root in the chroot and writes into every selected target,
     # rofi and mako included: without the chown the next run as the user cannot
     # overwrite root-owned files
-    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole' '$_h/.config/rofi' '$_h/.config/mako' '$_h/.cache/wallust'" 2>/dev/null || true
-    tchroot "chmod 644 '$_h/.config/foot/foot.ini' '$_h/.config/foot/colors.ini' '$_h/.config/luciole/colors.toml' '$_h/.config/rofi/colors.rasi' '$_h/.config/mako/colors'" 2>/dev/null || true
-    info "wallust config: $_wc (templates for foot, rofi, mako and luciole)"
+    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole' '$_h/.config/rofi' '$_h/.config/mako' '$_h/.config/charawc' '$_h/.config/swaylock' '$_h/.cache/wallust'" 2>/dev/null || true
+    tchroot "chmod 644 '$_h/.config/foot/foot.ini' '$_h/.config/foot/colors.ini' '$_h/.config/luciole/colors.toml' '$_h/.config/rofi/colors.rasi' '$_h/.config/mako/colors' '$_h/.config/charawc/wallust.env' '$_h/.config/swaylock/config'" 2>/dev/null || true
+    info "wallust config: $_wc (templates for foot, rofi, mako, luciole, charabar and swaylock)"
 }
 
 # ---------------------------------------------------------------------------

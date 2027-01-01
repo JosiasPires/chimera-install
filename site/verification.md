@@ -17,9 +17,9 @@ capture — not from reading the code. The same items are in `docs/TODO.md` in t
 | no raw kernel on the ESP | the UKI embeds kernel, initrd and microcode, so `/boot/vmlinuz-<kver>` is deleted after signing; `initrd.img-<kver>` only survives with `BOOT_FALLBACK=yes`, where the rescue image is rebuilt from it |
 | `FILEMANAGER=luciole` | installed from the overlay into the real system; `luciole 1.0.0` runs on musl, opens a window under charawc (`[wayland] connected compositor=yes`, EGL 1.5, llvmpipe, 185 MiB RSS), registers `org.freedesktop.FileManager1` and `dev.noctalia.luciole` on the session bus, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring `luciole` |
 | kernel pruning | a real `linux-lts` install/remove cycle: adding it builds `booster-<new>.img` and rebuilds both UKIs; removing it logs `Pruning obsolete kernel`, deletes the booster image, config and initrd of the removed kernel, and rebuilds the UKIs back to the running one |
-| desktop | charawc + charabar, rofi, emoji picker, thunar, foot, librewolf |
+| desktop | charawc + charabar, rofi, emoji picker, cliphist picker, thunar, foot, librewolf; bar config follows waybar layout/colours; `charawc -C` accepts the generated config with XKB layout/variant |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
-| `LOCKER=swaylock` | the package installs and the binding is written; locking a session end to end was not tested |
+| `LOCKER=swaylock` | the package installs and the binding is written (`super+l`); wallust regenerated the swaylock config from a test wallpaper; locking a session end to end was not tested |
 | `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
 | `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; charawc under 20 MB RSS |

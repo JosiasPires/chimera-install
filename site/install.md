@@ -62,9 +62,10 @@ is the default in the script and needs no configuration.
 the file manager (`none` / `thunar` / `luciole`), whether to download a default
 wallpaper, and the optional pieces: shell extras (fastfetch, ble.sh, starship),
 rofi and its emoji mode, the notification daemon (`mako` or none), SpaceMono
-Nerd Font, a browser (`librewolf` on `super+b`, or none), power-profiles-daemon,
+Nerd Font, a browser (`librewolf` on `super+f`, or none), clipboard history (`cliphist` on `super+v` when `ROFI=yes`), power-profiles-daemon,
 a forced screen mode (`SCREEN_MODE`), the screen lock (`swaylock` on
-`super+Escape`), screenshots (`grim` + `slurp`) and xdg-desktop-portal with its
+`super+l`), screenshots (`grim` + `slurp`), clipboard history (`cliphist` on
+`super+v`) and xdg-desktop-portal with its
 GTK backend. The bar is not a question: `charabar` is started by the compositor
 from its own config.
 
