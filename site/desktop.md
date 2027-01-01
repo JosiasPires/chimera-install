@@ -43,11 +43,18 @@ return {
     overview = { scope = "monitor", include_minimized = true, labels = true },
 
     bindings = {
-        { key = "mod+t", spawn = { "foot" } },
+        { key = "mod+t", spawn = { "footclient" } },
         { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
         { key = "mod+v", spawn = { "sh", "-c", "~/.local/bin/clipboard" } },
         { key = "mod+Tab", action = "overview" },
         { key = "mod+q", action = "close" },
+    },
+
+    -- started once by the compositor; stopped when the session ends
+    exec_once = {
+        { "foot", "--server" },                      -- terminal server
+        { "mako" },                                  -- if NOTIFIER=mako
+        { "wl-paste", "--watch", "cliphist", "store" }, -- if CLIPHIST=yes
     },
 }
 ```
@@ -138,7 +145,12 @@ compositor's own session entry is not used here) and waits for the compositor.
 Programs that should come up with the session go in `exec_once` inside
 `~/.config/charawc/config.lua`: the compositor starts them itself, keeps them
 across a reload and stops them when it exits — the launcher owns nothing but the
-compositor, and there is no `autostart.sh`.
+compositor, and there is no `autostart.sh`. The generated `exec_once` starts
+`foot --server` (the terminal server), `mako` when notifications are enabled,
+and `wl-paste --watch cliphist store` when `CLIPHIST=yes`; `super+t` launches
+`footclient`, which connects to that server instead of starting another foot
+process. New terminals are therefore light clients, and closing the compositor
+closes the server too.
 
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
 groups for this part. `super+l` locks with `swaylock` — Chimera does not package

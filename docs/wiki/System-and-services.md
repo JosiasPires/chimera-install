@@ -49,8 +49,10 @@ cache). There is no disk swap partition, in any configuration.
 * The installer itself is POSIX `sh` and runs under the live ISO's `/bin/sh`,
   which is **not** `bash` — no arrays, no `local`, no `${x:1}`, no `[[ ]]`.
 * `opendoas` with Chimera's default `/etc/doas.conf` (`permit persist :wheel`).
-* `foot` + `foot-terminfo`, exported as `TERMINAL` via
-  `/etc/profile.d/10-terminal.sh`, and used by the charawc bindings.
+* `foot` + `foot-terminfo` (the package also ships `footclient`). The charawc
+  session starts `foot --server` in `exec_once`, binds `super+t` to `footclient`
+  and exports `TERMINAL=footclient` in `~/start-charawc.sh`; plain logins get
+  `TERMINAL=foot` from `/etc/profile.d/10-terminal.sh`.
 
 
 ## Services, logging and memory

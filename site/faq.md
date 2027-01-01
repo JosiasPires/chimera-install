@@ -177,6 +177,16 @@ Installing or removing a kernel (`doas apk add linux-lts`, `doas apk del
 linux-lts`) also rebuilds the needed images and prunes the artifacts of removed
 kernels.
 
+## What starts with the charawc session?
+
+`charawc` starts the entries in `exec_once` inside `~/.config/charawc/config.lua`:
+`foot --server` (the terminal server, no window by default), `mako` when
+notifications are enabled, and `wl-paste --watch cliphist store` when
+`CLIPHIST=yes`. `charabar` is part of the compositor, and `~/start-charawc.sh`
+runs `wallust` before charawc so the palette is ready before the first window
+appears. `super+t` runs `footclient`, which asks the running `foot --server`
+for a new terminal window instead of starting another foot process.
+
 ## How do I start a program at login?
 
 Put it in `exec_once` inside `~/.config/charawc/config.lua`:
