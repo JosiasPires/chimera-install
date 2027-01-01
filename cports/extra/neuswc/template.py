@@ -8,7 +8,7 @@
 # The X11 bridge is deliberately off: this is a pure Wayland desktop.
 pkgname = "neuswc"
 pkgver = "0.1_git20261231"
-pkgrel = 2
+pkgrel = 3
 build_style = "meson"
 # the bridge is deliberately off, and this has to say so: the meson option
 # defaults to auto, so a transitive xwayland.pc in the build environment would
@@ -35,16 +35,19 @@ license = "MIT"
 #
 # paddle1407 took the upstream repositories down (GitHub 404, Dec 2026); the
 # tarballs are vendored in vendor/<pkg>-<pkgver>/ and published at the URL
-# below. This version is the JosiasPires fork (e323a30): shm clients are read
+# below. This version is the JosiasPires fork (fab7fd2): shm clients are read
 # only in the damaged region straight into the mapped proxy; the fork also adds
 # wp_viewporter/wp_viewport (mpv --vo=gpu and --vo=wlshm work without a preload,
 # destination (0,0) stays bad_value per the XML, wl_surface.enter only after the
 # first buffer) and the overview label cache plus engine-grouped card rendering
 # (labels copied with wld_copy_region, invalidated on title/size/scale/selection).
-# The two patches in patches/ still apply on top of it.
+# fab7fd2 keeps the default input region (do not trim it on bufferless commits:
+# foot and luciole lost pointer input completely) and enables touchpad tap and
+# natural scrolling by default. The two patches in patches/ still apply on top
+# of it.
 url = "https://josiaspires.github.io/chimera-install/apk/sources"
-source = f"{url}/neuswc-e323a30d245d9ea122deadbee5245283853f494e.tar.gz"
-sha256 = "3b0154640ef3b4ada286023560471bf2ec14b5bc8e5ea18ad47114fe048e424b"
+source = f"{url}/neuswc-fab7fd2d5f890eb62320aa04a73e4880ea6f0fea.tar.gz"
+sha256 = "f84b7121950d9f3509f98123dc292ef718ec14ebd4c514fab528c95b0feb4f2e"
 # swc-launch opens DRM/input and switches VT: setuid root is by design
 # cbuild dropped the (owner, group, mode) tuple on 2026-12-27 (commit 2d5b54cf:
 # "remove username/group support from file_modes"); now it is just the mode.
