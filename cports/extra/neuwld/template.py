@@ -13,7 +13,7 @@
 # gbm explicitly, and c23 (older compilers spell it c2x).
 pkgname = "neuwld"
 pkgver = "0.1_git20261231"
-pkgrel = 2
+pkgrel = 3
 build_style = "meson"
 configure_args = ["-Ddrm=enabled", "-Ddrivers=auto,gbm", "-Dc_std=c23,c2x"]
 hostmakedepends = ["meson", "pkgconf"]
@@ -31,15 +31,18 @@ license = "MIT"
 #
 # paddle1407 took the upstream repositories down (GitHub 404, Dec 2026); the
 # tarballs are vendored in vendor/<pkg>-<pkgver>/ and published at the URL
-# below. This version is the JosiasPires fork (9ddb050 on sdma-backend): adds
+# below. This version is the JosiasPires fork (c631bc9 on sdma-backend): adds
 # a 2D amdgpu backend (SDMA 4.x fills/copies, linear dma-buf import/export,
 # shadow composition, async sync_file fences) beside gbm, which stays first
 # in the driver order; WLD_DRM_DRIVER=amdgpu selects it. On GFX9 Renoir/
 # gfx90c the backend also runs blend_region/blend_scaled as compute shaders
 # by default (>=128x128 pixels); WLD_AMDGPU_COMPUTE=0 disables that.
+# Partial-width fills copy blocks from a solid tile (256x256 default) kept
+# in a 16-entry LRU cache (4 MiB), with WLD_AMDGPU_SOLID_TILE=128|256|512
+# selectable for measurement.
 url = "https://josiaspires.github.io/chimera-install/apk/sources"
-source = f"{url}/neuwld-9ddb050b000f7c6aab450971709fc620f832051d.tar.gz"
-sha256 = "845f56347c072afa96ee8580c16ae26229aba4ec16f5491f61c1a06d566b5183"
+source = f"{url}/neuwld-c631bc97c63d5e54ae198d52f940b10cfba5b270.tar.gz"
+sha256 = "88f436eaf158718fdfc39da77ed56ee6365c5fa5a06bd0cf9c5daca3057ea04e"
 
 
 def post_install(self):
