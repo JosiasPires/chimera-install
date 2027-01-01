@@ -90,6 +90,10 @@ the Wayland layout:
   layout.
 * The console layout (`KEYMAP`) does not change when you only override the
   Wayland variables, and vice versa.
+* A variant that does not exist for the layout makes libxkbcommon reject the
+  whole keymap (for example `us(us)`); the installer validates against
+  xkeyboard-config and falls back to the plain layout, and the generated
+  launcher also unsets an invalid variant instead of dying in the seat.
 
 ## What is `~/bin/audio` and how do I turn audio off?
 
@@ -111,14 +115,19 @@ login. `on` writes the process logs to `/tmp/pipewire.log`,
 
 The generated charawc config binds the media keys to:
 
-* `pamixer` — `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`,
-  `XF86AudioMute`; volume changes signal `charabar` with `SIGUSR1` so the bar
-  updates.
+* `wpctl` — `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute`.
+  It comes with wireplumber (`wpctl set-volume @DEFAULT_SINK@ 5%+`,
+  `wpctl set-volume @DEFAULT_SINK@ 5%-`, `wpctl set-mute @DEFAULT_SINK@
+  toggle`); there is no `pamixer` package in Chimera. Each volume binding also
+  signals `charabar` with `SIGUSR1` so the bar updates.
 * `brightnessctl` — `XF86MonBrightnessUp`, `XF86MonBrightnessDown`.
 * `playerctl` — `XF86AudioPlay`, `XF86AudioPrev`, `XF86AudioNext`.
 
-Install the tools you want (`doas apk add pamixer brightnessctl playerctl`) if
-they are not present; the compositor key bindings are already written.
+The wizard also asks about `pipemixer`, a terminal PipeWire volume mixer
+(answer key `PIPEMIXER=yes`, the default). Run `pipemixer` inside foot for a
+pavucontrol-like TUI. Install `brightnessctl`/`playerctl` if you want those
+keys (`doas apk add brightnessctl playerctl`); the bindings are already
+written.
 
 ## How do I lock the screen?
 

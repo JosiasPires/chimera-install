@@ -163,8 +163,10 @@ so those hyprlock features are not reproduced. `super+p` grabs an area with
 rofi power menu (`~/.local/bin/powermenu`).
 
 Audio, brightness and media keys (`XF86AudioRaiseVolume/LowerVolume/Mute`,
-`XF86MonBrightnessUp/Down`, `XF86AudioPlay/Prev/Next/Media`) use `pamixer`,
-`brightnessctl` and `playerctl`; volume keys signal charabar with `SIGUSR1`.
+`XF86MonBrightnessUp/Down`, `XF86AudioPlay/Prev/Next/Media`) use `wpctl`
+(from wireplumber; `pamixer` is not packaged in Chimera), `brightnessctl` and
+`playerctl`; volume keys signal charabar with `SIGUSR1`. `pipemixer` (optional
+TUI volume control, answer key `PIPEMIXER=yes`) is installed by default too.
 
 **Keyboard layout:** `neuswc`/charaWC build the keymap with libxkbcommon from
 `XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT` (the libinput seat passes NULL rule

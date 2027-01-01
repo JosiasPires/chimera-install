@@ -29,12 +29,21 @@ _goodhash=$(openssl dgst -sha256 "$_tmp/good.pub" 2>/dev/null | awk '{print $NF}
 [ -n "$_goodhash" ] || _goodhash=$(sha256sum "$_tmp/good.pub" | awk '{print $1}')
 _badhash=$(printf '0%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64)
 
-# fake curl: "-fsSL <url>" prints the NAME file, "-fsSL -o <file> <url>"
-# writes $FAKE_KEY (or fails when $FAKE_FAIL is set)
+# fake curl: with -o writes $FAKE_KEY to the output file (or fails with
+# $FAKE_FAIL); without -o prints the NAME file
 _fake_curl() {
-    if [ "$1" = "-fsSL" ] && [ "$2" = "-o" ]; then
+    _out=""
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            -o) _out=$2; shift 2 ;;
+            --max-time) shift 2 ;;
+            -*) shift ;;
+            *) shift ;;
+        esac
+    done
+    if [ -n "$_out" ]; then
         [ -z "${FAKE_FAIL:-}" ] || return 1
-        printf '%s' "$FAKE_KEY" >"$3"
+        printf '%s' "$FAKE_KEY" >"$_out"
         return 0
     fi
     printf '%s\n' "${FAKE_NAME:-ci.rsa.pub}"
@@ -382,6 +391,49 @@ for _case in "br-abnt2:br:abnt2" "us-intl:us:intl" "uk:gb:" "us:us:"; do
         bad "XKB defaults: $_case_km -> $_want_layout ${_want_variant:-<none>}"
     fi
 done
+
+# --- XKB variant validation against xkeyboard-config -----------------------
+mkdir -p "$_tmp/xkbroot/usr/share/X11/xkb/symbols"
+cat >"$_tmp/xkbroot/usr/share/X11/xkb/symbols/us" <<'XKBUS'
+partial alphanumeric_keys
+xkb_symbols "basic" {
+    name[Group1]= "English (US)";
+};
+partial alphanumeric_keys
+xkb_symbols "colemak" {
+    include "us(basic)"
+};
+XKBUS
+if (
+    . "$_tmp/lib.sh"
+    XKBLAYOUT=us; XKBVARIANT=us
+    validate_xkb_target "$_tmp/xkbroot" 2>/dev/null
+    [ "$XKBLAYOUT" = us ] && [ -z "$XKBVARIANT" ]
+); then
+    ok "XKB validate: us/us variant falls back to plain us"
+else
+    bad "XKB validate: us/us variant falls back to plain us"
+fi
+if (
+    . "$_tmp/lib.sh"
+    XKBLAYOUT=us; XKBVARIANT=colemak
+    validate_xkb_target "$_tmp/xkbroot" 2>/dev/null
+    [ "$XKBLAYOUT" = us ] && [ "$XKBVARIANT" = colemak ]
+); then
+    ok "XKB validate: us/colemak is preserved"
+else
+    bad "XKB validate: us/colemak is preserved"
+fi
+if (
+    . "$_tmp/lib.sh"
+    XKBLAYOUT=xx; XKBVARIANT=whatever
+    validate_xkb_target "$_tmp/xkbroot" 2>/dev/null
+    [ "$XKBLAYOUT" = us ] && [ -z "$XKBVARIANT" ]
+); then
+    ok "XKB validate: unknown layout falls back to us"
+else
+    bad "XKB validate: unknown layout falls back to us"
+fi
 
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
 [ "$_fail" -eq 0 ] || exit 1

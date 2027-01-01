@@ -163,8 +163,10 @@ so those hyprlock features are not reproduced. `super+p` grabs an area with
 rofi power menu (`~/.local/bin/powermenu`).
 
 Audio, brightness and media keys (`XF86AudioRaiseVolume/LowerVolume/Mute`,
-`XF86MonBrightnessUp/Down`, `XF86AudioPlay/Prev/Next/Media`) use `pamixer`,
-`brightnessctl` and `playerctl`; volume keys signal charabar with `SIGUSR1`.
+`XF86MonBrightnessUp/Down`, `XF86AudioPlay/Prev/Next/Media`) use `wpctl`
+(from wireplumber; `pamixer` is not packaged in Chimera), `brightnessctl` and
+`playerctl`; volume keys signal charabar with `SIGUSR1`. `pipemixer` (optional
+TUI volume control, answer key `PIPEMIXER=yes`) is installed by default too.
 
 **Keyboard layout:** `neuswc`/charaWC build the keymap with libxkbcommon from
 `XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT` (the libinput seat passes NULL rule
@@ -257,8 +259,9 @@ titlebars), `super+ctrl+Left/Right/Up/Down` focus previous/next/up/down,
 +-5, `super+alt+arrows` move a tiled window, `super+alt+shift+arrows` resize,
 `super+shift+j/k` swap down/up, `super+shift+1..9` move the window to a
 workspace, `super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full
-screenshot, `super+shift+r` reload. Media/brightness keys use `pamixer`,
-`brightnessctl` and `playerctl`. The generated config sets
+screenshot, `super+shift+r` reload. Media/brightness keys use `wpctl`
+(wireplumber; `pamixer` is not packaged), `brightnessctl` and `playerctl`.
+`pipemixer` is the optional TUI volume mixer (`PIPEMIXER=yes`). The generated config sets
 `appearance.titlebar.enabled = false`: no window, focused or not, gets a
 compositor titlebar. The wallpaper palette is generated before charaWC starts
 and exported to `config.lua` through `WALLUST_BAR_*`/`WALLUST_RING_*`.
