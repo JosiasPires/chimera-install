@@ -13,7 +13,8 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `rofi` | launcher | Chimera `user` |
 | `mako` | notifications | Chimera `main` |
 | `thunar` (or `luciole`) | file manager | Chimera `user` / this overlay |
-| `wallust` | palette from the wallpaper, into foot, luciole, rofi and mako | this overlay |
+| `wallust` | palette from the wallpaper, into foot, luciole, rofi, mako, charabar (`charawc/wallust.env`) and swaylock | this overlay |
+| `cliphist` + `wl-clipboard` | clipboard history, `super+v` rofi picker with image previews (`CLIPHIST=yes`, needs `ROFI=yes`) | Chimera `main` |
 | `grim` + `slurp` | screenshots, area and full | Chimera `main` |
 | `swaylock` | session lock | Chimera `main` |
 
@@ -23,15 +24,30 @@ validated from `~/.config/charawc/config.lua`. The overview with 6 windows runs
 at ~52 fps (60 fps with 1 or 2), and `mpv --vo=gpu --hwdec=vaapi` decodes H.264
 1080p with VA-API active and no preload.
 
-Key bindings: `super+Return` terminal, `super+e` file manager, `super+d` or
-`super+a` launcher, `super+b` browser (when one was chosen), `super+q` close,
-`super+f` maximize, `super+shift+f` fullscreen, `super+Tab` overview (card
-footer labels, not titlebars), `super+h/j/k/l` focus,
-`super+shift+h/j/k/l` move a tiled window, `super+ctrl+h/j/k/l` resize,
-`super+p` area screenshot, `Print` full screenshot, `super+Escape` lock,
-`super+shift+r` reload the config without ending the session. The generated
-config sets `appearance.titlebar.enabled = false`: no window, focused or not,
-gets a compositor titlebar.
+The generated config follows the river setup: gaps `inner = 6, outer = 6`,
+`master.ratio = 50`, focused/unfocused rings `#D4BE98`/`#7F725B` from wallust,
+and nine workspaces. Key bindings: `super+t` terminal, `super+e` file manager,
+`super+a` launcher, `super+f` browser (or maximize when `BROWSER=none`),
+`super+l` lock, `super+v` clipboard history (when `CLIPHIST=yes`),
+`super+BackSpace` power menu, `super+q` close, `super+shift+q` quit,
+`super+Return` promote/zoom, `super+w` toggle tiling, `alt+Return` fullscreen,
+`super+shift+f` maximize, `super+Tab` overview (card footer labels, not
+titlebars), `super+ctrl+Left/Right/Up/Down` focus previous/next/up/down,
+`super+shift+h/l` master count +-1, `super+shift+Left/Right` master ratio
++-5, `super+alt+arrows` move a tiled window, `super+shift+j/k` swap down/up,
+`super+ctrl+h/j/k/l` resize, `super+p` area screenshot, `Print` full
+screenshot, `super+shift+r` reload. Media/brightness keys use `pamixer`,
+`brightnessctl` and `playerctl`. The generated config sets
+`appearance.titlebar.enabled = false`: no window, focused or not, gets a
+compositor titlebar. The wallpaper palette is generated before charaWC starts
+and exported to `config.lua` through `WALLUST_BAR_*`/`WALLUST_RING_*`.
+
+Keyboard layout: `neuswc` creates the libxkbcommon keymap from the environment
+(`XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT`). The installer asks for an XKB
+layout/variant (answer keys `XKBLAYOUT`/`XKBVARIANT`), writes them to
+`/etc/default/keyboard` and exports them in `~/start-charawc.sh`; when left
+empty they are derived from the console `KEYMAP` (`br-abnt2` -> `br abnt2`,
+`us-intl` -> `us intl`, `uk` -> `gb`). Console and XKB namespaces can differ.
 
 ## How the packages get there
 
@@ -71,9 +87,13 @@ that still carries one gets a warning that the key is ignored.
 ## Screen lock
 
 `LOCKER=swaylock` installs [swaylock](https://github.com/swaywm/swaylock) and
-binds `super+Escape`. It locks through `ext-session-lock-v1`, which neuswc
+binds `super+l`. It locks through `ext-session-lock-v1`, which neuswc
 (`libswc`) implements: the library puts the lock surface on top and stops
-forwarding input, so a client cannot paint over it.
+forwarding input, so a client cannot paint over it. The generated
+`~/.config/swaylock/config` uses the wallpaper as `image` (`scaling=fill`), the
+wallust palette, SpaceMono Nerd Font 24 and a centred thin indicator; upstream
+swaylock has no clock/date or blur, so those hyprlock features cannot be
+reproduced. Locking end to end was not tested on real hardware.
 
 `hyprlock` is the lock screen people usually pair with these, and Chimera does
 not package it — it belongs to Hyprland and drags hyprlang/hyprutils with it.

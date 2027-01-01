@@ -1,0 +1,32 @@
+#!/bin/sh
+# rofi custom mode for cliphist, text and image entries.
+# Called without arguments by rofi to list; with the chosen line to copy it.
+if [ $# -gt 0 ]; then
+    printf '%s\n' "$1" | cliphist decode | wl-copy
+    exit 0
+fi
+
+_tmp=${XDG_RUNTIME_DIR:-/tmp}/cliphist-$(id -u)
+mkdir -p "$_tmp" || exit 1
+rm -f "$_tmp"/clip-* 2>/dev/null || true
+if cliphist list -fields id,format,preview >/dev/null 2>&1; then
+    _tab=$(printf '\t')
+    cliphist list -fields id,format,preview | while IFS="$_tab" read -r _id _fmt _preview; do
+        [ -n "$_id" ] || continue
+        case $_fmt in
+            image/*)
+                _file="$_tmp/clip-$_id"
+                if cliphist decode "$_id" >"$_file" 2>/dev/null && [ -s "$_file" ]; then
+                    printf '%s\t[image]\000icon\037%s\n' "$_id" "$_file"
+                else
+                    printf '%s\t[image]\n' "$_id"
+                fi
+                ;;
+            *)
+                printf '%s\t%s\n' "$_id" "$_preview"
+                ;;
+        esac
+    done
+else
+    cliphist list
+fi

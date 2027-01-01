@@ -365,6 +365,24 @@ for _sh in sh dash mksh; do
     done
 done
 
+# --- XKB defaults derived from the console keymap --------------------------
+for _case in "br-abnt2:br:abnt2" "us-intl:us:intl" "uk:gb:" "us:us:"; do
+    _want_layout=${_case#*:}
+    _want_variant=${_want_layout#*:}
+    _want_layout=${_want_layout%%:*}
+    _case_km=${_case%%:*}
+    if (
+        . "$_tmp/lib.sh"
+        KEYMAP=$_case_km
+        set -- $(keymap_xkb_defaults)
+        [ "$1" = "$_want_layout" ] && [ "${2:-}" = "$_want_variant" ]
+    ); then
+        ok "XKB defaults: $_case_km -> $_want_layout ${_want_variant:-<none>}"
+    else
+        bad "XKB defaults: $_case_km -> $_want_layout ${_want_variant:-<none>}"
+    fi
+done
+
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
 [ "$_fail" -eq 0 ] || exit 1
 echo OK

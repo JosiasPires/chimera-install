@@ -13,6 +13,10 @@ BOOT_FALLBACK=yes
 HOSTNAME_T=chimera
 TIMEZONE=America/Sao_Paulo
 KEYMAP=br-abnt2
+# Wayland/XKB layout and variant exported as XKB_DEFAULT_LAYOUT/VARIANT.
+# Leave empty to derive them from KEYMAP (br-abnt2 -> br abnt2).
+XKBLAYOUT=
+XKBVARIANT=
 LOCALE=pt_BR.UTF-8
 ROOT_PASS=changeme
 USER_NAME=user
@@ -27,6 +31,8 @@ CHARAWC_DRIVER=gbm
 PREBUILT_REPO=https://josiaspires.github.io/chimera-install/apk/extra/x86_64
 AUTOLOGIN=yes
 ROFI=yes
+ROFI_EMOJI=yes
+CLIPHIST=yes
 NOTIFIER=mako
 LOCKER=swaylock
 SCREENSHOT=grim
