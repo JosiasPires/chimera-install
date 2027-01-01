@@ -8,7 +8,7 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 | `charabar` | the bar; the compositor starts, restarts and stops it | inside the `charawc` package |
 | `charactl` | drives the running session from a shell | inside the `charawc` package |
 | `neuswc` | compositor toolkit; `libswc` implements the protocols the desktop needs: output management (wlr-output-management), layer shell with exclusive zones, session lock (ext-session-lock-v1), idle notify and idle inhibit, ext-workspace, foreign-toplevel, screencopy (wlr-screencopy), pointer constraints, input methods, xdg-decoration, cursor-shape, xdg-activation, `wp_viewporter`/`wp_viewport` | GitHub, published as `.apk` |
-| `neuwld` | DRM/EGL layer; `gbm` (Mesa) first, then the 2D `amdgpu` SDMA 4.x backend, then `intel`, `nouveau` and software `dumb`; one package for AMD, Intel and NVIDIA | GitHub, published as `.apk` |
+| `neuwld` | DRM/EGL layer; `gbm` (Mesa) first, then the 2D `amdgpu` SDMA 4.x backend, then `intel`, `nouveau` and software `dumb`; partial-width fills copy blocks from a 256x256 solid tile in a 16-entry LRU cache (4 MiB); one package for AMD, Intel and NVIDIA | GitHub, published as `.apk` |
 | `foot` | terminal | Chimera `main` |
 | `rofi` | launcher | Chimera `user` |
 | `mako` | notifications | Chimera `main` |
@@ -19,7 +19,9 @@ The desktop is optional and deliberately small. `DESKTOP=yes` installs:
 
 The bar, the wallpaper and the layout are not separate programs any more: the
 compositor draws the wallpaper itself and starts `charabar` with the values it
-validated from `~/.config/charawc/config.lua`.
+validated from `~/.config/charawc/config.lua`. The overview with 6 windows runs
+at ~52 fps (60 fps with 1 or 2), and `mpv --vo=gpu --hwdec=vaapi` decodes H.264
+1080p with VA-API active and no preload.
 
 Key bindings: `super+Return` terminal, `super+e` file manager, `super+d` or
 `super+a` launcher, `super+b` browser (when one was chosen), `super+q` close,

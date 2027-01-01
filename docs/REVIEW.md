@@ -574,3 +574,21 @@ de pkgrel (12) pelos `depends` do `-devel` e pelo hunk novo do patch 0001,
 - `README.md`: luciole 1.0.0, árvore `extras/scripts`, `APK_CACHE_FORMAT`,
   "every push" com os paths reais, linhas de verificação do lock/luciole/repo.
 - `cports/README.md`: upstream aponta para os mirrors.
+
+## Atualização 31/12/2026 — release neuwld c631bc9
+
+- `overview-solid-fills` (`c631bc9`) foi mergeado em `sdma-backend` (fast-forward,
+  sem `overview-gpu-trace` nem `fence-wait-diag`). O `neuwld` publicado sobe a
+  `pkgrel 3`, com `neuswc` ainda em `e323a30`.
+- Preenchimentos de largura parcial copiam blocos de um tile sólido 256x256
+  mantido num cache LRU de 16 entradas (4 MiB; `WLD_AMDGPU_SOLID_TILE=128|256|512`
+  escolhe a borda para medição). Eviction faz flush/wait antes de reutilizar o
+  tile; 24 cores contra pixman: 8 evictions, 0 diferenças.
+- Overview com o tile 512: 60,1 fps com 1 janela, 60,1 com 2 e 50,4–57,6 (~52)
+  com 6; screenshots pixel-idênticos ao baseline. A afirmação anterior de que o
+  caso de 6 cartões ficava em 30 fps por espera de IB slots está superada pelo
+  fill por tile; o branch `fence-wait-diag` não foi mergeado.
+- `mpv --vo=gpu --hwdec=vaapi` em H.264 1080p: VA-API ativo, 0 frames perdidos,
+  ~8,5% de CPU do mpv contra ~43,1% com `--hwdec=no`; sem `LD_PRELOAD` na main
+  publicada do `neuswc` (`e323a30`, inclui `182da42`). `dmabuf-wayland` continua
+  limitado a modifiers lineares e não foi implementado.

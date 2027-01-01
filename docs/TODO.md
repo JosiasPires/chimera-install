@@ -22,7 +22,14 @@ mantinha como pendentes vários itens já implementados e testados (teste com
 que ajudava. O histórico virou a seção [Lições](#5-lições), que guarda o que
 custou tempo e continua valendo.
 
-Última atualização: 04/12/2026.
+Última atualização: 31/12/2026.
+
+> **Nota (31/12/2026).** O `neuwld` publicado passou a `pkgrel 3` (commit
+> `c631bc9` em `sdma-backend`, merge de `overview-solid-fills`): preenchimentos
+> parciais copiam blocos de um tile sólido 256x256 num cache LRU de 16 entradas
+> (4 MiB), o overview com 6 janelas fica em ~52 fps (60 fps com 1–2) e o mpv
+> `--vo=gpu --hwdec=vaapi` mantém o decode por hardware ativo. `neuswc`
+> continua em `e323a30`.
 
 ---
 

@@ -636,10 +636,13 @@ on with the `master` layout.
 and the overview show none. `super+Tab` opens the overview; the text strip
 under each card is the overview footer **label** (`overview.labels = true`),
 not a titlebar. The labels are cached in a backend buffer and copied per frame,
-with invalidation on title, size, scale/font and selection changes; `wp_viewporter`
-is implemented in `neuswc`, so `mpv --vo=gpu` and `mpv --vo=wlshm` work without a
-preload (the overview's own rendering and the 6-window fence waits are noted in
-`site/packages.md`).
+with invalidation on title, size, scale/font and selection changes. Partial-width
+fills copy blocks from a 256x256 solid tile kept in a 16-entry LRU cache (4 MiB),
+which takes the 6-window overview from 30 fps to ~52 fps while 1 and 2 windows stay
+at 60 fps; `wp_viewporter` is implemented in `neuswc`, so `mpv --vo=gpu` and
+`mpv --vo=wlshm` work without a preload, and `--vo=gpu --hwdec=vaapi` decodes
+H.264 1080p on the GPU (VA-API active, ~8.5% mpv CPU against ~43% with
+`--hwdec=no`). The remaining limits are in `site/packages.md`.
 
 ### 10.4 Session, lock and screenshots
 
@@ -879,13 +882,17 @@ key `CHARAWC_DRIVER=`) and writes that default into `~/start-charawc.sh`, which
 still accepts a per-session `CHARAWC_DRIVER=` override. On Renoir/gfx90c the backend runs
 `blend_region` and `blend_scaled` as GFX9 compute shaders by default for areas
 of at least 128x128 pixels; `WLD_AMDGPU_COMPUTE=0` disables the compute path
-and other GPUs never use it. `neuswc` now implements `wp_viewporter`/
-`wp_viewport`, so mpv's `--vo=gpu` and `--vo=wlshm` work without a preload;
-`--vo=dmabuf-wayland` still needs tiled dma-buf modifiers while the backend
-advertises only `DRM_FORMAT_MOD_LINEAR`. The other limitations (SDMA 4.x only,
-linear only, CPU blend elsewhere/text, ~16 MB RSS at 1080p, overview still
-30 fps with 6 cards because of CPU IB-slot fence waits) are listed in
-`site/packages.md`.
+and other GPUs never use it. Partial-width fills copy blocks from a 256x256
+solid tile kept in a 16-entry LRU cache (4 MiB; `WLD_AMDGPU_SOLID_TILE=128|256|512`
+selects the tile edge for measurement); with that the overview runs at ~52 fps
+with 6 cards and 60 fps with 1 or 2, with pixel-identical screenshots. `neuswc`
+implements `wp_viewporter`/`wp_viewport`, so mpv's `--vo=gpu` and `--vo=wlshm`
+work without a preload, and `--vo=gpu --hwdec=vaapi` keeps hardware decoding
+active for H.264 1080p (0 dropped frames; ~8.5% mpv CPU vs ~43% with
+`--hwdec=no`). `--vo=dmabuf-wayland` still needs tiled dma-buf modifiers while
+the backend advertises only `DRM_FORMAT_MOD_LINEAR`. The other limitations
+(SDMA 4.x only, linear only, CPU blend elsewhere/text, ~16 MB RSS at 1080p) are
+listed in `site/packages.md`.
 
 `charawc` itself now goes through `neuwld`'s gbm backend, which asks Mesa for
 the renderer instead of a fixed driver name — on a VM with virtio-gpu that is

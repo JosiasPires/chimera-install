@@ -125,14 +125,16 @@ threshold, and `WLD_AMDGPU_STATS=1` prints the blend/scaled GPU and CPU
 counters. Measured on the Renoir against pixman: animprobe 1080p translucent
 1660 -> 1080 ms CPU and 7.51 -> 7.00 W; foot translucent scrolling 440 -> 320
 ms and 9.19 -> 8.23 W; overview with scaling 1180 -> 643 ms and 6.56 -> 6.37 W,
-with 60 fps unchanged in animprobe/foot and 30 fps or better in overview.
-The overview now caches each card's footer label in a backend buffer and groups
-card rendering by engine (no CPU `wld_draw_text` mapping per frame): measured
-60.1 fps with 1 card, 59.6 fps with 2 cards and 30.0 fps with 6 cards (the
-6-card case still hits CPU fence waits on SDMA/compute IB-slot reuse; the
-fence-wait branch is investigating multiple IB slots per engine). `super+Tab`
-opens the overview; with `appearance.titlebar.enabled = false` there are no
-compositor titlebars anywhere, only the overview footer labels.
+with 60 fps unchanged in animprobe/foot and ~52 fps in the 6-card overview.
+The overview caches each card's footer label in a backend buffer and groups
+card rendering by engine (no CPU `wld_draw_text` mapping per frame). Partial-width
+rectangles are filled by copying blocks from a solid 256x256 tile kept in a
+16-entry LRU cache (4 MiB total; `WLD_AMDGPU_SOLID_TILE=128|256|512` selects the
+tile edge for measurement), replacing one fill packet per row: measured
+60.1 fps with 1 window, 60.1 fps with 2 windows and ~52 fps (50–58 across runs)
+with 6 animated windows, screenshots pixel-identical to the previous renderer.
+`super+Tab` opens the overview; with `appearance.titlebar.enabled = false`
+there are no compositor titlebars anywhere, only the overview footer labels.
 
 What the backend does **not** do:
 
@@ -143,10 +145,12 @@ What the backend does **not** do:
   SDMA via a scratch buffer was ~8x slower to complete);
 * every scanout buffer keeps an extra 8 MiB cached GTT shadow at 1080p;
 * `wp_viewporter`/`wp_viewport` is implemented in `neuswc` (mpv's `--vo=gpu`
-  and `--vo=wlshm` work without a preload; the protocol validates destination
-  `(0,0)` as `bad_value`, only `(-1,-1)` unsets it), but a client forced to
-  `dmabuf-wayland` still fails on hwupload because the backend advertises only
-  `DRM_FORMAT_MOD_LINEAR` while VA-API wants tiled NV12 surfaces.
+  and `--vo=wlshm` work without a preload; `--vo=gpu --hwdec=vaapi` keeps
+  VA-API active on H.264 1080p, 0 dropped frames, ~8.5% mpv CPU vs ~43% with
+  `--hwdec=no`; the protocol validates destination `(0,0)` as `bad_value`, only
+  `(-1,-1)` unsets it), but a client forced to `dmabuf-wayland` still fails on
+  hwupload because the backend advertises only `DRM_FORMAT_MOD_LINEAR` while
+  VA-API wants tiled NV12 surfaces.
 
 Suspend/resume (`s2idle` and `deep`, 5 cycles each) and VT switching were
 exercised on the Renoir with the compute path on: translucent client pixels
