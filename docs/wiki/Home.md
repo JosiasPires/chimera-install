@@ -35,6 +35,7 @@ live medium).
 | [System and services](System-and-services) | zram, network, shell, terminal, services, logging, memory |
 | [Verification](Verification) | Tested paths and the render-node requirement |
 | [Troubleshooting](Troubleshooting) | Known errors and fixes |
+| [FAQ](FAQ) | Common tasks: wallpaper, keyboard layout, audio switch, logging, updates |
 | [Repository and packages](Repository-and-packages) | Layout, finding packages, site, CI build, signing |
 | [Credits](Credits) | Upstream projects and license |
 

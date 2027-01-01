@@ -106,7 +106,8 @@ The pages on this site follow the same organization as the
 | [System and services](/system-and-services) | zram, network, shell, terminal, services, logging, memory |
 | [Packages](/packages) | Package versions and the signed `.apk` repository |
 | [Verification](/verification) | Tested paths, evidence and the render-node requirement |
-| [Troubleshooting](/troubleshooting) | Known errors, fixes and FAQ |
+| [Troubleshooting](/troubleshooting) | Known errors and fixes |
+| [FAQ](/faq) | Wallpaper, keyboard layout, audio switch, logging, updates |
 | [Repository and packages](/repository-and-packages) | Layout, finding packages, site, CI build, signing |
 | [Credits](/credits) | Upstream projects and license |
 

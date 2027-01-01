@@ -50,3 +50,5 @@ after signing and the refresh hook deletes it again on every kernel update. It
 is a duplicate of the kernel inside the UKI, and on an unencrypted partition it
 is kernel bytes in the clear — besides making `sbctl verify` report
 `✗ /boot/vmlinuz-<kver> is not signed` forever.
+
+See also the [FAQ](FAQ) for common tasks such as changing the wallpaper, keyboard layout and audio.

@@ -91,5 +91,9 @@ previous stack (`MOJITO`, `WAWA`, `SWIV`, `CHUM`, `WALLUST`, `SCREENLOCK`,
 GPU now) are recognised and ignored with a warning, so an old file still
 installs.
 
+* `SYSLOG=yes` is the default: `syslog-ng` is enabled and daemon messages go
+  to `/var/log/messages`. `SYSLOG=no` leaves it disabled (recommended to keep
+  it on so compositor and launcher failures are visible).
+
 Other flags: `-l FILE` (log), `-t DIR` (target mountpoint), `-c` (check only,
 nothing is written), `-y` (skip the final confirmation), `-h`.

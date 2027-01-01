@@ -113,7 +113,7 @@ PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performa
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
 SSHD="yes"                   # yes = enable sshd
-SYSLOG="no"                  # yes = enable syslog-ng (/var/log/messages)
+SYSLOG="yes"                 # yes = enable syslog-ng (/var/log/messages); default/recommended
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
 # session-lock client for super+Escape. hyprlock is what was asked for, but
@@ -824,7 +824,7 @@ EOF
 
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
-    yesno "syslog-ng (write /var/log/messages)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
+    yesno "syslog-ng (write /var/log/messages; recommended)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
     yesno "wireguard-tools + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
     if [ "$NETSTACK" = networkmanager ]; then
         menu "NetworkManager wifi" "Which wifi backend for NetworkManager?" "$NM_WIFI" \
@@ -1354,9 +1354,8 @@ package_list() {
     [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools openresolv"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # the wallpaper is not a package any more: charawc draws it
-    # installed but not enabled: the services are off by default (see
-    # configure_base), so logs stay on the console and the clock is left alone.
-    # Both are one "dinitctl enable" away if you want them.
+    # syslog-ng is enabled by default in configure_base; chrony stays off by
+    # default (one "dinitctl enable chrony" away) since the clock syncs at boot.
     _pkgs="$_pkgs syslog-ng chrony"
     # the dinit service is its own package: without openssh-dinit, `openssh`
     # lands but nothing on the boot target starts it, and the enable step below
@@ -1589,15 +1588,16 @@ EOF
     # dinit: enabling a service means linking it into /etc/dinit.d/boot.d
     _svc_dir="$TARGET/etc/dinit.d/boot.d"
     mkdir -p "$_svc_dir"
-    # syslog-ng and chrony are installed but deliberately NOT enabled: on this
-    # stack nothing needs a log daemon (the launcher falls back to
-    # $XDG_RUNTIME_DIR/charawc.log when /dev/log is missing) and the clock is not worth
-    # 7 MB of RSS. Enable them with "dinitctl enable syslog-ng|chrony".
+    # syslog-ng is enabled by default and recommended: the compositor, its
+    # launcher and dinit write their messages to /var/log/messages, which is
+    # what makes a failed session explainable; SYSLOG=no turns it off. chrony
+    # remains disabled -- the clock is not worth 7 MB of RSS. Enable it with
+    # "dinitctl enable chrony".
     if [ "$SYSLOG" = yes ]; then
         enable_service syslog-ng
         info "syslog-ng enabled, logs in /var/log/messages"
     else
-        info "syslog-ng left disabled (SYSLOG=yes to enable it)"
+        info "syslog-ng left disabled (SYSLOG=no was requested; SYSLOG=yes to enable it)"
     fi
     info "chrony left disabled (dinitctl enable chrony)"
     # Nothing to disable for removable media: "devmon" on Chimera is NOT an

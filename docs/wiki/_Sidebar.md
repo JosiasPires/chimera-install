@@ -9,6 +9,7 @@
 * [System and services](System-and-services)
 * [Verification](Verification)
 * [Troubleshooting](Troubleshooting)
+* [FAQ](FAQ)
 * [Repository and packages](Repository-and-packages)
 * [Credits](Credits)
 

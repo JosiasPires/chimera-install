@@ -96,6 +96,7 @@ Detailed documentation is organized in the
 | [System and services](https://github.com/JosiasPires/chimera-install/wiki/System-and-services) | zram, network, shell, terminal, services, logging, memory |
 | [Verification](https://github.com/JosiasPires/chimera-install/wiki/Verification) | Tested paths and the render-node requirement |
 | [Troubleshooting](https://github.com/JosiasPires/chimera-install/wiki/Troubleshooting) | Known errors and fixes |
+| [FAQ](https://github.com/JosiasPires/chimera-install/wiki/FAQ) | Common tasks: wallpaper, keyboard layout, audio, logging, updates |
 | [Repository and packages](https://github.com/JosiasPires/chimera-install/wiki/Repository-and-packages) | Layout, finding packages, site, CI build, signing |
 | [Credits](https://github.com/JosiasPires/chimera-install/wiki/Credits) | Upstream projects and license |
 

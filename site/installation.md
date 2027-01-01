@@ -93,10 +93,10 @@ sh chimera-install.sh -c
 
 **Services**
 
-13. **sshd**, **syslog-ng** (`SYSLOG=yes` writes `/var/log/messages`; off by
-    default), wireguard-tools + openresolv (off by default) and the default
-    **editor**. Nothing here is a packaging question: the desktop comes from
-    `.apk` packages.
+13. **sshd**, **syslog-ng** (enabled by default; writes `/var/log/messages`;
+    `SYSLOG=no` disables it), wireguard-tools + openresolv (off by default) and
+    the default **editor**. Nothing here is a packaging question: the desktop
+    comes from `.apk` packages.
 
 A summary is shown before anything is written; `Abort` exits without touching
 the disk.
