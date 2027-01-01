@@ -784,7 +784,7 @@ identical warm cache), three runs each, PSS summed over the process tree:
 | | startup (first window) | PSS |
 | --- | --- | --- |
 | thunar 4.20 | 365 / 369 ms | 53.5 / 55.4 MiB |
-| luciole 0.1.0 (the stack now ships 1.0.0) | 345 / 347 ms | 222 / 226 MiB |
+| luciole 0.1.0 (the stack now ships 1.3.0) | 345 / 347 ms | 222 / 226 MiB |
 
 Cold first start: 821 ms (thunar) against 898 ms (luciole). Luciole is slightly
 faster to first window and much heavier in RAM **in this measurement**, and the
@@ -887,7 +887,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
 | tty1 autologin | verified: `boot.d/agetty` is enabled, so `autologin` actually starts a session (before, the unit was written but never linked in and the machine had no getty at all) |
-| `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 (the stack now ships 1.0.0) runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The package is the same one this stack ships |
+| `FILEMANAGER=luciole` | verified on an installed system, under the previous compositor: luciole 0.1.0 (the stack now ships 1.3.0) runs on musl (`[wayland] connected compositor=yes`, EGL 1.5, 185 MiB RSS), registers `org.freedesktop.FileManager1`, and `org.freedesktop.portal.FileChooser` answers `version 4` with `portals.conf` preferring luciole. The stack now ships 1.3.0, whose runtime check is pending |
 | `PREBUILT_REPO` custom overlay | verified with a local repository served over HTTP: `apk` appends `/<arch>` to the URL and the installer strips a trailing `/x86_64` (or `/aarch64`) itself, so both forms work; both a v2 (gzip) and a v3 (ADB) index are accepted |
 | full two-phase + Secure Boot cycle, unattended | verified end to end with `tools/qemu-test.py --sb --phase2`: phase 1 (11 min) enrols the keys and signs the temporary UKI, phase 2 builds booster (12.2 MB image), regenerates the UKI (25 MB, previous kept as `.prev`) and signs it, and the next boot goes `Boot0004 -> \EFI\Linux\chimera.efi` with booster unlocking LUKS — no initramfs-tools lines at all |
 | notifications | mako (Wayland-native, layer-shell) |
