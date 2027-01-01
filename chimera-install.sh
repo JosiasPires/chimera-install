@@ -4176,7 +4176,7 @@ EOLUA
 
     cat >>"$TARGET$_conf" <<'EOLUA'
         -- river-compatible core bindings (mod = Super)
-        { key = "mod+t", spawn = { "foot" } },
+        { key = "mod+t", spawn = { "footclient" } },
         { key = "mod+Return", action = "tile_promote" },
         { key = "mod+q", action = "close" },
         { key = "mod+shift+q", action = "quit" },
@@ -4286,8 +4286,9 @@ EOLUA
         done
         printf '    },\n\n'
         printf '    -- started with the session, stopped with it; `exec` runs again on every reload\n'
+        printf '    -- foot --server is the terminal server; the mod+t binding runs footclient\n'
         printf '    exec_once = {\n'
-        printf '        { "foot" },\n'
+        printf '        { "foot", "--server" },\n'
         [ "$NOTIFIER" != none ] && printf '        { "%s" },\n' "$NOTIFIER"
         [ "$CLIPHIST" = yes ] && printf '        { "wl-paste", "--watch", "cliphist", "store" },\n'
         printf '    },\n'
@@ -4345,7 +4346,7 @@ export XDG_RUNTIME_DIR
 CHARAWC_DRIVER=${CHARAWC_DRIVER:-@CHARAWC_DRIVER@}
 WLD_DRM_DRIVER=$CHARAWC_DRIVER
 export WLD_DRM_DRIVER
-export TERMINAL=foot
+export TERMINAL=footclient
 export MOZ_ENABLE_WAYLAND=1
 # Wayland/XKB layout chosen at install time (libxkbcommon reads these in
 # charaWC/neuswc, foot, GTK/Qt clients and swaylock). Override per session:
