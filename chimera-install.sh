@@ -1523,6 +1523,9 @@ keymap_xkb_defaults() {
 
 # libxkbcommon rejects the whole keymap when a variant does not exist for the
 # layout (for example us(us)); validate against xkeyboard-config when present.
+# The live image can lack xkeyboard-config (or its symbols tree) while the
+# target will have it, so missing files mean "cannot validate", not "invalid":
+# never clear a variant chosen in the wizard because the live data is absent.
 validate_xkb_target() {
     _xroot=$1
     _xdir="$_xroot/usr/share/X11/xkb/symbols"
@@ -1530,12 +1533,10 @@ validate_xkb_target() {
     case $XKBLAYOUT in
         ''|*,*) return 0 ;;
     esac
-    if [ ! -f "$_xdir/$XKBLAYOUT" ]; then
-        warn "XKB layout '$XKBLAYOUT' not found in xkeyboard-config; falling back to 'us'"
-        XKBLAYOUT=us
-        XKBVARIANT=""
-        return 0
-    fi
+    # No symbols file for this layout here: nothing to validate against.
+    # Leave XKBLAYOUT/XKBVARIANT untouched instead of falling back to us,
+    # which used to drop e.g. us(colemak) while running from the live ISO.
+    [ -f "$_xdir/$XKBLAYOUT" ] || return 0
     case $XKBVARIANT in
         ''|*[!a-zA-Z0-9_]*) return 0 ;;
     esac
@@ -3166,10 +3167,16 @@ if [ -f /usr/share/blesh/ble.sh ]; then
     . /usr/share/blesh/ble.sh --noattach
     bleopt complete_auto_history=1
     bleopt highlight_syntax=1
-    ble-attach
 fi
 
+# starship must be initialized before ble-attach: ble.sh 0.4 only picks up
+# the blehook PRECMD registration when it is already installed at attach time.
+# With ble-attach first, foot's shells showed the plain bash prompt instead.
 command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
+
+if [ -f /usr/share/blesh/ble.sh ]; then
+    ble-attach
+fi
 
 alias ls='ls --color=auto'
 alias ll='ls -lah'

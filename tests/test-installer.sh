@@ -257,7 +257,10 @@ if (
     tchroot() { :; }
     install_shell_extras >/dev/null 2>&1 &&
         [ -f "$TARGET/home/alucard/.bashrc" ] &&
-        [ ! -e "$TARGET/home/alucard/.bash_profile" ]
+        [ ! -e "$TARGET/home/alucard/.bash_profile" ] &&
+        _starship_line=$(grep -n 'starship init bash' "$TARGET/home/alucard/.bashrc" | cut -d: -f1) &&
+        _ble_line=$(grep -n '^[[:space:]]*ble-attach' "$TARGET/home/alucard/.bashrc" | cut -d: -f1) &&
+        [ -n "$_starship_line" ] && [ -n "$_ble_line" ] && [ "$_starship_line" -lt "$_ble_line" ]
 ); then
     ok "install_shell_extras skips .bash_profile with FDE=no"
 else
@@ -428,11 +431,21 @@ if (
     . "$_tmp/lib.sh"
     XKBLAYOUT=xx; XKBVARIANT=whatever
     validate_xkb_target "$_tmp/xkbroot" 2>/dev/null
-    [ "$XKBLAYOUT" = us ] && [ -z "$XKBVARIANT" ]
+    [ "$XKBLAYOUT" = xx ] && [ "$XKBVARIANT" = whatever ]
 ); then
-    ok "XKB validate: unknown layout falls back to us"
+    ok "XKB validate: missing layout file is left untouched"
 else
-    bad "XKB validate: unknown layout falls back to us"
+    bad "XKB validate: missing layout file is left untouched"
+fi
+if (
+    . "$_tmp/lib.sh"
+    XKBLAYOUT=us; XKBVARIANT=colemak
+    validate_xkb_target "$_tmp/no-xkb-root" 2>/dev/null
+    [ "$XKBLAYOUT" = us ] && [ "$XKBVARIANT" = colemak ]
+); then
+    ok "XKB validate: absent xkeyboard-config keeps layout and variant"
+else
+    bad "XKB validate: absent xkeyboard-config keeps layout and variant"
 fi
 
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
