@@ -23,7 +23,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+l`); wallust regenerated its config; it needs `ext-session-lock-v1`, which neuswc (`libswc`) implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
 | the package repository | verified end to end: CI builds every template in `cports/extra` (`booster`, `neuwld`, `neuswc`, `charawc`, `wallust`, `luciole`) and publishes a signed index at `/apk/extra/x86_64`; an install pulls `neuwld neuswc charawc` from it (plus `luciole` and `wallust` when selected) and records them in the apk database. `mako`, `rofi`, `grim`, `slurp` and `swaylock` come from Chimera's own repositories |
-| `SYSLOG=yes` | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
+| `SYSLOG=yes` (default) | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
 | kernel pruning | verified with a real kernel: `apk add linux-lts` builds the booster image and rebuilds both UKIs, `apk del linux-lts` logs `Pruning obsolete kernel`, deletes that kernel's booster image, config and initrd, and rebuilds the UKIs back to the running kernel |
 | no raw kernel on the ESP | verified: `/boot/vmlinuz-<kver>` is removed after signing (the UKI embeds it), so `sbctl verify` is clean and the ESP holds no duplicated kernel bytes |
 | tty1 autologin | verified: `boot.d/agetty` is enabled, so `autologin` actually starts a session (before, the unit was written but never linked in and the machine had no getty at all) |
@@ -102,7 +102,7 @@ with `virglrenderer` on the host (the device cannot be hotplugged: `Device
 | desktop | charawc + charabar, rofi, emoji picker, cliphist picker, thunar, foot, librewolf; bar config follows waybar layout/colours; `charawc -C` accepts the generated config with XKB layout/variant |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
 | `LOCKER=swaylock` | the package installs and the binding is written (`super+l`); wallust regenerated the swaylock config from a test wallpaper; locking a session end to end was not tested |
-| `SYSLOG=yes` | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
+| `SYSLOG=yes` (default) | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
 | `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; charawc under 20 MB RSS |
 | amdgpu compute blend | on the Renoir/gfx90c backend: `blend_region` and `blend_scaled` compute shaders are on by default (128x128 minimum) and `WLD_AMDGPU_COMPUTE=0` disables them; 5x s2idle and 5x deep suspend/resume plus VT switches with the compute path on, translucent pixels checked before/after and no GPU faults/resets in `dmesg` |

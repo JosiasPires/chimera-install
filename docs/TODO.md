@@ -176,10 +176,11 @@ assinatura e o boot morreria no firmware.
 **Papel de parede**: `wawa` (nativo da stack); `wbg` exigia patch e ficou como
 alternativa histórica.
 
-**Log**: `syslog-ng` vem do `base-full` e fica desligado; `SYSLOG=yes` liga e
-escreve em `/var/log/messages`. Sem ele, o que loga em `/dev/log` (o
-`swc-launch`, por exemplo) perde a mensagem — foi assim que uma falha de
-compositor ficou sem explicação por uma sessão inteira.
+**Log**: `syslog-ng` vem do `base-full` e fica **ligado por padrão**
+(`SYSLOG=yes`, recomendado): escreve em `/var/log/messages`. Sem ele, o que loga
+em `/dev/log` (o `swc-launch`, por exemplo) perde a mensagem — foi assim que uma
+falha de compositor ficou sem explicação por uma sessão inteira. Use
+`SYSLOG=no` para desligar.
 
 **Tamanho em disco não é objetivo.** O número que motivou o projeto era RAM em
 idle, mal interpretado por um tempo como tamanho instalado. `LEAN`, `LIGHT` e

@@ -58,6 +58,10 @@ NETSTACK=iwd
 DESKTOP=yes
 ```
 
+* `SYSLOG=yes` is the default: `syslog-ng` is enabled and daemon messages go
+  to `/var/log/messages`. `SYSLOG=no` leaves it disabled (recommended to keep
+  it on so compositor and launcher failures are visible).
+
 Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
 only), `-h`.
 

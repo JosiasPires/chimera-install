@@ -47,6 +47,7 @@ export default defineConfig({
           { text: "Packages", link: "/packages" },
           { text: "Verification", link: "/verification" },
           { text: "Troubleshooting", link: "/troubleshooting" },
+          { text: "FAQ", link: "/faq" },
           {
             text: "Repository and packages",
             link: "/repository-and-packages",

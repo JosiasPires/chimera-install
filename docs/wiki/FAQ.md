@@ -1,0 +1,294 @@
+# FAQ
+
+## How do I change the wallpaper (or add one I skipped in the wizard)?
+
+The compositor draws the wallpaper itself from `~/.config/charawc/config.lua`.
+If you answered **no** to "Download a default wallpaper?", the generated
+configuration has no `wallpaper` block and the desktop uses a solid background.
+Add one inside `appearance`:
+
+```lua
+appearance = {
+    -- ... the rest of your appearance settings ...
+
+    wallpaper = {
+        path = "~/Pictures/wallpaper.png",
+        mode = "fill", -- fill | fit | center
+        background = os.getenv("WALLUST_BAR_BACKGROUND") or "#282828",
+    },
+},
+```
+
+To change an existing wallpaper, edit `path`. To use a solid colour without an
+image, keep `wallpaper = { background = "#282828" }` and remove `path`.
+
+* The file must be a **PNG** (up to 64 MiB): charawc decodes it with `libspng`
+  and ignores JPEG/WebP files without failing the whole config. Convert with
+  `magick photo.jpg photo.png` or `ffmpeg -i photo.jpg photo.png` if needed.
+* Validate and reload with:
+
+  ```sh
+  charawc -C -c ~/.config/charawc/config.lua
+  ```
+
+  then press `super+shift+r`. An invalid config is refused and the running
+  config stays active; check `~/.config/charawc/log/charawc.log` for errors.
+* Regenerate the palette from the new image:
+
+  ```sh
+  wallust run ~/Pictures/wallpaper.png
+  ```
+
+  This updates foot (`~/.config/foot/colors.ini`), rofi
+  (`~/.config/rofi/colors.rasi`), mako (`~/.config/mako/colors`), luciole
+  (`~/.config/luciole/colors.toml`, watched live) and swaylock
+  (`~/.config/swaylock/config`), as well as
+  `~/.config/charawc/wallust.env`.
+* `~/start-charawc.sh` runs `wallust` at every login on the first `*.png` in
+  `/usr/share/backgrounds/`. Either put the chosen PNG there (replacing
+  `bacher-erloest.png` or keeping it as the only PNG), or edit the `_wp=$(ls
+  /usr/share/backgrounds/*.png ...)` line in the launcher to point at your
+  file. Otherwise the palette can follow a different image at the next login.
+* The bar and ring colours are read from the environment when charawc starts;
+  after changing the palette, log out and back in (or restart the session) for
+  `charabar` and the rings to pick up the new colours. foot, rofi, mako, luciole
+  and swaylock pick them up sooner.
+
+## How do I change the keyboard layout?
+
+There are two independent layouts:
+
+* **Console/TTY:** `KEYMAP` in the answer file (for example `br-abnt2`),
+  written to `/etc/default/keyboard` and `/etc/vconsole.conf` (Booster reads
+  the latter for the LUKS prompt).
+* **Wayland/charawc:** `XKBLAYOUT` and `XKBVARIANT` in the answer file. When
+  left empty they are derived from the console `KEYMAP` (`br-abnt2` →
+  `br abnt2`, `us-intl` → `us intl`, `uk` → `gb`). They are written to
+  `/etc/default/keyboard` and exported as `XKB_DEFAULT_LAYOUT` /
+  `XKB_DEFAULT_VARIANT` in `~/start-charawc.sh`.
+
+charawc has **no runtime layout switch** (there is no `setxkbmap` or group
+toggle): the neuswc seat builds one libxkbcommon keymap at startup. To change
+the Wayland layout:
+
+* Permanently: edit `~/start-charawc.sh`; it exports
+  `XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-us}` and
+  `XKB_DEFAULT_VARIANT=${XKB_DEFAULT_VARIANT:-colemak}` with the installed
+  defaults at the end, so change those values (or reinstall with another
+  answer file).
+* For one session (for example to play a game in qwerty): stop the session and
+  start it with overrides:
+
+  ```sh
+  XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=basic ~/start-charawc.sh
+  ```
+
+  `basic` is the plain qwerty variant of `us`. Passing an empty
+  `XKB_DEFAULT_VARIANT=` does not override an installed variant because the
+  launcher uses `${XKB_DEFAULT_VARIANT:-colemak}`; use `basic` explicitly.
+  Start `~/start-charawc.sh` without the overrides to return to the installed
+  layout.
+* The console layout (`KEYMAP`) does not change when you only override the
+  Wayland variables, and vice versa.
+
+## What is `~/bin/audio` and how do I turn audio off?
+
+The installer writes `~/bin/audio` (not `/bin/audio`). Audio keeps the
+distribution default: `pipewire`, `wireplumber` and `pipewire-pulse` start at
+login. The script is only a session switch:
+
+```sh
+~/bin/audio status   # show the audio processes and /dev/snd
+~/bin/audio off      # stop pipewire-pulse, wireplumber and pipewire
+~/bin/audio on       # start them again if they are not running
+```
+
+`off` lasts for the current session; the services start again at the next
+login. `on` writes the process logs to `/tmp/pipewire.log`,
+`/tmp/wireplumber.log` and `/tmp/pipewire-pulse.log`.
+
+## Which keys control volume, brightness and media?
+
+The generated charawc config binds the media keys to:
+
+* `pamixer` — `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`,
+  `XF86AudioMute`; volume changes signal `charabar` with `SIGUSR1` so the bar
+  updates.
+* `brightnessctl` — `XF86MonBrightnessUp`, `XF86MonBrightnessDown`.
+* `playerctl` — `XF86AudioPlay`, `XF86AudioPrev`, `XF86AudioNext`.
+
+Install the tools you want (`doas apk add pamixer brightnessctl playerctl`) if
+they are not present; the compositor key bindings are already written.
+
+## How do I lock the screen?
+
+`super+l` locks through `swaylock` (`LOCKER=swaylock` in the answer file). The
+configuration is generated in `~/.config/swaylock/config` from the wallust
+palette and the current wallpaper. Unlock with your user password. If
+`swaylock` is not installed, select `LOCKER=swaylock` or install it manually;
+the binding is present in the generated `config.lua`.
+
+## How do I take screenshots?
+
+* `super+p` — select an area with `slurp` and capture it with `grim`.
+* `Print` — capture the whole output with `grim`.
+
+Both are small scripts in `~/.local/bin` (written when `SCREENSHOT=grim`).
+
+## Where do logs go, and how do I disable syslog-ng?
+
+`syslog-ng` is **enabled by default** and recommended, so compositor,
+launcher and dinit messages land in `/var/log/messages`. Check it with:
+
+```sh
+dinitctl status syslog-ng
+tail -n 50 /var/log/messages
+```
+
+To disable it, answer `SYSLOG=no` in the wizard/answer file, or on an installed
+system:
+
+```sh
+doas dinitctl disable syslog-ng
+doas dinitctl stop syslog-ng
+```
+
+To turn it back on: `doas dinitctl enable syslog-ng` (and `start` if it is not
+running yet). The compositor's own log is always kept at
+`~/.config/charawc/log/charawc.log`.
+
+## How do I update packages and the kernel?
+
+```sh
+doas apk update
+doas apk upgrade
+```
+
+Chimera's `base-kernel` trigger runs `/etc/kernel.d/60-uki`, which calls
+`/usr/local/sbin/chimera-kernel-refresh`: it rebuilds the Booster initramfs and
+the UKI (or the bootloader entry) for the new kernel automatically. If you want
+to force a rebuild by hand:
+
+```sh
+doas chimera-kernel-refresh --force
+```
+
+Installing or removing a kernel (`doas apk add linux-lts`, `doas apk del
+linux-lts`) also rebuilds the needed images and prunes the artifacts of removed
+kernels.
+
+## How do I start a program at login?
+
+Put it in `exec_once` inside `~/.config/charawc/config.lua`:
+
+```lua
+exec_once = {
+    { "mako" },
+    { "some-program", "--flag" },
+},
+```
+
+The compositor starts those programs itself, keeps them across a reload and
+stops them when it exits. There is no `autostart.sh` and the launcher only owns
+the compositor.
+
+## Why no bootloader? Why sbctl instead of ukify? Why booster?
+
+See the notes below; they answer the design questions that come up most often.
+
+### Why no bootloader?
+
+With EFISTUB the firmware loads one file from the ESP and the kernel unlocks the
+root itself, so **nothing that decides what boots sits outside the encrypted
+container**. A GRUB or systemd-boot setup needs an unencrypted `/boot` with
+kernel and initramfs in the clear, and a bootloader that pins a config file.
+Direct UKI boot also skips a whole program in the boot path — 8.5 s to a login
+prompt, passphrase included.
+
+The trade-off is real: no menu, no falling back to an older kernel at boot time,
+and the firmware entry has to be correct. `BOOT_FALLBACK=yes` keeps a second
+initramfs-tools based image and a rescue UKI for that reason, and `uki` /
+`systemd-boot` / `grub` remain available if you want the menu.
+
+### Why is the UKI signed with sbctl instead of ukify?
+
+`ukify` signs by calling `sbsign`, and Chimera packages neither `sbsigntools`
+nor `sbsign`. Any `--secureboot-*` argument makes it fail with
+
+```
+ValueError: sbsign, required for signing, is not installed
+```
+
+So the image is built unsigned and signed afterwards with `sbctl`, which does
+its own PE signing. The same happens in the kernel hook: a kernel update that
+produced an unsigned UKI would brick the boot on a Secure Boot machine.
+
+### Why booster and not initramfs-tools?
+
+booster is a single Go binary that builds a 12 MB image with only the modules the
+machine needs (it reads `/etc/booster.yaml`), against 65 MB for initramfs-tools.
+It also handles LUKS2 with argon2id natively. The cost is one more package to
+install — it comes from this project's `.apk`, and is compiled from source only
+when the overlay does not carry it, or in the second stage of `TWO_PHASE=yes` —
+and the fact that it is newer than the Debian tooling everyone knows.
+
+### Why elogind if the compositor does not need it?
+
+`swc-launch` is setuid and opens the DRM and input devices itself, so a session
+manager is not needed to draw pixels. It is needed for everything around them:
+`/run/user/<uid>`, the session bus, polkit, pipewire audio, notifications and
+gvfs mounting. Without elogind those exist only while the compositor happens to
+create them, and an application that asks for them gets nothing.
+
+### Can I use it on a machine that already boots another distro?
+
+Not with this installer: it erases the target disk. For a dual-boot setup you
+would install the UKI into an existing ESP and add the firmware entry yourself
+(`efibootmgr`), which is out of scope here.
+
+### Do I need xdg-desktop-portal? Which backends?
+
+Only if something asks for it. On this stack the reason is the **file dialog**:
+applications that use the `org.freedesktop.portal.FileChooser` interface get a
+dialog from whichever backend the portal picks, and luciole ships one
+(`/usr/share/xdg-desktop-portal/portals/luciole.portal`, D-Bus name
+`org.freedesktop.impl.portal.desktop.luciole`).
+
+The pieces are independent:
+
+- **`xdg-desktop-portal`** — the daemon. D-Bus activated, no service to enable.
+  Without it, nothing routes the request.
+- **a backend with `FileChooser`** — `luciole` (this project) or
+  `xdg-desktop-portal-gtk`.
+- **`~/.config/xdg-desktop-portal/portals.conf`** — the choice. Both backends
+  claim `FileChooser`, and with no configuration file the portal has no
+  preference at all.
+
+```ini
+[preferred]
+default=gtk
+org.freedesktop.impl.portal.FileChooser=luciole;gtk
+```
+
+`xdg-desktop-portal-gtk` is worth installing even when luciole is the picker: it
+is the catch-all for everything else, and its `.portal` file declares
+`AppChooser`, `Print`, `Notification`, `Inhibit`, `Access`, `Account`, `Email`,
+`DynamicLauncher`, `Lockdown` and `Settings`. `Settings` is what lets a browser
+follow the colour scheme; without a backend, an app that asks for it silently
+falls back to its own defaults.
+
+`wlr-screencopy` **is** implemented by neuswc (`zwlr_screencopy_manager_v1` is
+exported by `libswc.so`), which is what makes `grim` work: `super+p` selects an
+area with `slurp` and `Print` grabs the whole output. Screen *sharing* through
+the portal is a separate question — it needs `xdg-desktop-portal-wlr` as the
+`ScreenCast` backend, which this project does not install.
+
+To see what an installation actually has:
+
+```sh
+grep -h '^Interfaces=' /usr/share/xdg-desktop-portal/portals/*.portal
+```
+
+and to see whether the running portal answers for an interface, ask it through
+D-Bus (`busctl --user introspect org.freedesktop.portal.Desktop
+/org/freedesktop/portal/desktop`).

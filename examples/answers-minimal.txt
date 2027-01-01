@@ -21,4 +21,4 @@ USER_SHELL=/bin/bash
 NETSTACK=iwd
 DESKTOP=no
 SSHD=no
-SYSLOG=no
+SYSLOG=yes

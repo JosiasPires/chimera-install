@@ -55,12 +55,12 @@ cache). There is no disk swap partition, in any configuration.
 
 ## Services, logging and memory
 
-**Logging is opt-in.** `syslog-ng` ships with `base-full` but is left disabled;
-`SYSLOG=yes` enables it and daemons write to `/var/log/messages`. Off is the
-default because nothing here needs a log daemon, but note the cost of that
-choice: anything that logs through `/dev/log` (swc-launch, for one) loses its
-messages, which is exactly how a compositor failure went unexplained for a whole
-session. `SYSLOG=yes` is the switch when debugging.
+**Logging is enabled by default and recommended.** `syslog-ng` ships with
+`base-full` and is enabled on every install, so daemons (including swc-launch
+and the compositor launcher) write to `/var/log/messages`; without it anything
+that logs through `/dev/log` loses its messages, which is exactly how a
+compositor failure went unexplained for a whole session. Answer `SYSLOG=no` (or
+`doas dinitctl disable syslog-ng`) to turn it off.
 
 **chrony** stays disabled (`dinitctl enable chrony` to change that); the clock is
 not worth 7 MB of RSS on a machine that syncs at boot anyway.
