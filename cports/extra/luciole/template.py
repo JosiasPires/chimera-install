@@ -10,11 +10,11 @@
 # prepare() adds a small compatibility header, the same way the project would
 # have to for any libc++ port.
 pkgname = "luciole"
-pkgver = "1.0.0_git20261204"
+pkgver = "1.3.0"
 pkgrel = 0
 build_style = "meson"
-# upstream defaults to werror=true; a different compiler than they test with is
-# not a reason to refuse to build the package
+# 1.3.0 already defaults werror=false for packagers; keep it explicit so a
+# warning from a different compiler/toolchain does not become a build failure
 configure_args = ["-Dwerror=false", "-Dtests=disabled", "-Dbenchmarks=false"]
 hostmakedepends = [
     "meson",
@@ -65,17 +65,17 @@ depends = [
 pkgdesc = "Native Wayland file manager"
 license = "MIT"
 url = "https://github.com/noctalia-dev/luciole"
-_commit = "be890a1fcc136f55942b5d1858969f525a1ad00d"
+_commit = "36ce1a3913c47397f4da41cc68fe0b720d3ade15"
 source = f"{url}/archive/{_commit}.tar.gz"
-sha256 = "65b6235d9dd222ac66b259b76fda344985685d4b1565890554894e0a4c7ac8d8"
+sha256 = "9002677721b2b3e52ac9fde7bfe6a267b135c6c98cba0c07cebf800421e2f56d"
 
 
 def prepare(self):
     # Chimera's stb package installs the headers flat in /usr/include
-    # (stb_image_resize2.h); upstream expects the checkout layout with an stb/
-    # prefix. Flatten every reference instead of shipping a private copy, and
-    # swap the two C++23 facilities libc++ lacks for the compat types in files/.
-    _stb = "stb/stb_image_resize2.h"
+    # (stb_image_resize2.h, stb_image_write.h); upstream expects the checkout
+    # layout with an stb/ prefix. Flatten every reference instead of shipping a
+    # private copy, and swap the two C++23 facilities libc++ lacks for the
+    # compat types in files/.
     for _p in self.cwd.rglob("*"):
         if _p.suffix in (".cpp", ".h", ".hpp", ".cc"):
             _t = _p.read_text()
@@ -105,9 +105,11 @@ def prepare(self):
             if _n != _t:
                 _p.write_text(_n)
         elif _p.name == "meson.build":
+            # v1.3.0 also checks stb/stb_image_write.h in lib/meson.build
             _t = _p.read_text()
-            if _stb in _t:
-                _p.write_text(_t.replace(_stb, "stb_image_resize2.h"))
+            _n = _t.replace("stb/stb_image", "stb_image")
+            if _n != _t:
+                _p.write_text(_n)
 
     # libc++ answers errc::not_supported (ENOTSUP, 95) from
     # std::filesystem::equivalent() when either path does not exist, where
@@ -121,8 +123,7 @@ def prepare(self):
     _src = _settings.read_text()
     _from = (
         "        if (aliasError && aliasError != std::errc::no_such_file_or_directory) {\n"
-        '          return std::unexpected(std::format("cannot inspect base configuration: {}", '
-        "aliasError.message()));\n"
+        '          return std::unexpected(std::format("cannot inspect base configuration: {}", aliasError.message()));\n'
         "        }"
     )
     _to = (
