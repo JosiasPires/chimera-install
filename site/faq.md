@@ -120,7 +120,8 @@ The generated charawc config binds the media keys to:
   `wpctl set-volume @DEFAULT_SINK@ 5%-`, `wpctl set-mute @DEFAULT_SINK@
   toggle`); there is no `pamixer` package in Chimera. Each volume binding also
   signals `charabar` with `SIGUSR1` so the bar updates.
-* `brightnessctl` — `XF86MonBrightnessUp`, `XF86MonBrightnessDown`.
+* `brightnessctl` — `XF86MonBrightnessUp`, `XF86MonBrightnessDown`; these
+  also signal `charabar` with `SIGUSR1` so the brightness reading refreshes.
 * `playerctl` — `XF86AudioPlay`, `XF86AudioPrev`, `XF86AudioNext`.
 
 The wizard also asks about `pipemixer`, a terminal PipeWire volume mixer
@@ -128,6 +129,21 @@ The wizard also asks about `pipemixer`, a terminal PipeWire volume mixer
 pavucontrol-like TUI. Install `brightnessctl`/`playerctl` if you want those
 keys (`doas apk add brightnessctl playerctl`); the bindings are already
 written.
+
+## What do the bar modules show?
+
+* `network`: `W<n>` on wifi, where `<n>` is the link quality (0–100) from
+  `/proc/net/wireless`; `E` on ethernet; `---` when offline. It follows the
+  default-route interface, not just the first interface that is up.
+* `volume`: `V<percent>` (or `Muted`).
+* `battery`: `<percent>%` plus `↑` while charging or `↓` while discharging.
+* `brightness`: `B<percent>` from `/sys/class/backlight`.
+* The focused workspace is marked with an accent underline.
+
+The touchpad has tap-to-click and natural (inverse) scrolling enabled by
+default. To turn either off for a session, export
+`CHARAWC_TOUCHPAD_TAP_TO_CLICK=0` or `CHARAWC_TOUCHPAD_NATURAL_SCROLL=0`
+before `~/start-charawc.sh` (or add it to that script).
 
 ## How do I lock the screen?
 

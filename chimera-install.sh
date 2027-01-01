@@ -4194,8 +4194,8 @@ EOLUA
     -- restarts with the session, given the values it validated here
     -- charabar: closest match to the waybar layout (clock left, tags centre,
     -- status right), same font, height, colours and per-module spacing; colours
-    -- come from wallust via start-charawc.sh and fall back to gruvbox.  charabar
-    -- has no tray, temperature or battery module yet (those live in waybar).
+    -- come from wallust via start-charawc.sh and fall back to gruvbox.
+    -- (no tray/temperature modules yet)
     bar = {
         enabled = true,
         position = "top",
@@ -4212,12 +4212,16 @@ EOLUA
         modules = {
             left = { "clock" },
             center = { "workspaces" },
-            right = { "network", "volume" },
+            right = { "battery", "network", "volume", "brightness" },
         },
         clock = { format = "%H:%M, %d/%m/%Y", interval = 30 },
         workspaces = { count = 9, format = "%n" },
-        network = { format_online = "%i", format_offline = "---", interval = 5 },
-        volume = { format = "vol %p%", format_muted = "Muted", interval = 0 },
+        -- W<quality> on wifi, E on ethernet, --- when offline
+        network = { format_wifi = "W%q", format_ethernet = "E", format_offline = "---", interval = 5 },
+        -- percentage, plus ↑ charging / ↓ discharging (%a)
+        battery = { format = "%p%%a", interval = 10 },
+        volume = { format = "V%p", format_muted = "Muted", interval = 0 },
+        brightness = { format = "B%p", interval = 2 },
     },
 
     -- charaWC floats by default; this desktop tiles. gaps are real insets and
@@ -4292,8 +4296,8 @@ EOLUA
         { key = "XF86AudioRaiseVolume", spawn = { "sh", "-c", "wpctl set-volume @DEFAULT_SINK@ 5%+; pkill -USR1 -x charabar 2>/dev/null" } },
         { key = "XF86AudioLowerVolume", spawn = { "sh", "-c", "wpctl set-volume @DEFAULT_SINK@ 5%-; pkill -USR1 -x charabar 2>/dev/null" } },
         { key = "XF86AudioMute", spawn = { "sh", "-c", "wpctl set-mute @DEFAULT_SINK@ toggle; pkill -USR1 -x charabar 2>/dev/null" } },
-        { key = "XF86MonBrightnessUp", spawn = { "brightnessctl", "set", "+5%" } },
-        { key = "XF86MonBrightnessDown", spawn = { "brightnessctl", "set", "5%-" } },
+        { key = "XF86MonBrightnessUp", spawn = { "sh", "-c", "brightnessctl set +5%; pkill -USR1 -x charabar 2>/dev/null" } },
+        { key = "XF86MonBrightnessDown", spawn = { "sh", "-c", "brightnessctl set 5%-; pkill -USR1 -x charabar 2>/dev/null" } },
         { key = "XF86AudioPlay", spawn = { "playerctl", "play-pause" } },
         { key = "XF86AudioMedia", spawn = { "playerctl", "play-pause" } },
         { key = "XF86AudioPrev", spawn = { "playerctl", "previous" } },
@@ -4643,7 +4647,7 @@ EOW
 alpha=1.0
 background={{ background | strip }}
 foreground={{ foreground | strip }}
-cursor={{ foreground | strip }} {{ background | strip }}
+cursor={{ background | strip }} {{ foreground | strip }}
 regular0={{ color0 | strip }}
 regular1={{ color1 | strip }}
 regular2={{ color2 | strip }}
@@ -4667,7 +4671,7 @@ bright7={{ color15 | strip }}
 alpha=1.0
 background={{ background | strip }}
 foreground={{ foreground | strip }}
-cursor={{ foreground | strip }} {{ background | strip }}
+cursor={{ background | strip }} {{ foreground | strip }}
 regular0={{ color0 | strip }}
 regular1={{ color1 | strip }}
 regular2={{ color2 | strip }}
@@ -4817,7 +4821,7 @@ EOF
 [colors-dark]
 background=282828
 foreground=d4be98
-cursor=d4be98 282828
+cursor=282828 d4be98
 regular0=282828
 regular1=ea6962
 regular2=a9b665
@@ -4838,7 +4842,7 @@ bright7=ddc7a1
 [colors-light]
 background=282828
 foreground=d4be98
-cursor=d4be98 282828
+cursor=282828 d4be98
 regular0=282828
 regular1=ea6962
 regular2=a9b665
