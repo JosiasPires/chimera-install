@@ -27,7 +27,7 @@ USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
-SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG NM_WIFI EDITOR
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER NM_WIFI EDITOR
 EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 XKBLAYOUT XKBVARIANT CLIPHIST
 ```
@@ -61,6 +61,9 @@ DESKTOP=yes
 * `SYSLOG=yes` is the default: `syslog-ng` is enabled and daemon messages go
   to `/var/log/messages`. `SYSLOG=no` leaves it disabled (recommended to keep
   it on so compositor and launcher failures are visible).
+* `PIPEMIXER=yes` (default) installs `pipemixer`, a TUI PipeWire volume
+  control (run `pipemixer` inside a terminal). Volume media keys use `wpctl`
+  from wireplumber, not `pamixer` (which Chimera does not package).
 
 Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
 only), `-h`.

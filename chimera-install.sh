@@ -110,6 +110,7 @@ ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 CLIPHIST="yes"            # cliphist + rofi picker on super+v (needs ROFI=yes)
 BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
+PIPEMIXER="yes"           # yes = pipemixer TUI PipeWire volume control
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
 SSHD="yes"                   # yes = enable sshd
@@ -409,7 +410,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
-            SPACEMONO|EXTRAS_URL|PPD|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
+            SPACEMONO|EXTRAS_URL|PPD|PIPEMIXER|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
             XKBLAYOUT|XKBVARIANT| \
             PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE|CHARAWC_DRIVER)
@@ -449,6 +450,9 @@ umount chroot cryptsetup openssl fsck.fat"
     for c in $_need; do
         have "$c" || die "required command missing: $c (apk add dosfstools util-linux-mkfs util-linux-uuid-progs openssl3 cryptsetup)"
     done
+    if ! have curl && ! have fetch; then
+        die "neither curl nor fetch is available; cannot download the repository key"
+    fi
 
     if [ -d /run/live ]; then
         info "live media detected"
@@ -771,6 +775,7 @@ EOF
     msg "Shell: bash, with ble.sh (line editor) and starship (prompt)"
     yesno "Install ble.sh (bash line editor)?" "$BLE" && BLE=yes || BLE=no
     yesno "Install starship (prompt)?" "$STARSHIP" && STARSHIP=yes || STARSHIP=no
+    yesno "Install pipemixer (TUI volume control for PipeWire)?" "$PIPEMIXER" && PIPEMIXER=yes || PIPEMIXER=no
 
     menu "File manager" "Install a graphical file manager?" "$FILEMANAGER" \
         "thunar|Thunar (GTK3, X11 stack)" \
@@ -845,7 +850,7 @@ EOF
 validate_config() {
     _bv=""
     for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
-              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD WLR_RANDR SSHD SYSLOG \
+              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER WLR_RANDR SSHD SYSLOG \
               PORTALS WIREGUARD TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
         eval "_bv=\${$_v}"
         case $_bv in
@@ -869,6 +874,9 @@ validate_config() {
     case $XKBVARIANT in
         *[!a-zA-Z0-9_+,-]*) die "XKBVARIANT is not a valid variant name: '$XKBVARIANT'" ;;
     esac
+    # if the live image carries xkeyboard-config, catch a bad pair before the
+    # wipe; configure_base repeats this against the target tree afterwards
+    [ -d /usr/share/X11/xkb/symbols ] && validate_xkb_target ""
     if [ "$CLIPHIST" = yes ]; then
         if [ "$DESKTOP" != yes ]; then
             CLIPHIST=no
@@ -967,6 +975,7 @@ network          : $NETSTACK
 wayland stack    : $DESKTOP
 charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/a" )
 file manager     : $FILEMANAGER
+pipemixer        : $( [ "$PIPEMIXER" = yes ] && echo installed || echo no )
 clipboard        : $( [ "$DESKTOP" = yes ] && [ "$CLIPHIST" = yes ] && echo cliphist || echo none )
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -1346,8 +1355,9 @@ package_list() {
         luciole) : ;;
     esac
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
-    # audio/brightness/media keys in config.lua
-    [ "$DESKTOP" = yes ] && _pkgs="$_pkgs pamixer brightnessctl playerctl"
+    # audio/brightness/media keys in config.lua: volume uses wpctl (wireplumber)
+    [ "$DESKTOP" = yes ] && _pkgs="$_pkgs brightnessctl playerctl"
+    [ "$PIPEMIXER" = yes ] && _pkgs="$_pkgs pipemixer"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
@@ -1511,6 +1521,30 @@ keymap_xkb_defaults() {
     esac
 }
 
+# libxkbcommon rejects the whole keymap when a variant does not exist for the
+# layout (for example us(us)); validate against xkeyboard-config when present.
+validate_xkb_target() {
+    _xroot=$1
+    _xdir="$_xroot/usr/share/X11/xkb/symbols"
+    [ -d "$_xdir" ] || return 0
+    case $XKBLAYOUT in
+        ''|*,*) return 0 ;;
+    esac
+    if [ ! -f "$_xdir/$XKBLAYOUT" ]; then
+        warn "XKB layout '$XKBLAYOUT' not found in xkeyboard-config; falling back to 'us'"
+        XKBLAYOUT=us
+        XKBVARIANT=""
+        return 0
+    fi
+    case $XKBVARIANT in
+        ''|*[!a-zA-Z0-9_]*) return 0 ;;
+    esac
+    if ! grep -qE "^[[:space:]]*xkb_symbols[[:space:]]+\"$XKBVARIANT\"" "$_xdir/$XKBLAYOUT"; then
+        warn "XKB variant '$XKBVARIANT' does not exist for layout '$XKBLAYOUT'; using the plain layout"
+        XKBVARIANT=""
+    fi
+}
+
 configure_base() {
     msg "Configuring hostname, timezone, keymap, locale, services"
 
@@ -1529,6 +1563,7 @@ EOF
     fi
     printf 'utc\n' >"$TARGET/etc/hwclock"
 
+    validate_xkb_target "$TARGET"
     # console keymap: console-setup uses /etc/default/keyboard
     cat >"$TARGET/etc/default/keyboard" <<EOF
 # written by chimera-install
@@ -2815,7 +2850,7 @@ prebuilt_check_key() {
     esac
     [ "${#PREBUILT_KEY_SHA256}" -eq 64 ] ||
         die "PREBUILT_KEY_SHA256 must be a sha256 hex digest (64 chars, got ${#PREBUILT_KEY_SHA256})"
-    _pkbase=$PREBUILT_REPO
+    _pkbase=${PREBUILT_REPO%/}
     # the repository lives at <site>/apk/<category>/<arch> and the keys at
     # <site>/apk/keys, so drop the last two path components
     _apkroot=$(printf '%s' "$_pkbase" | sed 's#/[^/]*/[^/]*$##')
@@ -2827,15 +2862,35 @@ prebuilt_check_key() {
         _kurl=$PREBUILT_KEY
     else
         # curl comes with the live image's package set; fetch (chimerautils)
-        # covers the case where only the base tools are there
+        # covers the case where only the base tools are there. Keep the real
+        # curl/fetch error: on real hardware this failed before the key check
+        # and the old message named neither network/DNS nor the clock.
+        _kerr=""
+        _errf=$(mktemp) || _errf=""
         if have curl; then
-            _kname=$(curl -fsSL "$_keys/NAME" 2>/dev/null | tr -d '\r' | head -1)
+            _kout=$(curl -fsSL --max-time 20 "$_keys/NAME" 2>"${_errf:-/dev/null}")
+            _krc=$?
+            if [ "$_krc" -ne 0 ]; then
+                _kerr="curl exit $_krc"
+                [ -n "$_errf" ] && [ -s "$_errf" ] &&
+                    _kerr="$_kerr: $(tr '\n' ' ' <"$_errf")"
+            fi
+            _kname=$(printf '%s' "$_kout" | tr -d '\r' | head -1)
         fi
         if [ -z "$_kname" ] && have fetch; then
-            _kname=$(fetch -qo - "$_keys/NAME" 2>/dev/null | tr -d '\r' | head -1)
+            _kout=$(fetch -qo - "$_keys/NAME" 2>"${_errf:-/dev/null}")
+            _krc=$?
+            if [ "$_krc" -ne 0 ]; then
+                _kerr="${_kerr:+$_kerr; }fetch exit $_krc"
+                [ -n "$_errf" ] && [ -s "$_errf" ] &&
+                    _kerr="$_kerr: $(tr '\n' ' ' <"$_errf")"
+            fi
+            _kname=$(printf '%s' "$_kout" | tr -d '\r' | head -1)
         fi
-        [ -n "$_kname" ] ||
-            die "could not read the repository key name from $_keys/NAME (set PREBUILT_KEY)"
+        [ -n "$_errf" ] && rm -f "$_errf"
+        if [ -z "$_kname" ]; then
+            die "could not read the repository key name from $_keys/NAME (${_kerr:-no curl/fetch response}); check network/DNS and the clock (date -u), or set PREBUILT_KEY"
+        fi
         _kurl="$_keys/$_kname"
     fi
     # the name becomes a path inside /usr/lib/apk/keys: never let it escape
@@ -2843,15 +2898,22 @@ prebuilt_check_key() {
         ''|*/*|.*) die "invalid repository key name: '$_kname'" ;;
     esac
     _kfile=$(mktemp) || die "mktemp failed"
+    _kerr=""
+    _errf=$(mktemp) || _errf=""
     if have curl; then
-        curl -fsSL -o "$_kfile" "$_kurl" 2>/dev/null || true
+        if ! curl -fsSL --max-time 30 -o "$_kfile" "$_kurl" 2>"${_errf:-/dev/null}"; then
+            _kerr="curl: $([ -n "$_errf" ] && tr '\n' ' ' <"$_errf")"
+        fi
     fi
     if [ ! -s "$_kfile" ] && have fetch; then
-        fetch -qo "$_kfile" "$_kurl" 2>/dev/null || true
+        if ! fetch -qo "$_kfile" "$_kurl" 2>"${_errf:-/dev/null}"; then
+            _kerr="${_kerr:+$_kerr; }fetch: $([ -n "$_errf" ] && tr '\n' ' ' <"$_errf")"
+        fi
     fi
+    [ -n "$_errf" ] && rm -f "$_errf"
     if [ ! -s "$_kfile" ]; then
         rm -f "$_kfile"
-        die "could not fetch the repository key from $_kurl; refusing to continue without a verified key"
+        die "could not fetch the repository key from $_kurl (${_kerr:-empty response}); check network/DNS and the clock (date -u), or set PREBUILT_KEY; refusing to continue without a verified key"
     fi
     _kgot=$(openssl dgst -sha256 "$_kfile" 2>/dev/null | awk '{print $NF}')
     [ -n "$_kgot" ] || _kgot=$(sha256sum "$_kfile" 2>/dev/null | awk '{print $1}')
@@ -3044,10 +3106,14 @@ install_wayland_stack_prebuilt() {
 install_shell_extras() {
     if [ "$BLE" = yes ]; then
         msg "Installing ble.sh"
-        # `gmake install` is how upstream ships it, and gmake is not in the base
-        # system: without it the install step failed with "gmake: not found"
-        # and the shell silently fell back to a plain prompt
-        tchroot "apk info -e gmake >/dev/null 2>&1 || apk add gmake" >/dev/null 2>&1 || true
+        # `gmake install` is how upstream ships it, and neither gmake nor gawk
+        # is in the base system: gmake was missing first ("gmake: not found"),
+        # then gawk ("Sorry, gawk could not be found"), and both times the
+        # loader stayed missing. Install both build prerequisites explicitly.
+        tchroot "apk info -e gmake >/dev/null 2>&1 || apk add gmake" >/dev/null 2>&1 ||
+            warn "could not install gmake for ble.sh"
+        tchroot "apk info -e gawk >/dev/null 2>&1 || apk add gawk" >/dev/null 2>&1 ||
+            warn "could not install gawk for ble.sh"
         # /usr/local/src is created by install_extras, which runs later: without
         # this mkdir the clone failed and ble.sh was silently never installed
         tchroot "mkdir -p /usr/local/src"
@@ -4214,10 +4280,11 @@ EOLUA
         { key = "mod+shift+r", action = "reload" },
         { key = "mod+shift+t", action = "tile_workspace" },
         { key = "mod+space", action = "tile_layout_next" },
-        -- media / brightness keys (river used pamixer, brightnessctl, playerctl)
-        { key = "XF86AudioRaiseVolume", spawn = { "sh", "-c", "pamixer -i 5; pkill -USR1 -x charabar 2>/dev/null" } },
-        { key = "XF86AudioLowerVolume", spawn = { "sh", "-c", "pamixer -d 5; pkill -USR1 -x charabar 2>/dev/null" } },
-        { key = "XF86AudioMute", spawn = { "sh", "-c", "pamixer --toggle-mute; pkill -USR1 -x charabar 2>/dev/null" } },
+        -- media / brightness keys: volume uses wpctl (wireplumber) -- pamixer is
+        -- not packaged in Chimera; pkill -USR1 updates charabar's volume module
+        { key = "XF86AudioRaiseVolume", spawn = { "sh", "-c", "wpctl set-volume @DEFAULT_SINK@ 5%+; pkill -USR1 -x charabar 2>/dev/null" } },
+        { key = "XF86AudioLowerVolume", spawn = { "sh", "-c", "wpctl set-volume @DEFAULT_SINK@ 5%-; pkill -USR1 -x charabar 2>/dev/null" } },
+        { key = "XF86AudioMute", spawn = { "sh", "-c", "wpctl set-mute @DEFAULT_SINK@ toggle; pkill -USR1 -x charabar 2>/dev/null" } },
         { key = "XF86MonBrightnessUp", spawn = { "brightnessctl", "set", "+5%" } },
         { key = "XF86MonBrightnessDown", spawn = { "brightnessctl", "set", "5%-" } },
         { key = "XF86AudioPlay", spawn = { "playerctl", "play-pause" } },
@@ -4355,6 +4422,24 @@ export XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT:-@XKBLAYOUT@}
 if [ -n "@XKBVARIANT@" ]; then
     export XKB_DEFAULT_VARIANT=${XKB_DEFAULT_VARIANT:-@XKBVARIANT@}
 fi
+# libxkbcommon rejects the whole keymap if the variant is missing (for example
+# us(us)); fall back to the plain layout instead of dying in the seat.
+case ${XKB_DEFAULT_VARIANT:-} in
+    ''|*[!a-zA-Z0-9_]*) ;;
+    *)
+        case ${XKB_DEFAULT_LAYOUT:-} in
+            ''|*,*) ;;
+            *)
+                _xkb_sym=/usr/share/X11/xkb/symbols/$XKB_DEFAULT_LAYOUT
+                if [ -f "$_xkb_sym" ] &&
+                   ! grep -qE "^[[:space:]]*xkb_symbols[[:space:]]+\"$XKB_DEFAULT_VARIANT\"" "$_xkb_sym"; then
+                    echo "xkb: variant '$XKB_DEFAULT_VARIANT' not found in $_xkb_sym; using plain layout"
+                    unset XKB_DEFAULT_VARIANT
+                fi
+                ;;
+        esac
+        ;;
+esac
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=charawc
 
@@ -4882,7 +4967,10 @@ EOF
     # wallust ran as root in the chroot and writes into every selected target,
     # rofi and mako included: without the chown the next run as the user cannot
     # overwrite root-owned files
-    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole' '$_h/.config/rofi' '$_h/.config/mako' '$_h/.config/charawc' '$_h/.config/swaylock' '$_h/.cache/wallust'" 2>/dev/null || true
+    # .cache itself was left root:root when wallust ran as root; starship and
+    # Mesa then failed with Permission denied creating ~/.cache/{starship,mesa_shader_cache}
+    mkdir -p "$TARGET$_h/.cache"
+    tchroot "chown -R '$USER_NAME' '$_h/.config/wallust' '$_h/.config/foot' '$_h/.config/luciole' '$_h/.config/rofi' '$_h/.config/mako' '$_h/.config/charawc' '$_h/.config/swaylock' '$_h/.cache'" 2>/dev/null || true
     tchroot "chmod 644 '$_h/.config/foot/foot.ini' '$_h/.config/foot/colors.ini' '$_h/.config/luciole/colors.toml' '$_h/.config/rofi/colors.rasi' '$_h/.config/mako/colors' '$_h/.config/charawc/wallust.env' '$_h/.config/swaylock/config'" 2>/dev/null || true
     info "wallust config: $_wc (templates for foot, rofi, mako, luciole, charabar and swaylock)"
 }
@@ -5115,15 +5203,16 @@ main() {
         exit 0
     fi
 
+    # Fetch and pin the repository key before the wizard: on a real laptop the
+    # live image may not be online yet (Wi-Fi is not auto-connected), and the
+    # generic "could not read the repository key name" used to appear only after
+    # every question. A mismatch or missing key still aborts with the disk intact.
+    [ -n "$PREBUILT_REPO" ] && prebuilt_check_key
+
     wizard
     summary
     check_packages_exist
     guard_previous_run
-
-    # the repository key is fetched and its sha256 compared with the pinned
-    # PREBUILT_KEY_SHA256 here, before wipe_disk: a mismatch or a missing key
-    # aborts with the disk intact
-    [ -n "$PREBUILT_REPO" ] && prebuilt_check_key
 
     wipe_disk
     partition_disk
