@@ -35,7 +35,7 @@ return {
         font = "SpaceMono Nerd Font Propo 10",
         background = os.getenv("WALLUST_BAR_BACKGROUND") or "#282828",
         foreground = os.getenv("WALLUST_BAR_FOREGROUND") or "#D4BE98",
-        modules = { left = { "clock" }, center = { "workspaces" }, right = { "network", "volume" } },
+        modules = { left = { "clock" }, center = { "workspaces" }, right = { "battery", "network", "volume", "brightness" } },
     },
 
     tiling = { enabled = true, layout = "master", gaps = { inner = 6, outer = 6 } },
