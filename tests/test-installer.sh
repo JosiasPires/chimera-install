@@ -521,6 +521,32 @@ else
     bad "STDCXX=no omits gcc-stdc++-libs and libgcc-chimera"
 fi
 
+# --- htop was a convenience extra, not a dependency ------------------------
+if (
+    . "$_tmp/lib.sh"
+    ! package_list | tr ' ' '\n' | grep -qx htop
+); then
+    ok "htop is not in the package list"
+else
+    bad "htop is not in the package list"
+fi
+
+# --- clipboard fallback watcher and thin-ring swaylock template -------------
+if [ -x extras/scripts/clipboard-watch ] &&
+    grep -q 'wl-paste --no-newline' extras/scripts/clipboard-watch &&
+    grep -q '~/.local/bin/clipboard-watch' src/94-desktop.sh; then
+    ok "clipboard watcher is installed by the session config"
+else
+    bad "clipboard watcher is installed by the session config"
+fi
+if grep -q 'inside-color={{ background }}00' src/95-wallust.sh &&
+    grep -q 'show-keyboard-layout' src/95-wallust.sh &&
+    grep -q 'layout-text-color={{ foreground }}' src/95-wallust.sh; then
+    ok "swaylock template uses thin ring and keeps the keyboard layout"
+else
+    bad "swaylock template uses thin ring and keeps the keyboard layout"
+fi
+
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
 [ "$_fail" -eq 0 ] || exit 1
 echo OK

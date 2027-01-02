@@ -49,11 +49,12 @@ deliberately **not** cached: it is ~820 MB, and tar aborts on `/etc/shadow`
 > Pendências, backlog e decisões abertas: **[docs/TODO.md](https://github.com/JosiasPires/chimera-install/blob/main/docs/TODO.md)**
 
 ```
-chimera-install.sh          the installer (one file, POSIX sh)
+chimera-install.sh          the generated single-file installer (POSIX sh)
+src/                        installer sources, concatenated by tools/build-installer.sh
 cports/extra/               cports templates for the packages Chimera lacks
 cports/main/                the category template that publishes them
 site/                       the VitePress documentation (published by CI)
-tools/                      qemu-test.py, gen-packages.py, apk-index.py, check.sh
+tools/                      qemu-test.py, gen-packages.py, apk-index.py, build-installer.sh, check.sh
 examples/                   answer files
 extras/scripts/             shell helpers installed into ~/.local/bin (powermenu, rofi-emoji)
 docs/                       design notes and the verification log

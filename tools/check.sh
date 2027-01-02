@@ -21,6 +21,11 @@ _n=0
 _notes=""
 _strict=""
 
+if ! sh tools/build-installer.sh --check >/dev/null 2>&1; then
+    echo "FAILED: chimera-install.sh is out of date with src/; run tools/build-installer.sh"
+    _rc=1
+fi
+
 for _shell in dash mksh; do
     command -v "$_shell" >/dev/null 2>&1 && _strict="$_strict $_shell"
 done

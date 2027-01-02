@@ -13,9 +13,13 @@ ANSWERS ?= examples/answers-desktop.txt
 # same default as tools/qemu-test.py (CHIMERA_TEST_DIR wins there)
 TESTDIR ?= $(HOME)/VMs/chimera-test
 
-.PHONY: check smoke e2e e2e-sb site clean
+.PHONY: installer check smoke e2e e2e-sb site clean
+
+installer:
+	@sh tools/build-installer.sh
 
 check:
+	@sh tools/build-installer.sh --check
 	@sh tools/check.sh
 	@sh tests/test-installer.sh
 
