@@ -44,15 +44,19 @@ image, keep `wallpaper = { background = "#282828" }` and remove `path`.
   (`~/.config/luciole/colors.toml`, watched live) and swaylock
   (`~/.config/swaylock/config`), as well as
   `~/.config/charawc/wallust.env`.
-* `~/start-charawc.sh` runs `wallust` at every login on the first `*.png` in
-  `/usr/share/backgrounds/`. Either put the chosen PNG there (replacing
-  `bacher-erloest.png` or keeping it as the only PNG), or edit the `_wp=$(ls
-  /usr/share/backgrounds/*.png ...)` line in the launcher to point at your
-  file. Otherwise the palette can follow a different image at the next login.
+* `~/start-charawc.sh` does **not** run `wallust` at login; the installer runs
+  it once, and the palette stays fixed until you run `wallust run <image>`
+  yourself. For a palette from a reference image, run `wallust run
+  ~/Pictures/reference.png` (the image is also what the rofi/swaylock templates
+  read as `{{wallpaper}}`). Built-in themes such as `Gruvbox-Material-Dark` work
+  with `wallust theme Gruvbox-Material-Dark`, but in theme mode `{{wallpaper}}`
+  expands to the theme name, so templates that use it for an image path need a
+  plain path instead.
 * The bar and ring colours are read from the environment when charawc starts;
   after changing the palette, log out and back in (or restart the session) for
   `charabar` and the rings to pick up the new colours. foot, rofi, mako, luciole
-  and swaylock pick them up sooner.
+  and swaylock pick them up sooner (luciole watches its file live; for foot send
+  `SIGUSR1` or restart it).
 
 ## How do I change the keyboard layout?
 
@@ -206,10 +210,11 @@ kernels.
 
 `charawc` starts the entries in `exec_once` inside `~/.config/charawc/config.lua`:
 `foot --server` (the terminal server, no window by default), `mako` when
-notifications are enabled, and `wl-paste --watch cliphist store` when
-`CLIPHIST=yes`. `charabar` is part of the compositor, and `~/start-charawc.sh`
-runs `wallust` before charawc so the palette is ready before the first window
-appears. `super+t` runs `footclient`, which asks the running `foot --server`
+notifications are enabled, and `~/.local/bin/clipboard-watch` (the clipboard
+poll fallback for neuswc, which does not implement wlr-data-control) when
+`CLIPHIST=yes`. `charabar` is part of the compositor. `~/start-charawc.sh` only
+sources the saved `~/.config/charawc/wallust.env`; it does not run wallust.
+`super+t` runs `footclient`, which asks the running `foot --server`
 for a new terminal window instead of starting another foot process.
 
 ## How do I start a program at login?
