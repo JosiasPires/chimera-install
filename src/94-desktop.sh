@@ -248,7 +248,10 @@ EOLUA
         printf '    exec_once = {\n'
         printf '        { "foot", "--server" },\n'
         [ "$NOTIFIER" != none ] && printf '        { "%s" },\n' "$NOTIFIER"
-        [ "$CLIPHIST" = yes ] && printf '        { "wl-paste", "--watch", "cliphist", "store" },\n'
+        if [ "$CLIPHIST" = yes ]; then
+            printf '        { "wl-paste", "--type", "text", "--watch", "cliphist", "store" },\n'
+            printf '        { "wl-paste", "--type", "image", "--watch", "cliphist", "store" },\n'
+        fi
         printf '    },\n'
         printf '}\n'
     } >>"$TARGET$_conf"
