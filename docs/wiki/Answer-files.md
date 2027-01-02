@@ -27,7 +27,7 @@ USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
-SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER STDCXX NM_WIFI EDITOR
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER STDCXX IMPALA VIRT_MANAGER NM_WIFI EDITOR
 EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 XKBLAYOUT XKBVARIANT CLIPHIST
 ```
@@ -69,6 +69,12 @@ DESKTOP=yes
   runtime libraries needed by musl Node.js and Electron/prebuilt binaries such
   as Hermes Agent. They are Chimera packages, not copies from Alpine; set
   `STDCXX=no` to omit them.
+* `IMPALA=yes` installs `impala`, a TUI Wi-Fi manager that talks to `iwd`
+  (default `no`; select it together with `NETSTACK=iwd`).
+* `VIRT_MANAGER=yes` installs `virt-manager`, `qemu` and `libvirt`, enables the
+  modular libvirt dinit services (`virtqemud`, `virtnetworkd`, `virtstoraged`,
+  `virtnodedevd`, `virtlogd`, `virtlockd`) and adds the login user to the
+  `libvirt` and `kvm` groups (default `no`).
 
 Other flags: `-l FILE` (log path), `-t DIR` (target mountpoint), `-c` (check
 only), `-h`.

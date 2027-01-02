@@ -20,7 +20,7 @@ Tested in QEMU/KVM (6 GiB RAM, 12 vCPU, virtio disk, OVMF):
 | charawc stack | verified on an installed system (968 packages, `virtual-1` 1280x800 on virgl): `charawc 0.1_git20261014`, `neuswc` and `neuwld` from `/apk/extra`, the bar showing workspaces/`foot`/clock/network, `foot` tiled in master with 10 px gaps and clear of the bar, and the PNG wallpaper drawn by the compositor |
 | `charawc -C` on the generated config | verified: accepts the file; and the installer now reports what it prints, because the exit status is 0 even when the compositor falls back to its defaults |
 | `charawc` on a machine with no DRM device | refuses to start; the installer warns when there is no `/dev/dri/card*` before the session is offered |
-| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+l`); wallust regenerated its config; it needs `ext-session-lock-v1`, which neuswc (`libswc`) implements, and has not been locked through end to end |
+| `LOCKER=swaylock` | verified as a package (`swaylock 1.8.6`, bound to `super+Escape`); wallust regenerated its config; it needs `ext-session-lock-v1`, which neuswc (`libswc`) implements, and has not been locked through end to end |
 | `SCREENSHOT=grim` | verified as packages (`grim`, `slurp`); the two scripts under `~/.local/bin` are written and bound to `super+p` and `Print` |
 | the package repository | verified end to end: CI builds every template in `cports/extra` (`booster`, `neuwld`, `neuswc`, `charawc`, `wallust`, `luciole`) and publishes a signed index at `/apk/extra/x86_64`; an install pulls `neuwld neuswc charawc` from it (plus `luciole` and `wallust` when selected) and records them in the apk database. `mako`, `rofi`, `grim`, `slurp` and `swaylock` come from Chimera's own repositories |
 | `SYSLOG=yes` (default) | verified: `dinitctl status syslog-ng` = STARTED, messages land in `/var/log/messages` |
@@ -101,7 +101,7 @@ with `virglrenderer` on the host (the device cannot be hotplugged: `Device
 | kernel pruning | a real `linux-lts` install/remove cycle: adding it builds `booster-<new>.img` and rebuilds both UKIs; removing it logs `Pruning obsolete kernel`, deletes the booster image, config and initrd of the removed kernel, and rebuilds the UKIs back to the running one |
 | desktop | charawc + charabar, rofi, emoji picker, cliphist picker, thunar, foot, librewolf; bar config follows waybar layout/colours; `charawc -C` accepts the generated config with XKB layout/variant |
 | zram | `zram-device@zram0` on boot, `swapon --show` |
-| `LOCKER=swaylock` | the package installs and the binding is written (`super+l`); wallust regenerated the swaylock config from a test wallpaper; locking a session end to end was not tested |
+| `LOCKER=swaylock` | the package installs and the binding is written (`super+Escape`); wallust regenerated the swaylock config from a test wallpaper; locking a session end to end was not tested |
 | `SYSLOG=yes` (default) | `dinitctl status syslog-ng` = STARTED, messages in `/var/log/messages` |
 | `cbuild` and the templates | end to end: `./cbuild keygen`, `./cbuild bootstrap` (559 MiB, 43 s) and `./cbuild pkg extra/charawc` produce an `.apk` that installs and runs. This is what CI does on every push |
 | idle memory | 517 MiB of 5919; AnonPages ~32 MB; charawc under 20 MB RSS |

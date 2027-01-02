@@ -378,7 +378,7 @@ for _sh in sh dash mksh; do
 done
 
 # --- XKB defaults derived from the console keymap --------------------------
-for _case in "br-abnt2:br:abnt2" "us-intl:us:intl" "uk:gb:" "us:us:"; do
+for _case in "br-abnt2:br:abnt2" "us-intl:us:intl" "uk:gb:" "us:us:" "colemak/en-latin9:us:colemak"; do
     _want_layout=${_case#*:}
     _want_variant=${_want_layout#*:}
     _want_layout=${_want_layout%%:*}
@@ -446,6 +446,48 @@ if (
     ok "XKB validate: absent xkeyboard-config keeps layout and variant"
 else
     bad "XKB validate: absent xkeyboard-config keeps layout and variant"
+fi
+
+# --- optional impala / virt-manager packages -------------------------------
+if (
+    . "$_tmp/lib.sh"
+    IMPALA=yes VIRT_MANAGER=yes
+    package_list | grep -q 'impala' &&
+        package_list | grep -q 'virt-manager' &&
+        package_list | grep -q 'qemu' &&
+        package_list | grep -q 'libvirt'
+); then
+    ok "IMPALA/VIRT_MANAGER add impala, virt-manager, qemu and libvirt"
+else
+    bad "IMPALA/VIRT_MANAGER add impala, virt-manager, qemu and libvirt"
+fi
+
+# --- extras download fallback via fetch (no curl on the live ISO) -----------
+if (
+    . "$_tmp/lib.sh"
+    TARGET="$_tmp/extra-target"
+    mkdir -p "$TARGET"
+    EXTRAS_URL="https://example.invalid/extras"
+    have() { [ "$1" = fetch ]; }
+    curl() { return 1; }
+    fetch() {
+        _out=""
+        while [ "$#" -gt 0 ]; do
+            case $1 in
+                -o) _out=$2; shift 2 ;;
+                -*) shift ;;
+                *) shift ;;
+            esac
+        done
+        [ -n "$_out" ] || return 1
+        printf '#!/bin/sh\n' >"$_out"
+    }
+    extra_file scripts/powermenu /.local/bin/powermenu >/dev/null 2>&1 &&
+        [ -x "$TARGET/.local/bin/powermenu" ]
+); then
+    ok "extra_file falls back to fetch when curl/local extras are absent"
+else
+    bad "extra_file falls back to fetch when curl/local extras are absent"
 fi
 
 # --- STDCXX runtime packages (Node/Electron/prebuilt apps) ------------------

@@ -112,6 +112,8 @@ BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
 PIPEMIXER="yes"           # yes = pipemixer TUI PipeWire volume control
 STDCXX="yes"              # yes = libstdc++/libgcc runtime (Node/Electron/prebuilt apps); default/recommended
+IMPALA="no"               # yes = impala TUI Wi-Fi manager (talks to iwd)
+VIRT_MANAGER="no"         # yes = virt-manager + QEMU/KVM virtual machines
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
 SSHD="yes"                   # yes = enable sshd
@@ -411,7 +413,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
-            SPACEMONO|EXTRAS_URL|PPD|PIPEMIXER|STDCXX|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
+            SPACEMONO|EXTRAS_URL|PPD|PIPEMIXER|STDCXX|IMPALA|VIRT_MANAGER|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
             XKBLAYOUT|XKBVARIANT| \
             PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE|CHARAWC_DRIVER)
@@ -833,6 +835,8 @@ EOF
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
     yesno "syslog-ng (write /var/log/messages; recommended)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
     yesno "wireguard-tools + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
+    yesno "impala (TUI Wi-Fi manager for iwd)?" "$IMPALA" && IMPALA=yes || IMPALA=no
+    yesno "virt-manager + QEMU/KVM (virtual machines)?" "$VIRT_MANAGER" && VIRT_MANAGER=yes || VIRT_MANAGER=no
     if [ "$NETSTACK" = networkmanager ]; then
         menu "NetworkManager wifi" "Which wifi backend for NetworkManager?" "$NM_WIFI" \
             "iwd|iwd" \
@@ -852,7 +856,7 @@ EOF
 validate_config() {
     _bv=""
     for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
-              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER STDCXX WLR_RANDR SSHD SYSLOG \
+              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER STDCXX IMPALA VIRT_MANAGER WLR_RANDR SSHD SYSLOG \
               PORTALS WIREGUARD TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
         eval "_bv=\${$_v}"
         case $_bv in
@@ -876,9 +880,6 @@ validate_config() {
     case $XKBVARIANT in
         *[!a-zA-Z0-9_+,-]*) die "XKBVARIANT is not a valid variant name: '$XKBVARIANT'" ;;
     esac
-    # if the live image carries xkeyboard-config, catch a bad pair before the
-    # wipe; configure_base repeats this against the target tree afterwards
-    [ -d /usr/share/X11/xkb/symbols ] && validate_xkb_target ""
     if [ "$CLIPHIST" = yes ]; then
         if [ "$DESKTOP" != yes ]; then
             CLIPHIST=no
@@ -979,6 +980,8 @@ charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/
 file manager     : $FILEMANAGER
 pipemixer        : $( [ "$PIPEMIXER" = yes ] && echo installed || echo no )
 stdc++ runtime   : $( [ "$STDCXX" = yes ] && echo "gcc-stdc++-libs + libgcc-chimera" || echo no )
+impala           : $( [ "$IMPALA" = yes ] && echo installed || echo no )
+virt-manager     : $( [ "$VIRT_MANAGER" = yes ] && echo "virt-manager + QEMU/KVM" || echo no )
 clipboard        : $( [ "$DESKTOP" = yes ] && [ "$CLIPHIST" = yes ] && echo cliphist || echo none )
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -1364,6 +1367,8 @@ package_list() {
     # libstdc++/libgcc runtime for the musl Node and Electron binaries (Hermes
     # Agent, etc.); both packages are Chimera's own, not Alpine's.
     [ "$STDCXX" = yes ] && _pkgs="$_pkgs gcc-stdc++-libs libgcc-chimera"
+    [ "$IMPALA" = yes ] && _pkgs="$_pkgs impala"
+    [ "$VIRT_MANAGER" = yes ] && _pkgs="$_pkgs virt-manager qemu libvirt"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
@@ -1523,6 +1528,7 @@ keymap_xkb_defaults() {
         es)           printf 'es \n' ;;
         it)           printf 'it \n' ;;
         pt-latin1)    printf 'pt \n' ;;
+        colemak/en-latin9) printf 'us colemak\n' ;;
         *)            printf 'us \n' ;;
     esac
 }
@@ -1660,6 +1666,29 @@ EOF
         iwd) enable_service iwd; enable_service dhcpcd ;;
         networkmanager) enable_service networkmanager ;;
     esac
+    if [ "$VIRT_MANAGER" = yes ]; then
+        # The libvirt package installs its modular dinit services; the
+        # default NAT network is shipped autostarted. Add the login user to
+        # libvirt (system qemu:///system access) and kvm (/dev/kvm). The
+        # sysusers file usually creates libvirt, but do it here in case the
+        # package trigger did not run in the target.
+        grep -q '^libvirt:' "$TARGET/etc/group" 2>/dev/null ||
+            tchroot "groupadd -r libvirt" || warn "could not create libvirt group"
+        grep -q '^kvm:' "$TARGET/etc/group" 2>/dev/null ||
+            tchroot "groupadd -r kvm" || warn "could not create kvm group"
+        if [ -n "$USER_NAME" ]; then
+            tchroot "usermod -aG libvirt '$USER_NAME'" || warn "could not add $USER_NAME to libvirt"
+            tchroot "usermod -aG kvm '$USER_NAME'" || warn "could not add $USER_NAME to kvm"
+        fi
+        enable_service dbus
+        enable_service virtqemud
+        enable_service virtnetworkd
+        enable_service virtstoraged
+        enable_service virtnodedevd
+        enable_service virtlogd
+        enable_service virtlockd
+        info "virt-manager/QEMU: libvirtd modular services enabled; $USER_NAME in libvirt,kvm"
+    fi
     # zram is enabled as zram-device@zram0 in setup_zram; there is no `zram0`
     # service, so the old call here only produced "service not found"
 
@@ -4066,9 +4095,18 @@ extra_file() {
         info "extras: $_rel (local)"
         return 0
     fi
+    mkdir -p "$(dirname "$TARGET$_dst")"
     if have curl && curl -fsSL --max-time 20 -o "$TARGET$_dst" "$EXTRAS_URL/$_rel" 2>/dev/null; then
         chmod 755 "$TARGET$_dst"
         info "extras: $_rel (downloaded)"
+        return 0
+    fi
+    # The live ISO has fetch (chimerautils), not curl. A standalone
+    # `curl ... | sh` installer has no local extras/ either, so without this
+    # branch powermenu and cliphist-menu were silently missing.
+    if have fetch && fetch -q -o "$TARGET$_dst" "$EXTRAS_URL/$_rel" 2>/dev/null; then
+        chmod 755 "$TARGET$_dst"
+        info "extras: $_rel (fetched)"
         return 0
     fi
     warn "could not install extras/$_rel: no local copy and $EXTRAS_URL is unreachable"
@@ -4360,7 +4398,7 @@ EOLUA
     fi
     if [ "$LOCKER" = swaylock ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+l", spawn = { "swaylock", "-f" } },
+        { key = "mod+Escape", spawn = { "swaylock", "-f" } },
 EOLUA
     fi
     {
