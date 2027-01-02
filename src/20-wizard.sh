@@ -297,7 +297,7 @@ EOF
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
     yesno "syslog-ng (write /var/log/messages; recommended)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
-    yesno "wireguard-tools + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
+    yesno "wireguard-tools + wg-quick + nftables + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
     yesno "impala (TUI Wi-Fi manager for iwd)?" "$IMPALA" && IMPALA=yes || IMPALA=no
     yesno "virt-manager + QEMU/KVM (virtual machines)?" "$VIRT_MANAGER" && VIRT_MANAGER=yes || VIRT_MANAGER=no
     if [ "$NETSTACK" = networkmanager ]; then

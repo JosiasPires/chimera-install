@@ -495,6 +495,32 @@ else
     bad "BLUETOOTH=no leaves bluez out"
 fi
 
+# --- WIREGUARD=yes installs wg, wg-quick, nftables and openresolv ----------
+if (
+    . "$_tmp/lib.sh"
+    WIREGUARD=yes
+    package_list | tr ' ' '\n' | grep -qx wireguard-tools &&
+        package_list | tr ' ' '\n' | grep -qx wireguard-tools-wg-quick &&
+        package_list | tr ' ' '\n' | grep -qx nftables &&
+        package_list | tr ' ' '\n' | grep -qx openresolv
+); then
+    ok "WIREGUARD=yes installs wireguard-tools, wg-quick, nftables and openresolv"
+else
+    bad "WIREGUARD=yes installs wireguard-tools, wg-quick, nftables and openresolv"
+fi
+if (
+    . "$_tmp/lib.sh"
+    WIREGUARD=no
+    ! package_list | tr ' ' '\n' | grep -qx wireguard-tools &&
+        ! package_list | tr ' ' '\n' | grep -qx wireguard-tools-wg-quick &&
+        ! package_list | tr ' ' '\n' | grep -qx nftables &&
+        ! package_list | tr ' ' '\n' | grep -qx openresolv
+); then
+    ok "WIREGUARD=no leaves WireGuard and nftables out"
+else
+    bad "WIREGUARD=no leaves WireGuard and nftables out"
+fi
+
 # --- extras download fallback via fetch (no curl on the live ISO) -----------
 if (
     . "$_tmp/lib.sh"

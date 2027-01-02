@@ -51,7 +51,7 @@ package_list() {
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
-    [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools openresolv"
+    [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools wireguard-tools-wg-quick nftables openresolv"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # the wallpaper is not a package any more: charawc draws it
     # syslog-ng is enabled by default in configure_base; chrony stays off by

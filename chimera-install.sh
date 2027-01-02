@@ -128,7 +128,7 @@ EDITOR_BIN="nano"            # default editor (nano|vi|hx)
 LOCKER="swaylock"            # swaylock|none
 SCREENSHOT="grim"            # grim|none (grim + slurp for area grabs)
 PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
-WIREGUARD="no"               # yes = wireguard-tools + openresolv (VPN client)
+WIREGUARD="no"               # yes = wireguard-tools + wg-quick + nftables + openresolv (VPN client)
 EXTRAS_URL="https://raw.githubusercontent.com/JosiasPires/chimera-install/main/extras"
 # prebuilt charaWC stack (built in CI, nothing compiled on the target). Defaults
 # the chimera-suckless overlay; override to use your own repository.
@@ -837,7 +837,7 @@ EOF
     msg "Services"
     yesno "sshd (remote login)?" "$SSHD" && SSHD=yes || SSHD=no
     yesno "syslog-ng (write /var/log/messages; recommended)?" "$SYSLOG" && SYSLOG=yes || SYSLOG=no
-    yesno "wireguard-tools + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
+    yesno "wireguard-tools + wg-quick + nftables + openresolv (VPN client)?" "$WIREGUARD" && WIREGUARD=yes || WIREGUARD=no
     yesno "impala (TUI Wi-Fi manager for iwd)?" "$IMPALA" && IMPALA=yes || IMPALA=no
     yesno "virt-manager + QEMU/KVM (virtual machines)?" "$VIRT_MANAGER" && VIRT_MANAGER=yes || VIRT_MANAGER=no
     if [ "$NETSTACK" = networkmanager ]; then
@@ -1379,7 +1379,7 @@ package_list() {
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"
-    [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools openresolv"
+    [ "$WIREGUARD" = yes ] && _pkgs="$_pkgs wireguard-tools wireguard-tools-wg-quick nftables openresolv"
     [ "$FASTFETCH" = yes ] && _pkgs="$_pkgs fastfetch"
     # the wallpaper is not a package any more: charawc draws it
     # syslog-ng is enabled by default in configure_base; chrony stays off by

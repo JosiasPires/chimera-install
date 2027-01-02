@@ -45,7 +45,9 @@ custou tempo e continua valendo.
 > Direct scanout não foi implementado; o branch ficou só com o teste.
 > O instalador ganhou a opção `MPV=yes` (padrão no desktop): instala `mpv` e
 > escreve `~/.config/mpv/mpv.conf` com `vo=gpu` e `hwdec=vaapi`; `MPV=no` omite
-> ambos (e `DESKTOP=no` ignora a opção).
+> ambos (e `DESKTOP=no` ignora a opção). `WIREGUARD=yes` agora instala também
+> `wireguard-tools-wg-quick` e `nftables` (além de `openresolv`), e a FAQ ganhou
+> o guia de DNS/Cloudflare e DNS dentro da VPN.
 
 > **Nota (02/01/2027).** Stack atual: `neuwld` r3 (`c631bc9`), `neuswc` r7
 > (`3fe35d8`; pelo caminho: viewport do proxy, foco de layer exclusivo e clique

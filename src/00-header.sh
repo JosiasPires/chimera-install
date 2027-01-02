@@ -128,7 +128,7 @@ EDITOR_BIN="nano"            # default editor (nano|vi|hx)
 LOCKER="swaylock"            # swaylock|none
 SCREENSHOT="grim"            # grim|none (grim + slurp for area grabs)
 PORTALS="yes"                # yes = xdg-desktop-portal + the gtk backend
-WIREGUARD="no"               # yes = wireguard-tools + openresolv (VPN client)
+WIREGUARD="no"               # yes = wireguard-tools + wg-quick + nftables + openresolv (VPN client)
 EXTRAS_URL="https://raw.githubusercontent.com/JosiasPires/chimera-install/main/extras"
 # prebuilt charaWC stack (built in CI, nothing compiled on the target). Defaults
 # the chimera-suckless overlay; override to use your own repository.

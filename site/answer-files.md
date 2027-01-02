@@ -107,6 +107,10 @@ installs.
   the GPU for output and VA-API hardware decoding on AMD/Intel GPUs. `MPV=no`
   omits both the package and the config; the option is only asked in desktop
   installs and ignored when `DESKTOP=no`.
+* `WIREGUARD=yes` (default `no`) installs `wireguard-tools`,
+  `wireguard-tools-wg-quick`, `nftables` and `openresolv`, so a config in
+  `/etc/wireguard/<iface>.conf` works with `doas wg-quick up <iface>`; a `DNS =`
+  line is applied through openresolv and restored on `wg-quick down`.
 * `STDCXX=yes` (default/recommended) installs Chimera's `gcc-stdc++-libs`
   (`libstdc++.so.6`) and `libgcc-chimera` (`libgcc_s.so.1`). These are the
   runtime libraries needed by musl Node.js and Electron/prebuilt binaries such

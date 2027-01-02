@@ -186,6 +186,55 @@ It scans, pairs and connects devices over the BlueZ D-Bus API. If Bluetooth was
 skipped during install, run `doas apk add bluez bluetui` and enable the service
 with `doas dinitctl enable bluetoothd`.
 
+## How do I set DNS (for example Cloudflare), and what happens to DNS with a VPN?
+
+The default stack uses **openresolv**: `/usr/bin/resolvconf` is a symlink to
+`resolvconf-openresolv`, and `/etc/resolv.conf` is a symlink to
+`../run/resolvconf/resolv.conf`. With `iwd` + `dhcpcd`, the DHCP and IPv6 RA
+name servers are published by `/usr/lib/dhcpcd-hooks/20-resolv.conf`; do
+**not** edit `/etc/resolv.conf` directly because it is regenerated.
+
+To prepend Cloudflare (keeping the DHCP servers as fallback), add to
+`/etc/resolvconf.conf`:
+
+```sh
+name_servers="1.1.1.1 1.0.0.1 2606:4700:4700::1111 2606:4700:4700::1001"
+```
+
+and apply it with `doas resolvconf -u`. `name_servers` prepends; use
+`name_servers_append` to append instead. Check the result with
+`cat /etc/resolv.conf` or `resolvconf -l`.
+
+To use **only** Cloudflare instead of the DHCP-provided servers, add to
+`/etc/dhcpcd.conf`:
+
+```sh
+static domain_name_servers=1.1.1.1 1.0.0.1 2606:4700:4700::1111 2606:4700:4700::1001
+```
+
+and restart dhcpcd (`doas dinitctl restart dhcpcd`, or
+`doas dhcpcd -n wlp4s0` for one interface). With `NETSTACK=networkmanager`,
+use `doas nmcli connection modify <name> ipv4.dns "1.1.1.1 1.0.0.1"
+ipv4.ignore-auto-dns yes` (and the matching `ipv6.*` properties).
+
+With **WireGuard** (`WIREGUARD=yes` installs `wireguard-tools`,
+`wireguard-tools-wg-quick`, `nftables` and `openresolv`), a `DNS = ...` line in
+`/etc/wireguard/<iface>.conf` makes `doas wg-quick up <iface>` call
+`resolvconf -a … -m 0 -x`. The `-x` is exclusive: while the tunnel is up, only
+the VPN's DNS servers are in `/etc/resolv.conf`; `doas wg-quick down <iface>`
+restores the previous DNS. Without `DNS =` (or when using `wg` directly
+instead of `wg-quick`), the system DNS is not changed and queries leave outside
+the tunnel. The DNS server must also be covered by `AllowedIPs`: include the
+DNS server's address or use `AllowedIPs = 0.0.0.0/0, ::/0`, otherwise DNS
+queries still take the normal route. Verify with:
+
+```sh
+cat /etc/resolv.conf
+resolvconf -l
+wg show
+ip route
+```
+
 ## Where do logs go, and how do I disable syslog-ng?
 
 `syslog-ng` is **enabled by default** and recommended, so compositor,
