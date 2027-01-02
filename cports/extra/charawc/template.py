@@ -13,8 +13,8 @@
 # comes in as a second source and a symlink recreates the layout it expects.
 pkgname = "charawc"
 pkgver = "0.1_git20261014"
-pkgrel = 7
-_neuswc_commit = "b18382053ea2b5e1122a424b1188401931ae13e4"
+pkgrel = 8
+_neuswc_commit = "3fe35d8cdb67177901e1ab377c5e01059fb1e0d3"
 _charawc_commit = "c94e0a67952e3865fe0e8ad6d3a603bc1b2a4c86"
 build_wrksrc = f"charawc-{_charawc_commit}"
 hostmakedepends = ["pkgconf", "wayland-progs", "lua5.4"]
@@ -46,7 +46,7 @@ source = [
 ]
 sha256 = [
     "56c6cd85e786e7aaa948a20905a430216aca44b4a2f9704505f0432823204fb0",
-    "39d6195f2ea0932771e70f07301a23697a24f61a35b840b74d7340865226386a",
+    "dd97201568cc37c8c532f81ac97834e831fca58ca28faaaf0f8a2a3610c97ac9",
 ]
 
 
