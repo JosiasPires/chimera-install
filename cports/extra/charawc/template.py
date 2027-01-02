@@ -13,7 +13,7 @@
 # comes in as a second source and a symlink recreates the layout it expects.
 pkgname = "charawc"
 pkgver = "0.1_git20261014"
-pkgrel = 7
+pkgrel = 8
 _neuswc_commit = "b18382053ea2b5e1122a424b1188401931ae13e4"
 _charawc_commit = "c94e0a67952e3865fe0e8ad6d3a603bc1b2a4c86"
 build_wrksrc = f"charawc-{_charawc_commit}"

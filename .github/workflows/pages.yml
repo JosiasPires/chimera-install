@@ -386,6 +386,13 @@ jobs:
               }
             done
           done
+          # Make the downloaded packages visible to cbuild's dependency solver
+          # before the first build. Without an index, cbuild does not see the
+          # reused neuwld in packages/ and rebuilds it from source, pulling in
+          # mesa (18+ minutes) even though the binary package is already here.
+          if ls packages/extra/x86_64/*.apk >/dev/null 2>&1; then
+            ./cbuild index
+          fi
 
       - name: build
         working-directory: cports
