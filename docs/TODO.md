@@ -31,7 +31,9 @@ custou tempo e continua valendo.
 > PNG para o clipboard) e `luciole` r0 1.3.0. O `wallust` ficou só com as
 > paletas (acentos quentes: `color3` dourado, `color1` coral no secundário);
 > fundo do rofi e do swaylock vem do `config.lua` via wrappers
-> `~/.local/bin/{rofi,swaylock}`. CI passou a reutilizar pacotes publicados,
+> `~/.local/bin/{rofi,swaylock}`. `BLUETOOTH=yes` no instalador instala
+> `bluez` + `bluetui` (deps, incluindo `bluez-dinit` e `pipewire-bluetooth`,
+> vêm com o `bluez`) e habilita `bluetoothd`. CI passou a reutilizar pacotes publicados,
 > indexar antes de compilar e cachear ccache (rodadas de PR em ~1–2 min).
 >
 > **Nota (31/12/2026).** O `neuwld` publicado passou a `pkgrel 3` (commit

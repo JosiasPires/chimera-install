@@ -102,6 +102,11 @@ EOF
     # without a seat manager, but everything else that expects a session
     # (audio, screenshots, notifications, gvfs) quietly degrades.
     enable_service elogind
+    if [ "$BLUETOOTH" = yes ]; then
+        enable_service dbus
+        enable_service bluetoothd
+        info "Bluetooth enabled: bluez + bluetui (run bluetui in a terminal)"
+    fi
     case $NETSTACK in
         iwd) enable_service iwd; enable_service dhcpcd ;;
         networkmanager) enable_service networkmanager ;;

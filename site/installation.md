@@ -88,8 +88,9 @@ sh chimera-install.sh -c
     with the values from its own config, so it is not a separate question.
 12. **Desktop extras** — wlr-randr, the **screen lock** (`swaylock` on
     `super+l`), **screenshots** (`grim` + `slurp`), clipboard history
-    (`cliphist` on `super+v`, with image/file-URI thumbnails in the rofi picker)
-    and xdg-desktop-portal with its GTK backend.
+    (`cliphist` on `super+v`, with image/file-URI thumbnails in the rofi picker),
+    optional Bluetooth (`BLUETOOTH=yes`: `bluez` + `bluetui`; `bluetoothd`
+    enabled) and xdg-desktop-portal with its GTK backend.
 13. **Optional apps** — `impala`, a TUI Wi-Fi manager for `iwd`, and
     `virt-manager` + QEMU/KVM (`IMPALA=yes`, `VIRT_MANAGER=yes` in the answer
     file). The VM option also enables the libvirt modular dinit services and adds

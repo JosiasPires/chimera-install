@@ -111,6 +111,7 @@ CLIPHIST="yes"            # cliphist + rofi picker on super+v (needs ROFI=yes)
 BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
 PIPEMIXER="yes"           # yes = pipemixer TUI PipeWire volume control
+BLUETOOTH="no"            # yes = bluez + bluetui (bluez pulls its dinit service and pipewire bluetooth)
 STDCXX="yes"              # yes = libstdc++/libgcc runtime (Node/Electron/prebuilt apps); default/recommended
 IMPALA="no"               # yes = impala TUI Wi-Fi manager (talks to iwd)
 VIRT_MANAGER="no"         # yes = virt-manager + QEMU/KVM virtual machines

@@ -178,6 +178,10 @@ Audio, brightness and media keys (`XF86AudioRaiseVolume/LowerVolume/Mute`,
 (from wireplumber; `pamixer` is not packaged in Chimera), `brightnessctl` and
 `playerctl`; volume keys signal charabar with `SIGUSR1`. `pipemixer` (optional
 TUI volume control, answer key `PIPEMIXER=yes`) is installed by default too.
+**Bluetooth** is optional (`BLUETOOTH=yes`): the installer adds `bluez` +
+`bluetui` (bluez pulls `bluez-dinit`, `bluez-libs` and `pipewire-bluetooth`),
+enables `bluetoothd` and the system `dbus` service; run `bluetui` in `foot` to
+scan, pair and connect devices.
 
 **Keyboard layout:** `neuswc`/charaWC build the keymap with libxkbcommon from
 `XKB_DEFAULT_LAYOUT`/`XKB_DEFAULT_VARIANT` (the libinput seat passes NULL rule

@@ -89,7 +89,7 @@ Detailed documentation is organized in the
 | Page | What is covered |
 | --- | --- |
 | [Installation](https://github.com/JosiasPires/chimera-install/wiki/Installation) | What you get, requirements, interactive walkthrough |
-| [Answer files](https://github.com/JosiasPires/chimera-install/wiki/Answer-files) | Every answer key and flag (`XKBLAYOUT`, `XKBVARIANT`, `CLIPHIST` included) |
+| [Answer files](https://github.com/JosiasPires/chimera-install/wiki/Answer-files) | Every answer key and flag (`XKBLAYOUT`, `XKBVARIANT`, `CLIPHIST`, `BLUETOOTH` included) |
 | [Disk and encryption](https://github.com/JosiasPires/chimera-install/wiki/Disk-and-encryption) | Partition layouts, GPT, LUKS2 full-disk encryption |
 | [Boot and initramfs](https://github.com/JosiasPires/chimera-install/wiki/Boot-and-initramfs) | GRUB, systemd-boot, EFISTUB/UKI, Secure Boot, Booster, kernel upgrades |
 | [Desktop (charawc)](https://github.com/JosiasPires/chimera-install/wiki/Desktop) | `config.lua`, wallust, charabar, tiling, session, lock, screenshots, clipboard, file manager and portal |

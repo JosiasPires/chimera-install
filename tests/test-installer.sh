@@ -471,6 +471,30 @@ else
     bad "IMPALA/VIRT_MANAGER add impala, virt-manager, qemu and libvirt"
 fi
 
+# --- optional Bluetooth packages --------------------------------------------
+if (
+    . "$_tmp/lib.sh"
+    DESKTOP=yes BLUETOOTH=yes
+    package_list | tr ' ' '\n' | grep -qx bluez &&
+        package_list | tr ' ' '\n' | grep -qx bluetui &&
+        ! package_list | tr ' ' '\n' | grep -qx bluez-dinit &&
+        ! package_list | tr ' ' '\n' | grep -qx pipewire-bluetooth &&
+        grep -q 'enable_service bluetoothd' src/50-base.sh
+); then
+    ok "BLUETOOTH adds bluez and bluetui only (deps pulled by bluez)"
+else
+    bad "BLUETOOTH adds bluez and bluetui only"
+fi
+if (
+    . "$_tmp/lib.sh"
+    BLUETOOTH=no
+    ! package_list | tr ' ' '\n' | grep -qx bluez
+); then
+    ok "BLUETOOTH=no leaves bluez out"
+else
+    bad "BLUETOOTH=no leaves bluez out"
+fi
+
 # --- extras download fallback via fetch (no curl on the live ISO) -----------
 if (
     . "$_tmp/lib.sh"

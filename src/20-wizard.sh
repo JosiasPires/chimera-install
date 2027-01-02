@@ -273,6 +273,7 @@ EOF
             "librewolf|librewolf (Firefox fork, in Chimera's user repository)"
         BROWSER=$MENU_RESULT
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
+        yesno "Bluetooth (bluez + bluetui TUI)?" "$BLUETOOTH" && BLUETOOTH=yes || BLUETOOTH=no
         # charawc speaks wlr-output-management, so wlr-randr changes the mode at
         # runtime; this only pins a mode for the boot itself
         _conns=$(ls /sys/class/drm 2>/dev/null | sed -n 's/^card[0-9]*-//p' | tr '\n' ' ')
@@ -318,7 +319,7 @@ validate_config() {
     _bv=""
     for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
               ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER STDCXX IMPALA VIRT_MANAGER WLR_RANDR SSHD SYSLOG \
-              PORTALS WIREGUARD TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
+              PORTALS WIREGUARD BLUETOOTH TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
         eval "_bv=\${$_v}"
         case $_bv in
             yes|no) ;;
@@ -440,6 +441,7 @@ wayland stack    : $DESKTOP
 charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/a" )
 file manager     : $FILEMANAGER
 pipemixer        : $( [ "$PIPEMIXER" = yes ] && echo installed || echo no )
+bluetooth        : $( [ "$BLUETOOTH" = yes ] && echo "bluez + bluetui" || echo no )
 stdc++ runtime   : $( [ "$STDCXX" = yes ] && echo "gcc-stdc++-libs + libgcc-chimera" || echo no )
 impala           : $( [ "$IMPALA" = yes ] && echo installed || echo no )
 virt-manager     : $( [ "$VIRT_MANAGER" = yes ] && echo "virt-manager + QEMU/KVM" || echo no )

@@ -172,6 +172,20 @@ Both are small scripts in `~/.local/bin` (written when `SCREENSHOT=grim`).
 They save the PNG under `~/Pictures/screenshots/` and also copy it to the
 clipboard with `wl-copy --type image/png`.
 
+## How do I use Bluetooth?
+
+Answer `BLUETOOTH=yes` (or put it in the answer file). The installer installs
+`bluez` + `bluetui` (bluez pulls `bluez-dinit` and `pipewire-bluetooth`) and
+enables `bluetoothd`. In the session, run:
+
+```sh
+bluetui
+```
+
+It scans, pairs and connects devices over the BlueZ D-Bus API. If Bluetooth was
+skipped during install, run `doas apk add bluez bluetui` and enable the service
+with `doas dinitctl enable bluetoothd`.
+
 ## Where do logs go, and how do I disable syslog-ng?
 
 `syslog-ng` is **enabled by default** and recommended, so compositor,
