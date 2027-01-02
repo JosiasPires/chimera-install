@@ -104,7 +104,7 @@ installs.
   `STDCXX=no` to omit them.
 * `IMPALA=yes` installs `impala`, a TUI Wi-Fi manager that talks to `iwd`
   (default `no`; select it together with `NETSTACK=iwd`).
-* `VIRT_MANAGER=yes` installs `virt-manager`, `qemu` and `libvirt`, enables the
+* `VIRT_MANAGER=yes` installs `virt-manager`, `qemu`, `qemu-system-x86_64` and `libvirt`, enables the
   modular libvirt dinit services (`virtqemud`, `virtnetworkd`, `virtstoraged`,
   `virtnodedevd`, `virtlogd`, `virtlockd`) and adds the login user to the
   `libvirt` and `kvm` groups (default `no`).

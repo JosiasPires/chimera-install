@@ -716,7 +716,6 @@ EOF
         XKBLAYOUT=$MENU_RESULT
     fi
     ask XKBVARIANT "XKB variant (e.g. abnt2, intl, colemak; empty = none)" "${XKBVARIANT:-$_xv}" yes
-    XKBVARIANT=$MENU_RESULT
     menu "Locale" "Locale for the shell environment" "$LOCALE" \
         "C.UTF-8|C, UTF-8, minimal (recommended for musl)" \
         "en_US.UTF-8|English (US)" \
@@ -1368,7 +1367,7 @@ package_list() {
     # Agent, etc.); both packages are Chimera's own, not Alpine's.
     [ "$STDCXX" = yes ] && _pkgs="$_pkgs gcc-stdc++-libs libgcc-chimera"
     [ "$IMPALA" = yes ] && _pkgs="$_pkgs impala"
-    [ "$VIRT_MANAGER" = yes ] && _pkgs="$_pkgs virt-manager qemu libvirt"
+    [ "$VIRT_MANAGER" = yes ] && _pkgs="$_pkgs virt-manager qemu qemu-system-x86_64 libvirt"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"

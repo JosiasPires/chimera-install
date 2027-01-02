@@ -395,6 +395,14 @@ for _case in "br-abnt2:br:abnt2" "us-intl:us:intl" "uk:gb:" "us:us:" "colemak/en
     fi
 done
 
+# --- XKBVARIANT survives the wizard (ask sets the variable; MENU_RESULT is the
+# previous XKB layout menu and used to overwrite the typed variant with "us") --
+if ! grep -q '^[[:space:]]*XKBVARIANT=\$MENU_RESULT' chimera-install.sh; then
+    ok "XKBVARIANT is not overwritten by the previous menu result"
+else
+    bad "XKBVARIANT is not overwritten by the previous menu result"
+fi
+
 # --- XKB variant validation against xkeyboard-config -----------------------
 mkdir -p "$_tmp/xkbroot/usr/share/X11/xkb/symbols"
 cat >"$_tmp/xkbroot/usr/share/X11/xkb/symbols/us" <<'XKBUS'
@@ -455,6 +463,7 @@ if (
     package_list | grep -q 'impala' &&
         package_list | grep -q 'virt-manager' &&
         package_list | grep -q 'qemu' &&
+        package_list | grep -q 'qemu-system-x86_64' &&
         package_list | grep -q 'libvirt'
 ); then
     ok "IMPALA/VIRT_MANAGER add impala, virt-manager, qemu and libvirt"
