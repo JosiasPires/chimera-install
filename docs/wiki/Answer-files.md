@@ -27,7 +27,7 @@ USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
-SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER BLUETOOTH STDCXX IMPALA VIRT_MANAGER NM_WIFI EDITOR
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER MPV BLUETOOTH STDCXX IMPALA VIRT_MANAGER NM_WIFI EDITOR
 EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 XKBLAYOUT XKBVARIANT CLIPHIST
 ```
@@ -67,6 +67,11 @@ DESKTOP=yes
 * `PIPEMIXER=yes` (default) installs `pipemixer`, a TUI PipeWire volume
   control (run `pipemixer` inside a terminal). Volume media keys use `wpctl`
   from wireplumber, not `pamixer` (which Chimera does not package).
+* `MPV=yes` (default on desktop) installs `mpv` and writes
+  `~/.config/mpv/mpv.conf` with `vo=gpu` and `hwdec=vaapi`, so playback uses
+  the GPU for output and VA-API hardware decoding on AMD/Intel GPUs. `MPV=no`
+  omits both the package and the config; the option is only asked in desktop
+  installs and ignored when `DESKTOP=no`.
 * `STDCXX=yes` (default/recommended) installs Chimera's `gcc-stdc++-libs`
   (`libstdc++.so.6`) and `libgcc-chimera` (`libgcc_s.so.1`). These are the
   runtime libraries needed by musl Node.js and Electron/prebuilt binaries such

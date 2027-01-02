@@ -766,6 +766,15 @@ CLIPBOARD
         info "cliphist: super+v opens clipboard history with image previews"
     fi
 
+    if [ "$MPV" = yes ]; then
+        msg "mpv (GPU output + VA-API)"
+        if write_mpv_config "$_h"; then
+            info "mpv: $_h/.config/mpv/mpv.conf (vo=gpu, hwdec=vaapi)"
+        else
+            warn "could not write $_h/.config/mpv/mpv.conf"
+        fi
+    fi
+
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "extras installed"
 }

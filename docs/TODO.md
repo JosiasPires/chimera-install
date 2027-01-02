@@ -43,6 +43,9 @@ custou tempo e continua valendo.
 > que o page flip legado aceita XR24→XR24, mas **rejeita AR24 com EINVAL** — tanto
 > dumb quanto dmabuf AR24 linear do cliente em VRAM, com e sem `FB_MODIFIERS`.
 > Direct scanout não foi implementado; o branch ficou só com o teste.
+> O instalador ganhou a opção `MPV=yes` (padrão no desktop): instala `mpv` e
+> escreve `~/.config/mpv/mpv.conf` com `vo=gpu` e `hwdec=vaapi`; `MPV=no` omite
+> ambos (e `DESKTOP=no` ignora a opção).
 
 > **Nota (02/01/2027).** Stack atual: `neuwld` r3 (`c631bc9`), `neuswc` r7
 > (`3fe35d8`; pelo caminho: viewport do proxy, foco de layer exclusivo e clique

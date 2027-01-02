@@ -545,6 +545,61 @@ else
     bad "STDCXX=no omits gcc-stdc++-libs and libgcc-chimera"
 fi
 
+# --- MPV option and VA-API mpv.conf ----------------------------------------
+if (
+    . "$_tmp/lib.sh"
+    [ "$MPV" = yes ] && DESKTOP=yes MPV=yes
+    package_list | tr ' ' '\n' | grep -qx mpv
+); then
+    ok "MPV defaults to yes and adds mpv for desktop installs"
+else
+    bad "MPV defaults to yes and adds mpv for desktop installs"
+fi
+if (
+    . "$_tmp/lib.sh"
+    DESKTOP=yes MPV=no
+    ! package_list | tr ' ' '\n' | grep -qx mpv
+); then
+    ok "MPV=no leaves mpv out"
+else
+    bad "MPV=no leaves mpv out"
+fi
+if (
+    . "$_tmp/lib.sh"
+    DESKTOP=no MPV=yes
+    ! package_list | tr ' ' '\n' | grep -qx mpv
+); then
+    ok "MPV is desktop-only (DESKTOP=no leaves mpv out)"
+else
+    bad "MPV is desktop-only (DESKTOP=no leaves mpv out)"
+fi
+if (
+    . "$_tmp/lib.sh"
+    printf 'MPV=no\n' >"$_tmp/mpv.answers"
+    ANSWERS="$_tmp/mpv.answers"
+    load_answers
+    [ "$MPV" = no ]
+); then
+    ok "MPV is accepted in an answer file"
+else
+    bad "MPV is accepted in an answer file"
+fi
+if (
+    . "$_tmp/lib.sh"
+    TARGET="$_tmp/mpvtarget"
+    rm -rf "$TARGET"
+    mkdir -p "$TARGET"
+    USER_NAME=alucard
+    tchroot() { :; }
+    write_mpv_config /home/alucard &&
+        grep -qx 'vo=gpu' "$TARGET/home/alucard/.config/mpv/mpv.conf" &&
+        grep -qx 'hwdec=vaapi' "$TARGET/home/alucard/.config/mpv/mpv.conf"
+); then
+    ok "MPV writes ~/.config/mpv/mpv.conf with vo=gpu and hwdec=vaapi"
+else
+    bad "MPV writes ~/.config/mpv/mpv.conf with vo=gpu and hwdec=vaapi"
+fi
+
 # --- htop was a convenience extra, not a dependency ------------------------
 if (
     . "$_tmp/lib.sh"
