@@ -111,6 +111,7 @@ CLIPHIST="yes"            # cliphist + rofi picker on super+v (needs ROFI=yes)
 BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
 PIPEMIXER="yes"           # yes = pipemixer TUI PipeWire volume control
+STDCXX="yes"              # yes = libstdc++/libgcc runtime (Node/Electron/prebuilt apps); default/recommended
 # charawc speaks wlr-output-management, so wlr-randr finally does something
 WLR_RANDR="yes"           # wlr-randr (output mode/scale/rotation control)
 SSHD="yes"                   # yes = enable sshd
@@ -410,7 +411,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
-            SPACEMONO|EXTRAS_URL|PPD|PIPEMIXER|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
+            SPACEMONO|EXTRAS_URL|PPD|PIPEMIXER|STDCXX|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT| \
             XKBLAYOUT|XKBVARIANT| \
             PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE|CHARAWC_DRIVER)
@@ -776,6 +777,7 @@ EOF
     yesno "Install ble.sh (bash line editor)?" "$BLE" && BLE=yes || BLE=no
     yesno "Install starship (prompt)?" "$STARSHIP" && STARSHIP=yes || STARSHIP=no
     yesno "Install pipemixer (TUI volume control for PipeWire)?" "$PIPEMIXER" && PIPEMIXER=yes || PIPEMIXER=no
+    yesno "libstdc++/libgcc runtime for Node and prebuilt apps (recommended)?" "$STDCXX" && STDCXX=yes || STDCXX=no
 
     menu "File manager" "Install a graphical file manager?" "$FILEMANAGER" \
         "thunar|Thunar (GTK3, X11 stack)" \
@@ -850,7 +852,7 @@ EOF
 validate_config() {
     _bv=""
     for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
-              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER WLR_RANDR SSHD SYSLOG \
+              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER STDCXX WLR_RANDR SSHD SYSLOG \
               PORTALS WIREGUARD TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
         eval "_bv=\${$_v}"
         case $_bv in
@@ -976,6 +978,7 @@ wayland stack    : $DESKTOP
 charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/a" )
 file manager     : $FILEMANAGER
 pipemixer        : $( [ "$PIPEMIXER" = yes ] && echo installed || echo no )
+stdc++ runtime   : $( [ "$STDCXX" = yes ] && echo "gcc-stdc++-libs + libgcc-chimera" || echo no )
 clipboard        : $( [ "$DESKTOP" = yes ] && [ "$CLIPHIST" = yes ] && echo cliphist || echo none )
 syslog           : $( [ "$SYSLOG" = yes ] && echo "syslog-ng enabled" || echo "disabled" )
 
@@ -1358,6 +1361,9 @@ package_list() {
     # audio/brightness/media keys in config.lua: volume uses wpctl (wireplumber)
     [ "$DESKTOP" = yes ] && _pkgs="$_pkgs brightnessctl playerctl"
     [ "$PIPEMIXER" = yes ] && _pkgs="$_pkgs pipemixer"
+    # libstdc++/libgcc runtime for the musl Node and Electron binaries (Hermes
+    # Agent, etc.); both packages are Chimera's own, not Alpine's.
+    [ "$STDCXX" = yes ] && _pkgs="$_pkgs gcc-stdc++-libs libgcc-chimera"
     [ "$BROWSER" = librewolf ] && _pkgs="$_pkgs librewolf"
     [ "$WLR_RANDR" = yes ] && _pkgs="$_pkgs wlr-randr"
     [ "$PORTALS" = yes ] && _pkgs="$_pkgs xdg-desktop-portal xdg-desktop-portal-gtk"

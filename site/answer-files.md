@@ -27,7 +27,7 @@ USER_NAME USER_GROUPS SBCTL_MS WALLPAPER_URL USER_SHELL ROOT_PASS
 USER_PASS DKEEP DROP_INITRAMFS_TOOLS BOOT_FALLBACK TWO_PHASE FASTFETCH
 BLE STARSHIP FILEMANAGER WALLPAPER AUTOLOGIN ROFI NOTIFIER SPACEMONO
 EXTRAS_URL PPD WLR_RANDR PORTALS WIREGUARD ROFI_EMOJI BROWSER LOCKER
-SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER NM_WIFI EDITOR
+SCREENSHOT PREBUILT_REPO PREBUILT_KEY PREBUILT_KEY_SHA256 SSHD SYSLOG PIPEMIXER STDCXX NM_WIFI EDITOR
 EDITOR_BIN APK_CACHE_DEV APK_CACHE_FORMAT KERNEL_EXTRA SCREEN_MODE
 XKBLAYOUT XKBVARIANT CLIPHIST
 ```
@@ -97,6 +97,11 @@ installs.
 * `PIPEMIXER=yes` (default) installs `pipemixer`, a TUI PipeWire volume
   control (run `pipemixer` inside a terminal). Volume media keys use `wpctl`
   from wireplumber, not `pamixer` (which Chimera does not package).
+* `STDCXX=yes` (default/recommended) installs Chimera's `gcc-stdc++-libs`
+  (`libstdc++.so.6`) and `libgcc-chimera` (`libgcc_s.so.1`). These are the
+  runtime libraries needed by musl Node.js and Electron/prebuilt binaries such
+  as Hermes Agent. They are Chimera packages, not copies from Alpine; set
+  `STDCXX=no` to omit them.
 
 Other flags: `-l FILE` (log), `-t DIR` (target mountpoint), `-c` (check only,
 nothing is written), `-y` (skip the final confirmation), `-h`.

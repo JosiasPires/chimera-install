@@ -169,8 +169,10 @@ connected (only `eDP-1`, `HDMI-A-1` disconnected).
 `luciole` is the odd one out: it is a C++23 application that needs two library
 facilities libc++ does not implement — `std::move_only_function` and
 `std::atomic<std::shared_ptr<T>>` (both feature macros are commented out in
-`<version>`). Chimera ships no libstdc++ at all: the `gcc` package carries only
-the compiler, so there is nothing to fall back to. `cports/extra/luciole/files/libcxx_compat.h`
+`<version>`). Chimera's default C++ runtime is libc++: the `gcc` package carries
+only the compiler, and the separate `gcc-stdc++-libs` package exists for
+third-party prebuilt binaries, so luciole must not fall back to libstdc++.
+`cports/extra/luciole/files/libcxx_compat.h`
 provides both types and `prepare()` rewrites the references.
 
 musl is not the problem: upstream verifies libstdc++ 15.2 on Alpine/musl, and the
