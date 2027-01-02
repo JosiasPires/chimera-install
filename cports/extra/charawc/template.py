@@ -13,9 +13,9 @@
 # comes in as a second source and a symlink recreates the layout it expects.
 pkgname = "charawc"
 pkgver = "0.1_git20261014"
-pkgrel = 3
+pkgrel = 4
 _neuswc_commit = "fab7fd2d5f890eb62320aa04a73e4880ea6f0fea"
-_charawc_commit = "131f5ad22a9555dbce1b56e0689152b8ead192d5"
+_charawc_commit = "9aa637dd8e79695dbde489114c0fc7af07f556d4"
 build_wrksrc = f"charawc-{_charawc_commit}"
 hostmakedepends = ["pkgconf", "wayland-progs", "lua5.4"]
 makedepends = [
@@ -45,7 +45,7 @@ source = [
     f"{url}/neuswc-{_neuswc_commit}.tar.gz",
 ]
 sha256 = [
-    "e87da381e1fa4da134e6f2c67fc41c038aa8d349f2274ddd569191590236529b",
+    "0ac752d648b08b1dabf177e73c757a657f859b53d2870ce63d526779b92e1f4f",
     "f84b7121950d9f3509f98123dc292ef718ec14ebd4c514fab528c95b0feb4f2e",
 ]
 
