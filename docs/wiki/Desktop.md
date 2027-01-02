@@ -153,7 +153,7 @@ process. New terminals are therefore light clients, and closing the compositor
 closes the server too.
 
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
-groups for this part. `super+l` locks with `swaylock` — Chimera does not package
+groups for this part. `super+Escape` locks with `swaylock` — Chimera does not package
 `hyprlock`, and both speak `ext-session-lock-v1`, which neuswc (`libswc`)
 implements. The generated `~/.config/swaylock/config` uses the wallpaper as
 `image`, `scaling=fill`, the wallust palette, SpaceMono Nerd Font 24 and a

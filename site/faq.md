@@ -147,7 +147,7 @@ before `~/start-charawc.sh` (or add it to that script).
 
 ## How do I lock the screen?
 
-`super+l` locks through `swaylock` (`LOCKER=swaylock` in the answer file). The
+`super+Escape` locks through `swaylock` (`LOCKER=swaylock` in the answer file). The
 configuration is generated in `~/.config/swaylock/config` from the wallust
 palette and the current wallpaper. Unlock with your user password. If
 `swaylock` is not installed, select `LOCKER=swaylock` or install it manually;

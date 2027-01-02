@@ -87,13 +87,16 @@ sh chimera-install.sh -c
     mode (`SCREEN_MODE`). The bar is `charabar`, which the compositor starts
     with the values from its own config, so it is not a separate question.
 12. **Desktop extras** — wlr-randr, the **screen lock** (`swaylock` on
-    `super+l`), **screenshots** (`grim` + `slurp`), clipboard history (`cliphist` on
-`super+v`) and xdg-desktop-portal
-    with its GTK backend.
+    `super+Escape`), **screenshots** (`grim` + `slurp`), clipboard history
+    (`cliphist` on `super+v`) and xdg-desktop-portal with its GTK backend.
+13. **Optional apps** — `impala`, a TUI Wi-Fi manager for `iwd`, and
+    `virt-manager` + QEMU/KVM (`IMPALA=yes`, `VIRT_MANAGER=yes` in the answer
+    file). The VM option also enables the libvirt modular dinit services and adds
+    the login user to the `libvirt` and `kvm` groups.
 
 **Services**
 
-13. **sshd**, **syslog-ng** (enabled by default; writes `/var/log/messages`;
+14. **sshd**, **syslog-ng** (enabled by default; writes `/var/log/messages`;
     `SYSLOG=no` disables it), wireguard-tools + openresolv (off by default) and
     the default **editor**. Nothing here is a packaging question: the desktop
     comes from `.apk` packages.
