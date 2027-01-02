@@ -4065,13 +4065,12 @@ SH
         msg "cliphist (clipboard history)"
         tchroot "apk add cliphist wl-clipboard" || warn "could not install cliphist"
         extra_file "scripts/cliphist-menu" "$_h/.local/bin/cliphist-menu"
-        extra_file "scripts/clipboard-watch" "$_h/.local/bin/clipboard-watch"
         cat >"$TARGET$_h/.local/bin/clipboard" <<'CLIPBOARD'
 #!/bin/sh
 exec rofi -modi "clipboard:$HOME/.local/bin/cliphist-menu" -show clipboard -show-icons
 CLIPBOARD
         chmod 755 "$TARGET$_h/.local/bin/clipboard"
-        tchroot "chown -R '$USER_NAME' '$_h/.local/bin/cliphist-menu' '$_h/.local/bin/clipboard' '$_h/.local/bin/clipboard-watch'" 2>/dev/null || true
+        tchroot "chown -R '$USER_NAME' '$_h/.local/bin/cliphist-menu' '$_h/.local/bin/clipboard'" 2>/dev/null || true
         info "cliphist: super+v opens clipboard history with image previews"
     fi
 
@@ -4412,7 +4411,7 @@ EOLUA
         printf '    exec_once = {\n'
         printf '        { "foot", "--server" },\n'
         [ "$NOTIFIER" != none ] && printf '        { "%s" },\n' "$NOTIFIER"
-        [ "$CLIPHIST" = yes ] && printf '        { "sh", "-c", "~/.local/bin/clipboard-watch" },\n'
+        [ "$CLIPHIST" = yes ] && printf '        { "wl-paste", "--watch", "cliphist", "store" },\n'
         printf '    },\n'
         printf '}\n'
     } >>"$TARGET$_conf"

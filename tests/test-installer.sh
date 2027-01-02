@@ -532,9 +532,9 @@ else
 fi
 
 # --- clipboard fallback watcher and thin-ring swaylock template -------------
-if [ -x extras/scripts/clipboard-watch ] &&
-    grep -q 'wl-paste --no-newline' extras/scripts/clipboard-watch &&
-    grep -q '~/.local/bin/clipboard-watch' src/94-desktop.sh; then
+if [ -f extras/scripts/cliphist-menu ] &&
+    grep -q 'cliphist' extras/scripts/cliphist-menu &&
+    grep -q '"wl-paste", "--watch", "cliphist", "store"' src/94-desktop.sh; then
     ok "clipboard watcher is installed by the session config"
 else
     bad "clipboard watcher is installed by the session config"

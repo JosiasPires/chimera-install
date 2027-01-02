@@ -210,8 +210,8 @@ kernels.
 
 `charawc` starts the entries in `exec_once` inside `~/.config/charawc/config.lua`:
 `foot --server` (the terminal server, no window by default), `mako` when
-notifications are enabled, and `~/.local/bin/clipboard-watch` (the clipboard
-poll fallback for neuswc, which does not implement wlr-data-control) when
+notifications are enabled, and `wl-paste --watch cliphist store` (using the
+`ext_data_control_v1` protocol implemented by our neuswc) when
 `CLIPHIST=yes`. `charabar` is part of the compositor. `~/start-charawc.sh` only
 sources the saved `~/.config/charawc/wallust.env`; it does not run wallust.
 `super+t` runs `footclient`, which asks the running `foot --server`
