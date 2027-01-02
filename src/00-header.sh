@@ -110,6 +110,7 @@ ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 CLIPHIST="yes"            # cliphist + rofi picker on super+v (needs ROFI=yes)
 BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
+MPV="yes"                 # yes (desktop) = mpv + ~/.config/mpv/mpv.conf (vo=gpu, hwdec=vaapi)
 PIPEMIXER="yes"           # yes = pipemixer TUI PipeWire volume control
 BLUETOOTH="no"            # yes = bluez + bluetui (bluez pulls its dinit service and pipewire bluetooth)
 STDCXX="yes"              # yes = libstdc++/libgcc runtime (Node/Electron/prebuilt apps); default/recommended

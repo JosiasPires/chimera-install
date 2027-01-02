@@ -40,6 +40,7 @@ package_list() {
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     # audio/brightness/media keys in config.lua: volume uses wpctl (wireplumber)
     [ "$DESKTOP" = yes ] && _pkgs="$_pkgs brightnessctl playerctl"
+    [ "$DESKTOP" = yes ] && [ "$MPV" = yes ] && _pkgs="$_pkgs mpv"
     [ "$PIPEMIXER" = yes ] && _pkgs="$_pkgs pipemixer"
     [ "$BLUETOOTH" = yes ] && _pkgs="$_pkgs bluez bluetui"
     # libstdc++/libgcc runtime for the musl Node and Electron binaries (Hermes

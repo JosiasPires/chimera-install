@@ -110,6 +110,7 @@ ROFI_EMOJI="yes"          # rofi emoji picker (rofi script mode + wl-copy)
 CLIPHIST="yes"            # cliphist + rofi picker on super+v (needs ROFI=yes)
 BROWSER="none"            # none|librewolf (super+f)
 PPD="yes"                 # power-profiles-daemon (power-saver/balanced/performance)
+MPV="yes"                 # yes (desktop) = mpv + ~/.config/mpv/mpv.conf (vo=gpu, hwdec=vaapi)
 PIPEMIXER="yes"           # yes = pipemixer TUI PipeWire volume control
 BLUETOOTH="no"            # yes = bluez + bluetui (bluez pulls its dinit service and pipewire bluetooth)
 STDCXX="yes"              # yes = libstdc++/libgcc runtime (Node/Electron/prebuilt apps); default/recommended
@@ -414,7 +415,7 @@ load_answers() {
             WALLPAPER_URL|USER_SHELL|ROOT_PASS|USER_PASS|DKEEP|DROP_INITRAMFS_TOOLS|BOOT_FALLBACK| \
             TWO_PHASE|FASTFETCH|BLE|STARSHIP|FILEMANAGER|WALLPAPER| \
             AUTOLOGIN|ROFI|NOTIFIER| \
-            SPACEMONO|EXTRAS_URL|PPD|PIPEMIXER|STDCXX|IMPALA|VIRT_MANAGER|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT|BLUETOOTH| \
+            SPACEMONO|EXTRAS_URL|PPD|MPV|PIPEMIXER|STDCXX|IMPALA|VIRT_MANAGER|WLR_RANDR|PORTALS|WIREGUARD|ROFI_EMOJI|CLIPHIST|BROWSER|LOCKER|SCREENSHOT|BLUETOOTH| \
             XKBLAYOUT|XKBVARIANT| \
             PREBUILT_REPO|PREBUILT_KEY|PREBUILT_KEY_SHA256|SSHD|SYSLOG|NM_WIFI|EDITOR|EDITOR_BIN| \
             APK_CACHE_DEV|APK_CACHE_FORMAT|KERNEL_EXTRA|SCREEN_MODE|CHARAWC_DRIVER)
@@ -812,6 +813,7 @@ EOF
             "librewolf|librewolf (Firefox fork, in Chimera's user repository)"
         BROWSER=$MENU_RESULT
         yesno "power-profiles-daemon (power/balanced/performance)?" "$PPD" && PPD=yes || PPD=no
+        yesno "mpv (video player with GPU output and VA-API hardware decoding)?" "$MPV" && MPV=yes || MPV=no
         yesno "Bluetooth (bluez + bluetui TUI)?" "$BLUETOOTH" && BLUETOOTH=yes || BLUETOOTH=no
         # charawc speaks wlr-output-management, so wlr-randr changes the mode at
         # runtime; this only pins a mode for the boot itself
@@ -857,7 +859,7 @@ EOF
 validate_config() {
     _bv=""
     for _v in FDE ZRAM SECUREBOOT DESKTOP AUTOLOGIN FASTFETCH BLE STARSHIP \
-              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD PIPEMIXER STDCXX IMPALA VIRT_MANAGER WLR_RANDR SSHD SYSLOG \
+              ROFI SPACEMONO ROFI_EMOJI CLIPHIST WALLPAPER PPD MPV PIPEMIXER STDCXX IMPALA VIRT_MANAGER WLR_RANDR SSHD SYSLOG \
               PORTALS WIREGUARD BLUETOOTH TWO_PHASE BOOT_FALLBACK DROP_INITRAMFS_TOOLS; do
         eval "_bv=\${$_v}"
         case $_bv in
@@ -979,6 +981,7 @@ network          : $NETSTACK
 wayland stack    : $DESKTOP
 charaWC driver   : $( [ "$DESKTOP" = yes ] && echo "$CHARAWC_DRIVER" || echo "n/a" )
 file manager     : $FILEMANAGER
+mpv              : $( [ "$DESKTOP" = yes ] && [ "$MPV" = yes ] && echo "mpv (vo=gpu, hwdec=vaapi)" || echo no )
 pipemixer        : $( [ "$PIPEMIXER" = yes ] && echo installed || echo no )
 bluetooth        : $( [ "$BLUETOOTH" = yes ] && echo "bluez + bluetui" || echo no )
 stdc++ runtime   : $( [ "$STDCXX" = yes ] && echo "gcc-stdc++-libs + libgcc-chimera" || echo no )
@@ -1365,6 +1368,7 @@ package_list() {
     [ "$PPD" = yes ] && _pkgs="$_pkgs power-profiles-daemon"
     # audio/brightness/media keys in config.lua: volume uses wpctl (wireplumber)
     [ "$DESKTOP" = yes ] && _pkgs="$_pkgs brightnessctl playerctl"
+    [ "$DESKTOP" = yes ] && [ "$MPV" = yes ] && _pkgs="$_pkgs mpv"
     [ "$PIPEMIXER" = yes ] && _pkgs="$_pkgs pipemixer"
     [ "$BLUETOOTH" = yes ] && _pkgs="$_pkgs bluez bluetui"
     # libstdc++/libgcc runtime for the musl Node and Electron binaries (Hermes
@@ -4153,8 +4157,34 @@ CLIPBOARD
         info "cliphist: super+v opens clipboard history with image previews"
     fi
 
+    if [ "$MPV" = yes ]; then
+        msg "mpv (GPU output + VA-API)"
+        if write_mpv_config "$_h"; then
+            info "mpv: $_h/.config/mpv/mpv.conf (vo=gpu, hwdec=vaapi)"
+        else
+            warn "could not write $_h/.config/mpv/mpv.conf"
+        fi
+    fi
+
     tchroot "chown -R '$USER_NAME' '$_h'" 2>/dev/null || true
     info "extras installed"
+}
+
+write_mpv_config() {
+    # <home inside target>: write ~/.config/mpv/mpv.conf for MPV=yes
+    _mpv_h=$1
+    [ -n "$_mpv_h" ] || return 1
+    mkdir -p "$TARGET$_mpv_h/.config/mpv" || return 1
+    cat >"$TARGET$_mpv_h/.config/mpv/mpv.conf" <<'MPVCONF'
+# written by chimera-install: GPU rendering + VA-API hardware decoding
+vo=gpu
+hwdec=vaapi
+MPVCONF
+    chmod 644 "$TARGET$_mpv_h/.config/mpv/mpv.conf" || return 1
+    if [ -n "${USER_NAME:-}" ]; then
+        tchroot "chown -R '$USER_NAME' '$_mpv_h/.config/mpv'" 2>/dev/null || true
+    fi
+    return 0
 }
 
 extra_file() {

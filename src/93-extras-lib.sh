@@ -1,3 +1,20 @@
+write_mpv_config() {
+    # <home inside target>: write ~/.config/mpv/mpv.conf for MPV=yes
+    _mpv_h=$1
+    [ -n "$_mpv_h" ] || return 1
+    mkdir -p "$TARGET$_mpv_h/.config/mpv" || return 1
+    cat >"$TARGET$_mpv_h/.config/mpv/mpv.conf" <<'MPVCONF'
+# written by chimera-install: GPU rendering + VA-API hardware decoding
+vo=gpu
+hwdec=vaapi
+MPVCONF
+    chmod 644 "$TARGET$_mpv_h/.config/mpv/mpv.conf" || return 1
+    if [ -n "${USER_NAME:-}" ]; then
+        tchroot "chown -R '$USER_NAME' '$_mpv_h/.config/mpv'" 2>/dev/null || true
+    fi
+    return 0
+}
+
 extra_file() {
     # <path relative to extras/> <absolute destination inside the target>
     # The tree ships with the repository (extras/), so a local copy is used

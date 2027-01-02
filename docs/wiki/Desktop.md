@@ -142,7 +142,9 @@ which takes the 6-window overview from 30 fps to ~52 fps while 1 and 2 windows s
 at 60 fps; `wp_viewporter` is implemented in `neuswc`, so `mpv --vo=gpu` and
 `mpv --vo=wlshm` work without a preload, and `--vo=gpu --hwdec=vaapi` decodes
 H.264 1080p on the GPU (VA-API active, ~8.5% mpv CPU against ~43% with
-`--hwdec=no`). The remaining limits are in the [published package notes](https://josiaspires.github.io/chimera-install/packages.html).
+`--hwdec=no`). The installer's `MPV=yes` option (default on desktop) installs
+`mpv` and writes `~/.config/mpv/mpv.conf` with `vo=gpu` and `hwdec=vaapi`, so
+bare `mpv file.mp4` already uses GPU output and VA-API. The remaining limits are in the [published package notes](https://josiaspires.github.io/chimera-install/packages.html).
 
 ### Session, lock and screenshots
 
