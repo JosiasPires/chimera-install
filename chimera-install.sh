@@ -4820,14 +4820,13 @@ EOW
     urgent:                      {{ color1 }};
 }
 EOW
-    if [ -n "$_wp_img" ]; then
-        cat >>"$TARGET$_wc/templates/rofi.rasi" <<EOW
+    cat >>"$TARGET$_wc/templates/rofi.rasi" <<'EOW'
 
 inputbar {
-    background-image:            url("$_wp_img", width);
+    background-color:            {{ background }};
+    background-image:            url("{{ wallpaper }}", width);
 }
 EOW
-    fi
 
     # mako has no template system of its own, but it does have include=, so the
     # colours live in their own file and the rest of the config stays put
