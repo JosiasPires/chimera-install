@@ -386,6 +386,24 @@ jobs:
               }
             done
           done
+          # Make the downloaded packages visible to cbuild's dependency solver
+          # before the first build. Without an index, cbuild does not see the
+          # reused neuwld in packages/ and rebuilds it from source, pulling in
+          # mesa (18+ minutes) even though the binary package is already here.
+          if ls packages/extra/x86_64/*.apk >/dev/null 2>&1; then
+            # A pull_request run has no APK_SIGN_KEY and bootstraps with a
+            # throwaway key, while the reused packages carry the published
+            # key's signature. Install the published public key under the
+            # signature's key name in etc/keys (setup_keys refreshes the
+            # bldroot keyring from there on cbuild pkg) and in the current
+            # bldroot for this indexing step. Main already has the matching
+            # secret key.
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              curl -fsSL "$SITE/keys/ci.rsa.pub" -o etc/keys/ci.rsa.pub
+              sudo -S -p '' install -D -m644 etc/keys/ci.rsa.pub bldroot/etc/apk/keys/ci.rsa.pub
+            fi
+            ./cbuild index packages/extra
+          fi
 
       - name: build
         working-directory: cports
