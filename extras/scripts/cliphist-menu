@@ -9,19 +9,24 @@ fi
 _tmp=${XDG_RUNTIME_DIR:-/tmp}/cliphist-$(id -u)
 mkdir -p "$_tmp" || exit 1
 rm -f "$_tmp"/clip-* 2>/dev/null || true
+_tab=$(printf '\t')
+
 # cliphist 0.7 (what Chimera ships) only has `list` and prints id<TAB>preview;
-# `-fields` only exists in newer releases and must precede the command.
+# the newer `-fields` command is checked first so the script also works on a
+# future cliphist that provides MIME metadata.
 if cliphist -fields id,format,preview list >/dev/null 2>&1; then
-    _tab=$(printf '\t')
     cliphist -fields id,format,preview list | while IFS="$_tab" read -r _id _fmt _preview; do
         [ -n "$_id" ] || continue
         case $_fmt in
             image/*)
-                _file="$_tmp/clip-$_id"
+                _ext=${_fmt#image/}
+                _ext=${_ext%%+*}
+                [ "$_ext" = jpeg ] && _ext=jpg
+                _file="$_tmp/clip-$_id.$_ext"
                 if cliphist decode "$_id" >"$_file" 2>/dev/null && [ -s "$_file" ]; then
-                    printf '%s\t[image]\000icon\037%s\n' "$_id" "$_file"
+                    printf '%s\t%s\000icon\037%s\n' "$_id" "$_preview" "$_file"
                 else
-                    printf '%s\t[image]\n' "$_id"
+                    printf '%s\t%s\n' "$_id" "$_preview"
                 fi
                 ;;
             *)
@@ -30,5 +35,33 @@ if cliphist -fields id,format,preview list >/dev/null 2>&1; then
         esac
     done
 else
-    cliphist list
+    # Old cliphist: images are recognisable by the binary-data preview, e.g.
+    # `[[ binary data 260 B png 120x80 ]]`. Decode them to a file with the
+    # matching extension and pass that path to rofi as the icon.
+    cliphist list | while IFS="$_tab" read -r _id _preview; do
+        [ -n "$_id" ] || continue
+        case $_preview in
+            '[['*'binary data'*)
+                _file="$_tmp/clip-$_id"
+                if cliphist decode "$_id" >"$_file" 2>/dev/null && [ -s "$_file" ]; then
+                    # Preview fields: [[ binary data <bytes> B <format> <size> ]]
+                    set -- $_preview
+                    _fmt=${6:-}
+                    case $_fmt in
+                        jpeg|jpg) _ext=jpg ;;
+                        png|gif|webp|bmp|svg) _ext=$_fmt ;;
+                        *) _ext=img ;;
+                    esac
+                    _icon="$_file.$_ext"
+                    mv "$_file" "$_icon"
+                    printf '%s\t%s\000icon\037%s\n' "$_id" "$_preview" "$_icon"
+                else
+                    printf '%s\t%s\n' "$_id" "$_preview"
+                fi
+                ;;
+            *)
+                printf '%s\t%s\n' "$_id" "$_preview"
+                ;;
+        esac
+    done
 fi
