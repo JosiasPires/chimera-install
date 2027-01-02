@@ -534,15 +534,19 @@ fi
 # --- clipboard fallback watcher and thin-ring swaylock template -------------
 if [ -f extras/scripts/cliphist-menu ] &&
     grep -q 'cliphist' extras/scripts/cliphist-menu &&
-    grep -q '"wl-paste", "--watch", "cliphist", "store"' src/94-desktop.sh; then
-    ok "clipboard watcher is installed by the session config"
+    grep -q '"wl-paste", "--type", "text", "--watch", "cliphist", "store"' src/94-desktop.sh &&
+    grep -q '"wl-paste", "--type", "image", "--watch", "cliphist", "store"' src/94-desktop.sh; then
+    ok "clipboard watchers are installed by the session config"
 else
     bad "clipboard watcher is installed by the session config"
 fi
 if grep -q 'inside-color={{ background }}00' src/95-wallust.sh &&
     grep -q 'show-keyboard-layout' src/95-wallust.sh &&
-    grep -q 'layout-text-color={{ foreground }}' src/95-wallust.sh; then
-    ok "swaylock template uses thin ring and keeps the keyboard layout"
+    grep -q 'layout-text-color={{ foreground }}' src/95-wallust.sh &&
+    grep -q 'ring-color={{ color3' src/95-wallust.sh &&
+    grep -q 'primary = "{{ color3' src/95-wallust.sh &&
+    ! grep -q 'image={{ wallpaper }}' src/95-wallust.sh; then
+    ok "swaylock template uses thin warm ring and keeps the keyboard layout"
 else
     bad "swaylock template uses thin ring and keeps the keyboard layout"
 fi
