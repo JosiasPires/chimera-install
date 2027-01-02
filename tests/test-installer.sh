@@ -550,6 +550,12 @@ if grep -q 'inside-color={{ background }}00' src/95-wallust.sh &&
 else
     bad "swaylock template uses thin ring and keeps the keyboard layout"
 fi
+if grep -q 'wl-copy --type image/png' src/92-extras.sh &&
+    grep -q 'grim slurp wl-clipboard' src/80-prebuilt.sh; then
+    ok "screenshots are saved and copied to the clipboard"
+else
+    bad "screenshots are saved and copied to the clipboard"
+fi
 
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
 [ "$_fail" -eq 0 ] || exit 1

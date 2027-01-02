@@ -3051,7 +3051,7 @@ install_wayland_stack_prebuilt() {
     # the notifier is not in this overlay: mako ships in Chimera's main
     # repository, so install_extras adds it with plain apk
     [ "$ROFI" = yes ] && _pk="$_pk rofi"
-    [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp"
+    [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp wl-clipboard"
     [ "$LOCKER" = swaylock ] && _pk="$_pk swaylock"
     [ "$ROFI_EMOJI" = yes ] && _pk="$_pk wl-clipboard"
 
@@ -4042,7 +4042,14 @@ set -u
 OUT=${1:-"$HOME/Pictures/screenshots/$(date +%Y-%m-%dT%H-%M-%S).png"}
 mkdir -p "$(dirname "$OUT")"
 command -v grim >/dev/null 2>&1 || { echo "grim missing" >&2; exit 1; }
-grim "$OUT" && printf '%s\n' "$OUT"
+if grim "$OUT"; then
+    if command -v wl-copy >/dev/null 2>&1; then
+        wl-copy --type image/png <"$OUT" >/dev/null 2>&1 || true
+    fi
+    printf '%s\n' "$OUT"
+else
+    exit 1
+fi
 SH
     chmod 755 "$TARGET$_h/.local/bin/screenshot-full.sh"
     cat >"$TARGET$_h/.local/bin/screenshot-area.sh" <<'SH'
@@ -4053,7 +4060,14 @@ mkdir -p "$(dirname "$OUT")"
 command -v grim >/dev/null 2>&1 || { echo "grim missing" >&2; exit 1; }
 command -v slurp >/dev/null 2>&1 || { echo "slurp missing" >&2; exit 1; }
 geom=$(slurp) || exit 1
-grim -g "$geom" "$OUT" && printf '%s\n' "$OUT"
+if grim -g "$geom" "$OUT"; then
+    if command -v wl-copy >/dev/null 2>&1; then
+        wl-copy --type image/png <"$OUT" >/dev/null 2>&1 || true
+    fi
+    printf '%s\n' "$OUT"
+else
+    exit 1
+fi
 SH
     chmod 755 "$TARGET$_h/.local/bin/screenshot-area.sh"
     # power menu (rofi + loginctl, works with elogind under dinit)

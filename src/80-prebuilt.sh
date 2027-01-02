@@ -232,7 +232,7 @@ install_wayland_stack_prebuilt() {
     # the notifier is not in this overlay: mako ships in Chimera's main
     # repository, so install_extras adds it with plain apk
     [ "$ROFI" = yes ] && _pk="$_pk rofi"
-    [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp"
+    [ "$SCREENSHOT" = grim ] && _pk="$_pk grim slurp wl-clipboard"
     [ "$LOCKER" = swaylock ] && _pk="$_pk swaylock"
     [ "$ROFI_EMOJI" = yes ] && _pk="$_pk wl-clipboard"
 

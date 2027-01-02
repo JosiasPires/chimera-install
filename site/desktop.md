@@ -117,7 +117,9 @@ configuration follows the waybar look closely: clock on the left (`%H:%M,
 padding 10, spacing 4, SpaceMono Nerd Font 10, and wallust's palette. The
 published `charabar` has no tray, temperature or battery module yet, and its
 workspaces are numbered rather than the river runes, so those parts are
-approximations. `exclusive = true` keeps windows out of the bar's strip. The
+approximations. Workspaces shows only occupied workspaces plus the focused one
+(with no open windows, only the focused workspace remains). `exclusive = true`
+keeps windows out of the bar's strip. The
 `super+v` clipboard history uses `cliphist` with a rofi custom mode
 (`~/.local/bin/clipboard` + `~/.local/bin/cliphist-menu`) that decodes images to
 previews and copies the original bytes back.
@@ -162,7 +164,8 @@ implements. The generated `~/.config/swaylock/config` uses the wallpaper as
 `image`, `scaling=fill`, the wallust palette, SpaceMono Nerd Font 24 and a
 centred thin indicator; upstream swaylock has no clock/date or background blur,
 so those hyprlock features are not reproduced. `super+p` grabs an area with
-`grim` + `slurp`, `Print` grabs the whole output; `super+BackSpace` opens the
+`grim` + `slurp`, `Print` grabs the whole output (both also copy the PNG to the
+clipboard); `super+BackSpace` opens the
 rofi power menu (`~/.local/bin/powermenu`).
 
 Audio, brightness and media keys (`XF86AudioRaiseVolume/LowerVolume/Mute`,

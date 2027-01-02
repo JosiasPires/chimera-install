@@ -163,6 +163,8 @@ the binding is present in the generated `config.lua`.
 * `Print` — capture the whole output with `grim`.
 
 Both are small scripts in `~/.local/bin` (written when `SCREENSHOT=grim`).
+They save the PNG under `~/Pictures/screenshots/` and also copy it to the
+clipboard with `wl-copy --type image/png`.
 
 ## Where do logs go, and how do I disable syslog-ng?
 
