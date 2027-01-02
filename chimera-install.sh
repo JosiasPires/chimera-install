@@ -4537,15 +4537,10 @@ if ! : >"$_log" 2>/dev/null; then
     _log="$XDG_RUNTIME_DIR/charawc.log"
 fi
 
-# Run wallust before charaWC starts: it regenerates foot/rofi/mako/luciole,
-# swaylock and charawc/wallust.env, and config.lua reads the bar/ring colours
-# from the environment when it loads.
-if command -v wallust >/dev/null 2>&1; then
-    _wp=$(ls /usr/share/backgrounds/*.png 2>/dev/null | head -1)
-    if [ -n "$_wp" ]; then
-        wallust run "$_wp" >>"$_log" 2>&1 || true
-    fi
-fi
+# The palette is generated at install time (and when you run wallust by hand);
+# the launcher only sources the last generated env so config.lua gets the
+# bar/ring colours. It deliberately does not run wallust again on login, so a
+# fixed palette is not overwritten by the default wallpaper.
 if [ -r "$HOME/.config/charawc/wallust.env" ]; then
     . "$HOME/.config/charawc/wallust.env"
 fi

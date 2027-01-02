@@ -75,13 +75,14 @@ the running configuration is kept, so a bad edit cannot end the session.
 
 ### Palette: wallust feeds foot, luciole, rofi, mako, charabar and swaylock
 
-`wallust` (our `.apk`) reads the wallpaper and derives a 16-colour palette. The
-session launcher runs it **before** charaWC starts, then sources
-`~/.config/charawc/wallust.env`; the generated `config.lua` reads the bar/ring
-colours from the environment (`WALLUST_BAR_*`, `WALLUST_RING_*`) with gruvbox
-fallbacks, so charabar follows the wallpaper too. It writes the targets below,
-all in `~/.config/wallust/wallust.toml` (each one only when the reader was
-installed):
+`wallust` (our `.apk`) reads an image and derives a 16-colour palette. The
+installer runs it once against the default wallpaper and writes the targets
+below, all in `~/.config/wallust/wallust.toml` (each one only when the reader
+was installed); the session launcher does **not** run it again at login, so the
+palette stays as generated until you run `wallust run <image>` yourself. The
+launcher sources `~/.config/charawc/wallust.env`; the generated `config.lua`
+reads the bar/ring colours from the environment (`WALLUST_BAR_*`,
+`WALLUST_RING_*`) with gruvbox fallbacks, so charabar follows the palette too.
 
 | target | why |
 | --- | --- |
@@ -94,10 +95,12 @@ installed):
 
 `colors.toml` is not `settings.toml`: the latter holds the user's overrides, the
 former is only the palette. The templates live in
-`~/.config/wallust/templates/` (edit them), and the session launcher runs
-`wallust run <wallpaper>` on every login, so a new wallpaper is a new palette —
-and a new photo behind rofi's search box — without touching anything else. The
-installer also runs it once, after rofi and mako have written their configs.
+`~/.config/wallust/templates/` (edit them). To regenerate from an image, run
+`wallust run <image>`: this also updates the photo behind rofi's search box and
+the swaylock `image=`. For a fixed palette, point that command at a reference
+image (or edit the templates before using a built-in theme such as
+`Gruvbox-Material-Dark`; in theme mode `{{wallpaper}}` becomes the theme name,
+so templates that use it for an image path need a plain path instead).
 
 ### The wallpaper, the bar and the tiling
 
