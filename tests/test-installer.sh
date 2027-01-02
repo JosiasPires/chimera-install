@@ -448,6 +448,28 @@ else
     bad "XKB validate: absent xkeyboard-config keeps layout and variant"
 fi
 
+# --- STDCXX runtime packages (Node/Electron/prebuilt apps) ------------------
+if (
+    . "$_tmp/lib.sh"
+    [ "$STDCXX" = yes ] && STDCXX=yes &&
+        package_list | grep -q 'gcc-stdc++-libs' &&
+        package_list | grep -q 'libgcc-chimera'
+); then
+    ok "STDCXX defaults to yes and installs gcc-stdc++-libs + libgcc-chimera"
+else
+    bad "STDCXX defaults to yes and installs gcc-stdc++-libs + libgcc-chimera"
+fi
+if (
+    . "$_tmp/lib.sh"
+    STDCXX=no
+    ! package_list | grep -q 'gcc-stdc++-libs' &&
+        ! package_list | grep -q 'libgcc-chimera'
+); then
+    ok "STDCXX=no omits gcc-stdc++-libs and libgcc-chimera"
+else
+    bad "STDCXX=no omits gcc-stdc++-libs and libgcc-chimera"
+fi
+
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
 [ "$_fail" -eq 0 ] || exit 1
 echo OK
