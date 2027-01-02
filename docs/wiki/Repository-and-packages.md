@@ -54,7 +54,7 @@ cports/main/                the category template that publishes them
 site/                       the VitePress documentation (published by CI)
 tools/                      qemu-test.py, gen-packages.py, apk-index.py, build-installer.sh, check.sh
 examples/                   answer files
-extras/scripts/             shell helpers installed into ~/.local/bin (powermenu, rofi-emoji)
+extras/scripts/             shell helpers installed into ~/.local/bin (powermenu, rofi-emoji, cliphist-menu)
 docs/                       design notes and the verification log
 .github/workflows/pages.yml builds the site and the .apk repository
 ```

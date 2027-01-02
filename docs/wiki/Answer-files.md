@@ -101,4 +101,6 @@ safe for the prompts because they read and write `/dev/tty`, not stdin.
   `XKB_DEFAULT_LAYOUT` / `XKB_DEFAULT_VARIANT` in `~/start-charawc.sh`.
 * `CLIPHIST=yes` enables the `cliphist` clipboard history and the `super+v` rofi
   picker (needs `ROFI=yes` and `DESKTOP=yes`; installs `cliphist` and
-  `wl-clipboard`). Image entries are previewed in the picker.
+  `wl-clipboard`). Text and image clipboard changes are watched separately;
+  binary images and local `file://…jpg` links copied by luciole show thumbnails
+  in the rofi picker (cliphist 0.7 list output is decoded by `cliphist-menu`).

@@ -22,8 +22,18 @@ mantinha como pendentes vários itens já implementados e testados (teste com
 que ajudava. O histórico virou a seção [Lições](#5-lições), que guarda o que
 custou tempo e continua valendo.
 
-Última atualização: 31/12/2026.
+Última atualização: 02/01/2027.
 
+> **Nota (02/01/2027).** Stack atual: `neuwld` r3 (`c631bc9`), `neuswc` r7
+> (`3fe35d8`; pelo caminho: viewport do proxy, foco de layer exclusivo e clique
+> fora fechando o rofi), `charawc` r9 (`9eeb35e`: barra esconde workspaces
+> vazios, `cliphist` com previews de imagem/URI de arquivo, screenshots copiam
+> PNG para o clipboard) e `luciole` r0 1.3.0. O `wallust` ficou só com as
+> paletas (acentos quentes: `color3` dourado, `color1` coral no secundário);
+> fundo do rofi e do swaylock vem do `config.lua` via wrappers
+> `~/.local/bin/{rofi,swaylock}`. CI passou a reutilizar pacotes publicados,
+> indexar antes de compilar e cachear ccache (rodadas de PR em ~1–2 min).
+>
 > **Nota (31/12/2026).** O `neuwld` publicado passou a `pkgrel 3` (commit
 > `c631bc9` em `sdma-backend`, merge de `overview-solid-fills`): preenchimentos
 > parciais copiam blocos de um tile sólido 256x256 num cache LRU de 16 entradas
@@ -173,8 +183,10 @@ assinatura e o boot morreria no firmware.
 
 **Notificações**: `mako`. (O `dunst` foi removido do projeto em 04/12.)
 
-**Papel de parede**: `wawa` (nativo da stack); `wbg` exigia patch e ficou como
-alternativa histórica.
+**Papel de parede**: desenhado pelo próprio `charawc` (PNG via libspng, até
+64 MiB) a partir de `appearance.wallpaper` no `config.lua`; a paleta vem do
+`wallust`, e os fundos do rofi e do swaylock usam o mesmo `config.lua` pelos
+wrappers `~/.local/bin/{rofi,swaylock}`. `wawa` e `wbg` são história.
 
 **Log**: `syslog-ng` vem do `base-full` e fica **ligado por padrão**
 (`SYSLOG=yes`, recomendado): escreve em `/var/log/messages`. Sem ele, o que loga
@@ -284,9 +296,9 @@ Makefile                    check, smoke, e2e, e2e-sb, site, clean
 cports/extra/               templates (charawc, neuswc, neuwld, booster,
                             luciole, wallust) para cbuild
 cports/main/                template da categoria extra
-extras/                     rofi (tema + emoji) e fontes; captura é grim+slurp,
-                            sem helper próprio; ~/bin/audio é gerado
-                            pelo instalador, não fica aqui
+extras/                     rofi (tema + emoji), powermenu e cliphist-menu;
+                            captura é grim+slurp (copia PNG para o clipboard);
+                            ~/bin/audio é gerado pelo instalador, não fica aqui
 examples/answers-*.txt      answer files de exemplo (rastreados no git)
 local-test/                 answer files e scripts das minhas rodadas; ignorado
                             pelo .gitignore, não vai para o repositório

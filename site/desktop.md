@@ -9,7 +9,7 @@ category, so a normal install compiles nothing:
 | package | |
 | --- | --- |
 | `neuwld` | DRM/EGL layer. One build for every GPU: `gbm` (Mesa) is tried first, then the 2D `amdgpu` SDMA 4.x backend, then `intel`, `nouveau` and the software `dumb` backend |
-| `neuswc` | compositor toolkit, with the protocols this desktop needs: output management, layer shell with exclusive zones, session lock, idle notification, pointer constraints, input methods, and `wp_viewporter`/`wp_viewport` |
+| `neuswc` | compositor toolkit, with the protocols this desktop needs: output management, layer shell with exclusive zones, session lock, idle notification, pointer constraints, input methods, `wp_viewporter`/`wp_viewport`, and `ext_data_control_v1` (clipboard history) |
 | `charawc` | the compositor, plus `charabar` (the bar) and `charactl` (control client) |
 
 Nothing else has to be built: no `neuipc`, no separate bar, no wallpaper
@@ -54,7 +54,8 @@ return {
     exec_once = {
         { "foot", "--server" },                      -- terminal server
         { "mako" },                                  -- if NOTIFIER=mako
-        { "wl-paste", "--watch", "cliphist", "store" }, -- if CLIPHIST=yes
+        { "wl-paste", "--type", "text", "--watch", "cliphist", "store" },  -- if CLIPHIST=yes
+        { "wl-paste", "--type", "image", "--watch", "cliphist", "store" }, -- if CLIPHIST=yes
     },
 }
 ```
@@ -99,7 +100,8 @@ former is only the palette. The templates live in
 theme` only regenerate the palettes; the rofi and swaylock backgrounds come
 from `config.lua` through the `~/.local/bin/rofi` and `~/.local/bin/swaylock`
 wrappers, so a theme or a missing wallpaper cannot blank them. Accents use
-`color3` (warm gold) rather than `color4` (teal).
+`color3` (warm gold) for luciole's primary, swaylock's ring and rofi's active
+row, and `color1` (coral) for luciole's secondary (no teal `color4`).
 
 ### The wallpaper, the bar and the tiling
 
@@ -120,8 +122,9 @@ approximations. Workspaces shows only occupied workspaces plus the focused one
 (with no open windows, only the focused workspace remains). `exclusive = true`
 keeps windows out of the bar's strip. The
 `super+v` clipboard history uses `cliphist` with a rofi custom mode
-(`~/.local/bin/clipboard` + `~/.local/bin/cliphist-menu`) that decodes images to
-previews and copies the original bytes back.
+(`~/.local/bin/clipboard` + `~/.local/bin/cliphist-menu`) that decodes binary
+images to previews, also shows local `file://…jpg` links copied by luciole as
+thumbnails, and copies the original bytes/URI back.
 
 **Tiling is per workspace** and off by default upstream; this installer turns it
 on with the `master` layout, gaps `inner = 6, outer = 6` and `master.ratio = 50`
@@ -151,7 +154,8 @@ Programs that should come up with the session go in `exec_once` inside
 across a reload and stops them when it exits — the launcher owns nothing but the
 compositor, and there is no `autostart.sh`. The generated `exec_once` starts
 `foot --server` (the terminal server), `mako` when notifications are enabled,
-and `wl-paste --watch cliphist store` when `CLIPHIST=yes`; `super+t` launches
+and the two `wl-paste --type text/image --watch cliphist store` watchers when
+`CLIPHIST=yes`; `super+t` launches
 `footclient`, which connects to that server instead of starting another foot
 process. New terminals are therefore light clients, and closing the compositor
 closes the server too.
@@ -159,9 +163,11 @@ closes the server too.
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
 groups for this part. `super+l` locks with `swaylock` — Chimera does not package
 `hyprlock`, and both speak `ext-session-lock-v1`, which neuswc (`libswc`)
-implements. The generated `~/.config/swaylock/config` uses the wallpaper as
-`image`, `scaling=fill`, the wallust palette, SpaceMono Nerd Font 24 and a
-centred thin indicator; upstream swaylock has no clock/date or background blur,
+implements. `~/.config/swaylock/config` carries `scaling=fill`, the wallust
+palette, SpaceMono Nerd Font 24 and a centred thin indicator; the
+`~/.local/bin/swaylock` wrapper passes the current `appearance.wallpaper.path`
+or `appearance.wallpaper.background` from `config.lua` at lock time. Upstream
+swaylock has no clock/date or background blur,
 so those hyprlock features are not reproduced. `super+p` grabs an area with
 `grim` + `slurp`, `Print` grabs the whole output (both also copy the PNG to the
 clipboard); `super+BackSpace` opens the

@@ -55,7 +55,8 @@ image, keep `wallpaper = { background = "#282828" }` and remove `path`.
   `appearance.wallpaper.background` as a solid colour, otherwise no extra
   background (rofi stays transparent over its wallust background; swaylock
   uses its wallust `color=`). Accents use `color3` (warm gold in
-  Gruvbox-Material-Dark) rather than the teal `color4`.
+  Gruvbox-Material-Dark) for primary/ring/active and `color1` (coral) for
+  luciole's secondary (not the teal `color4`).
 * The bar and ring colours are read from the environment when charawc starts;
   after changing the palette, log out and back in (or restart the session) for
   `charabar` and the rings to pick up the new colours. foot, rofi, mako, luciole
@@ -217,9 +218,10 @@ kernels.
 
 `charawc` starts the entries in `exec_once` inside `~/.config/charawc/config.lua`:
 `foot --server` (the terminal server, no window by default), `mako` when
-notifications are enabled, and `wl-paste --watch cliphist store` (using the
-`ext_data_control_v1` protocol implemented by our neuswc) when
-`CLIPHIST=yes`. `charabar` is part of the compositor. `~/start-charawc.sh` only
+notifications are enabled, and two watchers — `wl-paste --type text --watch
+cliphist store` and `wl-paste --type image --watch cliphist store` — (using the
+`ext_data_control_v1` protocol implemented by our neuswc) when `CLIPHIST=yes`
+so text and copied images both enter the history. `charabar` is part of the compositor. `~/start-charawc.sh` only
 sources the saved `~/.config/charawc/wallust.env`; it does not run wallust.
 `super+t` runs `footclient`, which asks the running `foot --server`
 for a new terminal window instead of starting another foot process.
