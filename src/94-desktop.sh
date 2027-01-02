@@ -248,7 +248,7 @@ EOLUA
         printf '    exec_once = {\n'
         printf '        { "foot", "--server" },\n'
         [ "$NOTIFIER" != none ] && printf '        { "%s" },\n' "$NOTIFIER"
-        [ "$CLIPHIST" = yes ] && printf '        { "wl-paste", "--watch", "cliphist", "store" },\n'
+        [ "$CLIPHIST" = yes ] && printf '        { "sh", "-c", "~/.local/bin/clipboard-watch" },\n'
         printf '    },\n'
         printf '}\n'
     } >>"$TARGET$_conf"

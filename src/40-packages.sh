@@ -75,7 +75,7 @@ package_list() {
         networkmanager) _pkgs="$_pkgs networkmanager networkmanager-dinit" ;;
     esac
 
-    _pkgs="$_pkgs dialog curl git htop"
+    _pkgs="$_pkgs dialog curl git"
 
     [ -n "$EXTRA_PKGS" ] && _pkgs="$_pkgs $EXTRA_PKGS"
     for p in $_pkgs; do printf '%s\n' "$p"; done | sort -u | tr '\n' ' '

@@ -9,9 +9,11 @@ fi
 _tmp=${XDG_RUNTIME_DIR:-/tmp}/cliphist-$(id -u)
 mkdir -p "$_tmp" || exit 1
 rm -f "$_tmp"/clip-* 2>/dev/null || true
-if cliphist list -fields id,format,preview >/dev/null 2>&1; then
+# cliphist 0.7 (what Chimera ships) only has `list` and prints id<TAB>preview;
+# `-fields` only exists in newer releases and must precede the command.
+if cliphist -fields id,format,preview list >/dev/null 2>&1; then
     _tab=$(printf '\t')
-    cliphist list -fields id,format,preview | while IFS="$_tab" read -r _id _fmt _preview; do
+    cliphist -fields id,format,preview list | while IFS="$_tab" read -r _id _fmt _preview; do
         [ -n "$_id" ] || continue
         case $_fmt in
             image/*)
