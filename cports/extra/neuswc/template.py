@@ -8,7 +8,7 @@
 # The X11 bridge is deliberately off: this is a pure Wayland desktop.
 pkgname = "neuswc"
 pkgver = "0.1_git20261231"
-pkgrel = 4
+pkgrel = 5
 build_style = "meson"
 # the bridge is deliberately off, and this has to say so: the meson option
 # defaults to auto, so a transitive xwayland.pc in the build environment would
@@ -46,8 +46,8 @@ license = "MIT"
 # natural scrolling by default. The two patches in patches/ still apply on top
 # of it.
 url = "https://josiaspires.github.io/chimera-install/apk/sources"
-source = f"{url}/neuswc-9b476f5151e80966bdb238c3a711697830eae116.tar.gz"
-sha256 = "b880b5d1d1ef3dfd07ca57a23890dedc484cbdbc85f8aeeb7698f7c43bff35af"
+source = f"{url}/neuswc-c7b4e105c50cce5fc6b0cc4704a45ae72390984c.tar.gz"
+sha256 = "f6a0a18fc996a4e4b868c8b5f91166d460eb9ea06ae947b1baa578af3491bb53"
 # swc-launch opens DRM/input and switches VT: setuid root is by design
 # cbuild dropped the (owner, group, mode) tuple on 2026-12-27 (commit 2d5b54cf:
 # "remove username/group support from file_modes"); now it is just the mode.
