@@ -186,8 +186,8 @@ EOLUA
 
     if [ "$ROFI" = yes ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+d", spawn = { "rofi", "-show", "drun" } },
-        { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
+        { key = "mod+d", spawn = { "sh", "-c", "~/.local/bin/rofi -show drun" } },
+        { key = "mod+a", spawn = { "sh", "-c", "~/.local/bin/rofi -show drun" } },
 EOLUA
     fi
     if [ "$ROFI" = yes ] && [ "$ROFI_EMOJI" = yes ]; then
@@ -234,7 +234,7 @@ EOLUA
     fi
     if [ "$LOCKER" = swaylock ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+l", spawn = { "swaylock", "-f" } },
+        { key = "mod+l", spawn = { "sh", "-c", "~/.local/bin/swaylock -f" } },
 EOLUA
     fi
     {

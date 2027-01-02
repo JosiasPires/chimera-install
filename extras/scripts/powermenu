@@ -1,7 +1,7 @@
 #!/bin/sh
 # power menu: rofi + loginctl (elogind), no systemctl -- works on dinit.
 # "Log Out" closes the compositor instead of a session manager.
-CHOSEN=$(printf "Shutdown\nReboot\nSuspend\nUEFI\nLog Out" | rofi -dmenu -i -p "")
+CHOSEN=$(printf "Shutdown\nReboot\nSuspend\nUEFI\nLog Out" | "$HOME/.local/bin/rofi" -dmenu -i -p "")
 
 case "$CHOSEN" in
     Suspend)  loginctl suspend ;;

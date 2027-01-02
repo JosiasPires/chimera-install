@@ -47,14 +47,15 @@ image, keep `wallpaper = { background = "#282828" }` and remove `path`.
 * `~/start-charawc.sh` does **not** run `wallust` at login; the installer runs
   it once, and the palette stays fixed until you run `wallust run <image>`
   yourself. Built-in themes such as `Gruvbox-Material-Dark` work with
-  `wallust theme Gruvbox-Material-Dark`. The rofi input bar uses
-  `background-image: url("{{ wallpaper }}")` with a `background-color`
-  fallback: `wallust run <image>` makes it follow that image, while theme mode
-  expands `{{ wallpaper }}` to the theme name and rofi falls back to the
-  palette colour. The swaylock template uses the installed wallpaper path
-  (`/usr/share/backgrounds/bacher-erloest.png`) so theme mode does not blank
-  it. Accents use `color3` (warm gold in Gruvbox-Material-Dark) rather than
-  the teal `color4`.
+  `wallust theme Gruvbox-Material-Dark`. `wallust run <image>`/`wallust theme`
+  only regenerate the palettes; the rofi input-bar background and the swaylock
+  background are chosen at launch by `~/.local/bin/rofi` and
+  `~/.local/bin/swaylock` from `~/.config/charawc/config.lua`:
+  `appearance.wallpaper.path` if that file exists, otherwise
+  `appearance.wallpaper.background` as a solid colour, otherwise no extra
+  background (rofi stays transparent over its wallust background; swaylock
+  uses its wallust `color=`). Accents use `color3` (warm gold in
+  Gruvbox-Material-Dark) rather than the teal `color4`.
 * The bar and ring colours are read from the environment when charawc starts;
   after changing the palette, log out and back in (or restart the session) for
   `charabar` and the rings to pick up the new colours. foot, rofi, mako, luciole
@@ -155,8 +156,9 @@ before `~/start-charawc.sh` (or add it to that script).
 ## How do I lock the screen?
 
 `super+l` locks through `swaylock` (`LOCKER=swaylock` in the answer file). The
-configuration is generated in `~/.config/swaylock/config` from the wallust
-palette and the current wallpaper. Unlock with your user password. If
+configuration in `~/.config/swaylock/config` carries the wallust palette, and
+the `~/.local/bin/swaylock` wrapper passes the wallpaper (or solid background)
+from `charawc`'s `config.lua`. Unlock with your user password. If
 `swaylock` is not installed, select `LOCKER=swaylock` or install it manually;
 the binding is present in the generated `config.lua`.
 

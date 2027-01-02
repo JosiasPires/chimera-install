@@ -556,6 +556,16 @@ if grep -q 'wl-copy --type image/png' src/92-extras.sh &&
 else
     bad "screenshots are saved and copied to the clipboard"
 fi
+if grep -q '@import "wallpaper"' src/92-extras.sh &&
+    grep -q 'loadfile(arg\[1\])' src/92-extras.sh &&
+    grep -q 'loadfile(arg\[1\])' src/95-wallust.sh &&
+    grep -q 'exec /usr/bin/rofi' src/92-extras.sh &&
+    grep -q 'exec /usr/bin/swaylock' src/95-wallust.sh &&
+    ! grep -q 'image=' src/95-wallust.sh; then
+    ok "rofi and swaylock backgrounds come from charawc config.lua"
+else
+    bad "rofi and swaylock backgrounds do not come from config.lua"
+fi
 
 printf '%d passed, %d failed\n' "$_pass" "$_fail"
 [ "$_fail" -eq 0 ] || exit 1

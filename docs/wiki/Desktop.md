@@ -44,7 +44,7 @@ return {
 
     bindings = {
         { key = "mod+t", spawn = { "footclient" } },
-        { key = "mod+a", spawn = { "rofi", "-show", "drun" } },
+        { key = "mod+a", spawn = { "sh", "-c", "~/.local/bin/rofi -show drun" } },
         { key = "mod+v", spawn = { "sh", "-c", "~/.local/bin/clipboard" } },
         { key = "mod+Tab", action = "overview" },
         { key = "mod+q", action = "close" },
@@ -88,19 +88,18 @@ reads the bar/ring colours from the environment (`WALLUST_BAR_*`,
 | --- | --- |
 | `~/.config/foot/colors.ini` | `foot.ini` includes it, so only the colours change and the rest of the terminal config survives. foot 1.28 wants `[colors-dark]`/`[colors-light]` (it rejects the old `[colors]`) and `RRGGBB` without `#`, which is why the template uses the `strip` filter |
 | `~/.config/luciole/colors.toml` | luciole's palette file: 28 Material roles in snake_case (`surface`, `on_surface`, `primary`, ...). luciole **watches** this file and swaps the palette live |
-| `~/.config/rofi/colors.rasi` | the palette (`theme.rasi` does `@import "colors"`) **and** `inputbar { background-color; background-image: url("{{ wallpaper }}") }`: follows `wallust run <image>`, and falls back to the palette colour when no image applies (e.g. `wallust theme`) |
+| `~/.config/rofi/colors.rasi` | the palettes (`theme.rasi` does `@import "colors"`). The rofi wrapper also writes `~/.config/rofi/wallpaper.rasi` (`@import "wallpaper"`): the current `appearance.wallpaper.path` from `config.lua` if the file exists, else the solid `appearance.wallpaper.background`, else an empty file so the input bar stays transparent over the normal wallust rofi background |
 | `~/.config/mako/colors` | the notification colours; `mako/config` pulls it in with `include=` |
 | `~/.config/charawc/wallust.env` | `WALLUST_BAR_BACKGROUND/FOREGROUND/ACCENT/MUTED` and `WALLUST_RING_FOCUSED/UNFOCUSED` for `config.lua`; sourced by `start-charawc.sh` before the compositor |
-| `~/.config/swaylock/config` | installed wallpaper `image=` (fill; survives `wallust theme`), palette colours, SpaceMono font and the centred indicator; written when `LOCKER=swaylock` |
+| `~/.config/swaylock/config` | palette colours, SpaceMono font and the centred indicator; the `~/.local/bin/swaylock` wrapper picks `appearance.wallpaper.path` (image) or `appearance.wallpaper.background` (solid) from `config.lua` at lock time |
 
 `colors.toml` is not `settings.toml`: the latter holds the user's overrides, the
 former is only the palette. The templates live in
-`~/.config/wallust/templates/` (edit them). To regenerate from an image, run
-`wallust run <image>`: the rofi input bar follows `{{ wallpaper }}` and falls
-back to `background-color` when there is no image (theme mode puts the theme
-name there). The swaylock template uses the installed wallpaper path so a
-theme does not leave it without an image; accents use `color3` (warm gold)
-rather than `color4` (teal).
+`~/.config/wallust/templates/` (edit them). `wallust run <image>`/`wallust
+theme` only regenerate the palettes; the rofi and swaylock backgrounds come
+from `config.lua` through the `~/.local/bin/rofi` and `~/.local/bin/swaylock`
+wrappers, so a theme or a missing wallpaper cannot blank them. Accents use
+`color3` (warm gold) rather than `color4` (teal).
 
 ### The wallpaper, the bar and the tiling
 
