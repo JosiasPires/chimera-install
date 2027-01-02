@@ -87,7 +87,7 @@ sh chimera-install.sh -c
     mode (`SCREEN_MODE`). The bar is `charabar`, which the compositor starts
     with the values from its own config, so it is not a separate question.
 12. **Desktop extras** — wlr-randr, the **screen lock** (`swaylock` on
-    `super+Escape`), **screenshots** (`grim` + `slurp`), clipboard history
+    `super+l`), **screenshots** (`grim` + `slurp`), clipboard history
     (`cliphist` on `super+v`) and xdg-desktop-portal with its GTK backend.
 13. **Optional apps** — `impala`, a TUI Wi-Fi manager for `iwd`, and
     `virt-manager` + QEMU/KVM (`IMPALA=yes`, `VIRT_MANAGER=yes` in the answer
