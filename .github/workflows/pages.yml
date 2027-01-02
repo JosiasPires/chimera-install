@@ -391,7 +391,7 @@ jobs:
           # reused neuwld in packages/ and rebuilds it from source, pulling in
           # mesa (18+ minutes) even though the binary package is already here.
           if ls packages/extra/x86_64/*.apk >/dev/null 2>&1; then
-            ./cbuild index
+            ./cbuild index packages/extra
           fi
 
       - name: build
