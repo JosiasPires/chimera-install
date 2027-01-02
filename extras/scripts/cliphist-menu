@@ -11,6 +11,38 @@ mkdir -p "$_tmp" || exit 1
 rm -f "$_tmp"/clip-* 2>/dev/null || true
 _tab=$(printf '\t')
 
+# Text entry that is a local file URI (luciole and other file managers copy
+# file://... paths as text). If the target exists and looks like an image,
+# give rofi the path itself as the row icon; selecting the row still copies
+# the original URI back to the clipboard.
+emit_text() {
+    _id=$1
+    _preview=$2
+    _icon=
+    case $_preview in
+        file://*)
+            _uri=$(cliphist decode "$_id" 2>/dev/null | head -n 1 | tr -d '\r')
+            case $_uri in
+                file:///*)
+                    _path=${_uri#file://}
+                    if [ -f "$_path" ]; then
+                        case $_path in
+                            *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG|*.gif|*.GIF|*.webp|*.WEBP|*.bmp|*.BMP|*.svg|*.SVG)
+                                _icon=$_path
+                                ;;
+                        esac
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+    if [ -n "$_icon" ]; then
+        printf '%s\t%s\000icon\037%s\n' "$_id" "$_preview" "$_icon"
+    else
+        printf '%s\t%s\n' "$_id" "$_preview"
+    fi
+}
+
 # cliphist 0.7 (what Chimera ships) only has `list` and prints id<TAB>preview;
 # the newer `-fields` command is checked first so the script also works on a
 # future cliphist that provides MIME metadata.
@@ -30,7 +62,7 @@ if cliphist -fields id,format,preview list >/dev/null 2>&1; then
                 fi
                 ;;
             *)
-                printf '%s\t%s\n' "$_id" "$_preview"
+                emit_text "$_id" "$_preview"
                 ;;
         esac
     done
@@ -60,7 +92,7 @@ else
                 fi
                 ;;
             *)
-                printf '%s\t%s\n' "$_id" "$_preview"
+                emit_text "$_id" "$_preview"
                 ;;
         esac
     done
