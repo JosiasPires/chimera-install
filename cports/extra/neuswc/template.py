@@ -46,8 +46,8 @@ license = "MIT"
 # natural scrolling by default. The two patches in patches/ still apply on top
 # of it.
 url = "https://josiaspires.github.io/chimera-install/apk/sources"
-source = f"{url}/neuswc-abf821bf707fb25d50151f9fef7cb3b5a66d51f3.tar.gz"
-sha256 = "1881992597764bcd2af8ee6cce067dc08964d91d9c4bb49ee1eeceb4a739bfc9"
+source = f"{url}/neuswc-15f86d619f2a2e1804b5b36c0529113c6fc99dea.tar.gz"
+sha256 = "ccf47351e4a8cef15ba4df88fcc5f6f567915fdf46fa6723aa7d51927ec1fdf5"
 # swc-launch opens DRM/input and switches VT: setuid root is by design
 # cbuild dropped the (owner, group, mode) tuple on 2026-12-27 (commit 2d5b54cf:
 # "remove username/group support from file_modes"); now it is just the mode.

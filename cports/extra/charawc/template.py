@@ -14,7 +14,7 @@
 pkgname = "charawc"
 pkgver = "0.1_git20261014"
 pkgrel = 5
-_neuswc_commit = "abf821bf707fb25d50151f9fef7cb3b5a66d51f3"
+_neuswc_commit = "15f86d619f2a2e1804b5b36c0529113c6fc99dea"
 _charawc_commit = "c94e0a67952e3865fe0e8ad6d3a603bc1b2a4c86"
 build_wrksrc = f"charawc-{_charawc_commit}"
 hostmakedepends = ["pkgconf", "wayland-progs", "lua5.4"]
@@ -46,7 +46,7 @@ source = [
 ]
 sha256 = [
     "56c6cd85e786e7aaa948a20905a430216aca44b4a2f9704505f0432823204fb0",
-    "1881992597764bcd2af8ee6cce067dc08964d91d9c4bb49ee1eeceb4a739bfc9",
+    "ccf47351e4a8cef15ba4df88fcc5f6f567915fdf46fa6723aa7d51927ec1fdf5",
 ]
 
 
