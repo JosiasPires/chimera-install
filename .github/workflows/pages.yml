@@ -319,13 +319,12 @@ jobs:
           # source (~18 min). Match the template version to the binary package
           # available in the bldroot; cbuild then installs mesa-devel directly.
           if [ "$REBUILD_ALL" != "true" ]; then
-            sudo apk --root bldroot policy mesa-devel | head -5 || true
-            _mesa=$(sudo apk --root bldroot policy mesa-devel 2>/dev/null |
-                    awk '/^  [0-9]/{sub(":$","",$1); print $1; exit}' | sed 's/-r[0-9][0-9]*$//')
-            if [ -z "$_mesa" ]; then
-              _mesa=$(sudo apk --root bldroot search -x -v mesa-devel 2>/dev/null |
-                      sed -n 's/^mesa-devel-\(.*\)-r[0-9][0-9]* .*/\1/p' | head -1)
-            fi
+            mkdir -p /tmp/apkroot
+            printf 'https://repo.chimera-linux.org/current/main\n' > /tmp/mesa.repos
+            _mesa=$(APK_CONFIG=/dev/null apk --root /tmp/apkroot \
+                    --repositories-file /tmp/mesa.repos --allow-untrusted \
+                    --no-cache search -x -v mesa-devel 2>/dev/null |
+                    sed -n 's/^mesa-devel-\(.*\)-r[0-9][0-9]* .*/\1/p' | head -1)
             echo "detected mesa version: $_mesa"
             if [ -n "$_mesa" ]; then
               sed -i -E "s/^pkgver = \".*\"/pkgver = \"$_mesa\"/" main/mesa/template.py
