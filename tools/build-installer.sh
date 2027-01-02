@@ -14,7 +14,7 @@ for _m in src/*.sh; do
     [ -f "$_m" ] || continue
     cat "$_m" >>"$_out"
 done
-chmod 755 "$_out"
+chmod 644 "$_out"
 
 if [ "${1:-}" = --check ]; then
     if ! cmp -s "$_out" chimera-install.sh; then
