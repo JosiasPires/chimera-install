@@ -150,6 +150,16 @@ jobs:
           cp -r overlay/cports/extra/. cports/extra/
           cp -r overlay/cports/main/. cports/main/
 
+      - uses: actions/cache@v5
+        with:
+          # ccache for luciole/neuwld: cbuild mounts cports/cbuild_cache into
+          # the build chroot; keeping the ccache directory across runs turns
+          # a template-only rebuild into cache hits.
+          path: cports/cbuild_cache/ccache
+          key: cports-ccache-${{ env.CPORTS_REF }}-${{ hashFiles('overlay/cports/extra/luciole/template.py') }}
+          restore-keys: |
+            cports-ccache-${{ env.CPORTS_REF }}-
+
       - name: vendored upstream sources
         # paddle1407 took charawc, neuswc and neuwld down. cbuild only uses a
         # source that is already in <cports>/sources/<pkg>-<pkgver>/, and its
@@ -224,7 +234,7 @@ jobs:
           # `categories` list, and the category template in main/ is what makes
           # `extra` a valid name. This runs after the signing-key step because
           # that step writes etc/config.ini from scratch.
-          printf '\n[build]\ncategories = main extra\n' >> etc/config.ini
+          printf '\n[build]\ncategories = main extra\nccache = true\n' >> etc/config.ini
           tail -3 etc/config.ini
 
           # The build container installs dependencies from the repositories it is
@@ -291,6 +301,39 @@ jobs:
             fi
           done
 
+
+      - name: ccache symlinks and mesa version match
+        working-directory: cports
+        env:
+          REBUILD_ALL: ${{ inputs.rebuild_all }}
+        run: |
+          # ccache's package installs only /usr/bin/ccache; give cbuild's
+          # /usr/lib/ccache/bin PATH entry the clang links it expects.
+          sudo mkdir -p bldroot/usr/lib/ccache/bin
+          for c in clang clang++ cc c++ gcc g++; do
+            sudo ln -sfn /usr/bin/ccache "bldroot/usr/lib/ccache/bin/$c"
+          done
+          ls -l bldroot/usr/lib/ccache/bin | head -4
+          # The pinned cports template for mesa is older than the base
+          # repository, so a neuwld/luciole rebuild used to compile mesa from
+          # source (~18 min). Match the template version to the binary package
+          # available in the bldroot; cbuild then installs mesa-devel directly.
+          if [ "$REBUILD_ALL" != "true" ]; then
+            mkdir -p /tmp/apkroot
+            printf 'https://repo.chimera-linux.org/current/main\n' > /tmp/mesa.repos
+            _mesa=$(APK_CONFIG=/dev/null apk --root /tmp/apkroot \
+                    --repositories-file /tmp/mesa.repos --allow-untrusted \
+                    --no-cache search -x -v mesa-devel 2>/dev/null |
+                    sed -n 's/^mesa-devel-\(.*\)-r[0-9][0-9]* .*/\1/p' | head -1)
+            echo "detected mesa version: $_mesa"
+            if [ -n "$_mesa" ]; then
+              sed -i -E "s/^pkgver = \".*\"/pkgver = \"$_mesa\"/" main/mesa/template.py
+              echo "mesa template pkgver -> $_mesa"
+              grep -n '^pkgver' main/mesa/template.py
+            else
+              echo "::warning title=mesa::could not determine mesa-devel version; leaving template as is"
+            fi
+          fi
 
       - name: reuse the published packages that did not change
         # luciole takes about eight minutes of the ten this job spends building,
