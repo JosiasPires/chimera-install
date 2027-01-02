@@ -13,7 +13,7 @@
 # gbm explicitly, and c23 (older compilers spell it c2x).
 pkgname = "neuwld"
 pkgver = "0.1_git20261231"
-pkgrel = 3
+pkgrel = 4
 build_style = "meson"
 configure_args = ["-Ddrm=enabled", "-Ddrivers=auto,gbm", "-Dc_std=c23,c2x"]
 hostmakedepends = ["meson", "pkgconf"]
