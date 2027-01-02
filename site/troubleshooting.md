@@ -51,4 +51,28 @@ is a duplicate of the kernel inside the UKI, and on an unencrypted partition it
 is kernel bytes in the clear — besides making `sbctl verify` report
 `✗ /boot/vmlinuz-<kver> is not signed` forever.
 
+**`charawc` scrolling uses CPU instead of the amdgpu compute blend**
+`neuwld` logs its GPU queries and the `compute_setup` result at startup (also
+in `~/.config/charawc/log/charawc.log`). On gfx90c look for
+`wld: amdgpu: compute query: ... family=0x8e ... compute=9.0 rings=0xf supported=1`
+and `wld: amdgpu: compute_setup: enabled ...`; if it says `disabled (...)`, the
+reason is in the parentheses (`compute_supported=false` means the GPU query did
+not match, `WLD_AMDGPU_COMPUTE=0` was in the environment, or an IB/shader
+allocation failed).
+To break fallbacks down, start a session with `WLD_AMDGPU_STATS=1`
+(`WLD_AMDGPU_STATS=1 ~/start-charawc.sh`, or export it before launching; the
+counters print when the compositor destroys its context, at session exit).
+Then look for `wld: amdgpu stats:` (`blend_calls`, `gpu`, `cpu`) and
+`wld: amdgpu stats fallback:` with
+`blend(disabled=… broken=… source=… same=… format=… small=… ib=… batch=…)`,
+`scaled(... transform=…)`, total/max pixels and the last source→destination
+formats. A high `disabled` count means compute never initialised in that
+session; a fresh session normally re-enables it. To rule out an old library
+still mapped, run
+`grep -E 'libwld|libswc' /proc/$(pgrep -n -x charawc)/maps | grep deleted`
+(no output is normal). `WLD_AMDGPU_COMPUTE=0` disables the compute path on
+purpose; unset it to use it. Direct scanout is not implemented: the legacy KMS
+page flip test rejected AR24 with EINVAL, so `charawc` keeps compositing in
+every case.
+
 See also the [FAQ](/faq) for common questions about wallpaper, keyboard layout, audio, logging and updates.

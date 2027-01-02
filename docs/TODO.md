@@ -24,6 +24,26 @@ custou tempo e continua valendo.
 
 Última atualização: 02/01/2027.
 
+> **Nota (rodada final, 02/01/2027).** `neuwld` r4: merge `f092a0e` de
+> `diag/amdgpu-compute-fallback` (`3f43aa3`) em `sdma-backend` — **sem mudança de
+> comportamento do blend**: só diagnóstico. O `compute_setup()` registra o
+> resultado das duas queries (`query_gpu_info`, `query_compute_ip`), família/revisão,
+> compute e rings, e cada saída (`enabled` ou `disabled` com o motivo: supported=false,
+> `WLD_AMDGPU_COMPUTE=0`, falha de IB, alocação ou mapeamento do shader). Com
+> `WLD_AMDGPU_STATS=1` (definido antes de iniciar `~/start-charawc.sh`), a linha
+> `wld: amdgpu stats fallback:` imprime os contadores de fallback de
+> `blend_region`/`blend_scaled` por motivo (disabled, broken, source, same, format,
+> small, ib, batch, transform), pixels e formatos origem→destino. `meson test` (7/7)
+> e `compute-blend-test` (15/15 default e compute=1, 13/13 fallback) passaram.
+> Diagnóstico da sessão antiga: `grep -E 'libwld|libswc' /proc/$(pgrep -n -x charawc)/maps | grep deleted`
+> não mostrou nada (não era biblioteca antiga); numa sessão nova o foot fez
+> `blend_gpu=443, blend_cpu=0`; na sessão antiga `compute_enabled` ficou falso.
+> **Direct scanout (encerrado):** o teste isolado
+> `test/legacy_pageflip_test.c` (`experiment/direct-scanout`, não mergeado) provou
+> que o page flip legado aceita XR24→XR24, mas **rejeita AR24 com EINVAL** — tanto
+> dumb quanto dmabuf AR24 linear do cliente em VRAM, com e sem `FB_MODIFIERS`.
+> Direct scanout não foi implementado; o branch ficou só com o teste.
+
 > **Nota (02/01/2027).** Stack atual: `neuwld` r3 (`c631bc9`), `neuswc` r7
 > (`3fe35d8`; pelo caminho: viewport do proxy, foco de layer exclusivo e clique
 > fora fechando o rofi), `charawc` r9 (`9eeb35e`: barra esconde workspaces
