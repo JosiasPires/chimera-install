@@ -153,7 +153,7 @@ process. New terminals are therefore light clients, and closing the compositor
 closes the server too.
 
 `swc-launch` is setuid root, so the user needs no `video`/`render`/`input`
-groups for this part. `super+Escape` locks with `swaylock` — Chimera does not package
+groups for this part. `super+l` locks with `swaylock` — Chimera does not package
 `hyprlock`, and both speak `ext-session-lock-v1`, which neuswc (`libswc`)
 implements. The generated `~/.config/swaylock/config` uses the wallpaper as
 `image`, `scaling=fill`, the wallust palette, SpaceMono Nerd Font 24 and a
@@ -250,7 +250,7 @@ The generated config follows the river setup: gaps `inner = 6, outer = 6`,
 `master.ratio = 50`, focused/unfocused rings `#D4BE98`/`#7F725B` from wallust,
 and nine workspaces. Key bindings: `super+t` terminal, `super+e` file manager,
 `super+a` launcher, `super+f` browser (or maximize when `BROWSER=none`),
-`super+Escape` lock, `super+v` clipboard history (when `CLIPHIST=yes`),
+`super+l` lock, `super+v` clipboard history (when `CLIPHIST=yes`),
 `super+BackSpace` power menu, `super+q` close, `super+shift+q` quit,
 `super+Return` promote/zoom, `super+w` toggle tiling, `alt+Return` fullscreen,
 `super+shift+f` maximize, `super+Tab` overview (card footer labels, not

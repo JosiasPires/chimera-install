@@ -120,7 +120,7 @@ SSHD="yes"                   # yes = enable sshd
 SYSLOG="yes"                 # yes = enable syslog-ng (/var/log/messages); default/recommended
 NM_WIFI="iwd"                # iwd|wpa_supplicant (backend do NetworkManager)
 EDITOR_BIN="nano"            # default editor (nano|vi|hx)
-# session-lock client for super+Escape. hyprlock is what was asked for, but
+# session-lock client for super+l. hyprlock is what was asked for, but
 # Chimera does not package it; swaylock speaks ext-session-lock-v1, which
 # neuswc (libswc) implements -- the compositor only has to be running.
 LOCKER="swaylock"            # swaylock|none
@@ -815,7 +815,7 @@ EOF
         # runtime; this only pins a mode for the boot itself
         _conns=$(ls /sys/class/drm 2>/dev/null | sed -n 's/^card[0-9]*-//p' | tr '\n' ' ')
         ask SCREEN_MODE "Screen mode (empty = the monitor's preferred).\nConnectors here: ${_conns:-none}\nFormat: CONNECTOR:WxH[@Hz], e.g. HDMI-A-1:1920x1080@60" "" yes
-        if yesno "screen lock on super+Escape? (swaylock; hyprlock is not packaged)" \
+        if yesno "screen lock on super+l? (swaylock; hyprlock is not packaged)" \
                 "$([ "$LOCKER" = swaylock ] && echo yes || echo no)"; then
             LOCKER=swaylock
         else
@@ -4397,7 +4397,7 @@ EOLUA
     fi
     if [ "$LOCKER" = swaylock ]; then
         cat >>"$TARGET$_conf" <<'EOLUA'
-        { key = "mod+Escape", spawn = { "swaylock", "-f" } },
+        { key = "mod+l", spawn = { "swaylock", "-f" } },
 EOLUA
     fi
     {
