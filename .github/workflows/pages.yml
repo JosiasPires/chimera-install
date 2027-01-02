@@ -393,12 +393,14 @@ jobs:
           if ls packages/extra/x86_64/*.apk >/dev/null 2>&1; then
             # A pull_request run has no APK_SIGN_KEY and bootstraps with a
             # throwaway key, while the reused packages carry the published
-            # key's signature. Trust the published public key in the bldroot
-            # for this indexing step so mkndx accepts them; main already has
-            # the matching secret key.
+            # key's signature. Install the published public key under the
+            # signature's key name in etc/keys (setup_keys refreshes the
+            # bldroot keyring from there on cbuild pkg) and in the current
+            # bldroot for this indexing step. Main already has the matching
+            # secret key.
             if [ "${{ github.event_name }}" = "pull_request" ]; then
-              curl -fsSL "$SITE/keys/ci.rsa.pub" -o /tmp/published.rsa.pub
-              sudo -S -p '' install -D -m644 /tmp/published.rsa.pub bldroot/etc/apk/keys/published.rsa.pub
+              curl -fsSL "$SITE/keys/ci.rsa.pub" -o etc/keys/ci.rsa.pub
+              sudo -S -p '' install -D -m644 etc/keys/ci.rsa.pub bldroot/etc/apk/keys/ci.rsa.pub
             fi
             ./cbuild index packages/extra
           fi
