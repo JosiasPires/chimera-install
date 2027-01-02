@@ -88,7 +88,7 @@ reads the bar/ring colours from the environment (`WALLUST_BAR_*`,
 | --- | --- |
 | `~/.config/foot/colors.ini` | `foot.ini` includes it, so only the colours change and the rest of the terminal config survives. foot 1.28 wants `[colors-dark]`/`[colors-light]` (it rejects the old `[colors]`) and `RRGGBB` without `#`, which is why the template uses the `strip` filter |
 | `~/.config/luciole/colors.toml` | luciole's palette file: 28 Material roles in snake_case (`surface`, `on_surface`, `primary`, ...). luciole **watches** this file and swaps the palette live |
-| `~/.config/rofi/colors.rasi` | the palette (`theme.rasi` does `@import "colors"`) **and** `inputbar { background-image: url(…) }`, pointing at the wallpaper wallust just read — so the photo behind the search box is the current wallpaper, not a bundled one |
+| `~/.config/rofi/colors.rasi` | the palette (`theme.rasi` does `@import "colors"`) **and** `inputbar { background-image: url(…) }`, pointing at the installed wallpaper path (works after `wallust theme` too) |
 | `~/.config/mako/colors` | the notification colours; `mako/config` pulls it in with `include=` |
 | `~/.config/charawc/wallust.env` | `WALLUST_BAR_BACKGROUND/FOREGROUND/ACCENT/MUTED` and `WALLUST_RING_FOCUSED/UNFOCUSED` for `config.lua`; sourced by `start-charawc.sh` before the compositor |
 | `~/.config/swaylock/config` | wallpaper `image=` (fill), palette colours, SpaceMono font and the centred indicator; written when `LOCKER=swaylock` |
@@ -96,11 +96,11 @@ reads the bar/ring colours from the environment (`WALLUST_BAR_*`,
 `colors.toml` is not `settings.toml`: the latter holds the user's overrides, the
 former is only the palette. The templates live in
 `~/.config/wallust/templates/` (edit them). To regenerate from an image, run
-`wallust run <image>`: this also updates the photo behind rofi's search box and
-the swaylock `image=`. For a fixed palette, point that command at a reference
-image (or edit the templates before using a built-in theme such as
-`Gruvbox-Material-Dark`; in theme mode `{{wallpaper}}` becomes the theme name,
-so templates that use it for an image path need a plain path instead).
+`wallust run <image>`. The rofi and swaylock templates pin the installed
+wallpaper path (`/usr/share/backgrounds/bacher-erloest.png`) instead of
+`{{wallpaper}}`, because `wallust theme` (e.g. `Gruvbox-Material-Dark`)
+expands `{{wallpaper}}` to the theme name and left swaylock without an image;
+accents use `color3` (warm gold) rather than `color4` (teal).
 
 ### The wallpaper, the bar and the tiling
 

@@ -46,12 +46,12 @@ image, keep `wallpaper = { background = "#282828" }` and remove `path`.
   `~/.config/charawc/wallust.env`.
 * `~/start-charawc.sh` does **not** run `wallust` at login; the installer runs
   it once, and the palette stays fixed until you run `wallust run <image>`
-  yourself. For a palette from a reference image, run `wallust run
-  ~/Pictures/reference.png` (the image is also what the rofi/swaylock templates
-  read as `{{wallpaper}}`). Built-in themes such as `Gruvbox-Material-Dark` work
-  with `wallust theme Gruvbox-Material-Dark`, but in theme mode `{{wallpaper}}`
-  expands to the theme name, so templates that use it for an image path need a
-  plain path instead.
+  yourself. Built-in themes such as `Gruvbox-Material-Dark` work with
+  `wallust theme Gruvbox-Material-Dark`; the rofi and swaylock templates pin
+  the installed wallpaper path (`/usr/share/backgrounds/bacher-erloest.png`)
+  instead of `{{wallpaper}}`, because in theme mode `{{wallpaper}}` expands to
+  the theme name. Accents use `color3` (warm gold in Gruvbox-Material-Dark)
+  rather than the teal `color4`.
 * The bar and ring colours are read from the environment when charawc starts;
   after changing the palette, log out and back in (or restart the session) for
   `charabar` and the rings to pick up the new colours. foot, rofi, mako, luciole
